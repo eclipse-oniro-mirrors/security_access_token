@@ -896,6 +896,10 @@ int32_t AccessTokenManagerService::GetHostTokenId(AccessTokenID toolTokenId, Acc
 int AccessTokenManagerService::VerifyAccessToken(AccessTokenID tokenID,
     const std::vector<std::string>& permissionList, std::vector<int32_t>& permStateList)
 {
+    if (!DataValidator::IsListSizeValid(permissionList.size())) {
+        permStateList.clear();
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
     permStateList.clear();
     permStateList.resize(permissionList.size(), PERMISSION_DENIED);
     for (size_t i = 0; i < permissionList.size(); i++) {
