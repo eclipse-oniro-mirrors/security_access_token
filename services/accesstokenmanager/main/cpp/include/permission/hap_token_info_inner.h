@@ -102,8 +102,6 @@ public:
     static void ClearAllSecCompGrantedPerm();
     static bool IsPermissionGrantedWithSecComp(AccessTokenID tokenID, const std::string& permissionName);
 
-    uint64_t permUpdateTimestamp_;
-
 private:
     int32_t GetApiVersion(int32_t apiVersion);
     void StoreHapBasicInfo(std::vector<GenericValues>& valueList) const;

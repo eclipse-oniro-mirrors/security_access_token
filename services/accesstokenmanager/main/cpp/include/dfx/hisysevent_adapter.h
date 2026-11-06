@@ -280,14 +280,6 @@ void ReportUpdatePermStatusErrorEvent(const UpdatePermStatusErrorInfo& info);
  */
 void ReportUpdatePermissionEvent(const UpdatePermissionInfo& info);
 
-/**
- * @brief Report permission storage result event
- * @details Reports PERMISSION_CHECK when permission grant status storage fails
- * @param tokenId Target token ID
- * @param permissionName Permission name
- */
-void ReportPermStoreResultEvent(AccessTokenID tokenId, const std::string& permissionName);
-
 // ===========================================
 // Database Events
 // ===========================================
