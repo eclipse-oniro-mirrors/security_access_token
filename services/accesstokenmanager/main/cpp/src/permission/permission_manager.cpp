@@ -360,7 +360,6 @@ void PermissionManager::NotifyWhenPermissionStateUpdated(const std::string& perm
     eventInfo.flag = flag;
     eventInfo.changeType = changeType;
     ReportPermissionCheckDetailEvent(eventInfo);
-    grantEvent_.AddEvent(tokenID, permissionName, infoPtr->permUpdateTimestamp_);
 }
 
 int32_t PermissionManager::UpdateTokenPermissionState(const std::shared_ptr<HapTokenInfoInner>& infoPtr,
@@ -977,11 +976,6 @@ bool PermissionManager::LocationPermissionSpecialHandle(
         return false;
     }
     return GetLocationPermissionState(tokenID, reqPermList, permsList, apiVersion, locationIndex);
-}
-
-void PermissionManager::NotifyPermGrantStoreResult(bool result, uint64_t timestamp)
-{
-    grantEvent_.NotifyPermGrantStoreResult(result, timestamp);
 }
 
 void PermissionManager::NotifyUpdatedPermList(const std::vector<std::string>& grantedPermListBefore,
