@@ -41,7 +41,7 @@ static const unsigned int SYSTEM_APP_FLAG = 0x0001;
 static const unsigned int ATOMIC_SERVICE_FLAG = 0x0002;
 }
 
-HapTokenInfoInner::HapTokenInfoInner() : permUpdateTimestamp_(0), isRemote_(false)
+HapTokenInfoInner::HapTokenInfoInner() : isRemote_(false)
 {
     std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
     tokenInfoBasic_.ver = DEFAULT_TOKEN_VERSION;
@@ -54,7 +54,7 @@ HapTokenInfoInner::HapTokenInfoInner() : permUpdateTimestamp_(0), isRemote_(fals
 }
 
 HapTokenInfoInner::HapTokenInfoInner(AccessTokenID id,
-    const HapInfoParams &info, const HapPolicy &policy) : permUpdateTimestamp_(0), isRemote_(false)
+    const HapInfoParams &info, const HapPolicy &policy) : isRemote_(false)
 {
     {
         std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
@@ -81,7 +81,6 @@ HapTokenInfoInner::HapTokenInfoInner(AccessTokenID id,
 {
     {
         std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
-        permUpdateTimestamp_ = 0;
         tokenInfoBasic_ = info;
     }
     PermissionDataBrief::GetInstance().AddPermToBriefPermission(id, permStateList, true);
@@ -92,7 +91,6 @@ HapTokenInfoInner::HapTokenInfoInner(AccessTokenID id,
 {
     {
         std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
-        permUpdateTimestamp_ = 0;
         tokenInfoBasic_ = info.baseInfo;
     }
     PermissionDataBrief::GetInstance().AddPermToBriefPermission(id, info.permStateList, false);

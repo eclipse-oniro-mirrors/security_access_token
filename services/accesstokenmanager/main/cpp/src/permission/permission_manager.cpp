@@ -393,7 +393,6 @@ void PermissionManager::NotifyWhenPermissionStateUpdated(AccessTokenID tokenID, 
     eventInfo.flag = flag;
     eventInfo.changeType = changeType;
     ReportPermissionCheckDetailEvent(eventInfo);
-    grantEvent_.AddEvent(tokenID, permissionName, infoPtr->permUpdateTimestamp_);
 }
 
 int32_t PermissionManager::UpdateTokenPermissionState(const std::shared_ptr<HapTokenInfoInner>& infoPtr,
@@ -1029,11 +1028,6 @@ void PermissionManager::NotifyUpdatedPermList(const std::vector<std::string>& gr
             ParamUpdate(grantedPermListAfter[i], 0, false);
         }
     }
-}
-
-void PermissionManager::NotifyPermGrantStoreResult(bool result, uint64_t timestamp)
-{
-    grantEvent_.NotifyPermGrantStoreResult(result, timestamp);
 }
 
 void PermissionManager::AddNativePermToKernel(AccessTokenID tokenID,
