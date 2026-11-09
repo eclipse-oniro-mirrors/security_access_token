@@ -4819,6 +4819,43 @@ HWTEST_F(AccessTokenManagerServiceTest, OnAddSystemAbilityPostVerify001, TestSiz
 }
 #endif // SPM_DATA_ENABLE && IS_SUPPORT_HAP_RUNNING
 
+/**
+ * @tc.name: VerifyAccessTokenBatchServiceTest001
+ * @tc.desc: Test batch VerifyAccessToken with permissionList size exceeding 2048, return ERR_PARAM_INVALID
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, VerifyAccessTokenBatchServiceTest001, TestSize.Level1)
+{
+    atManagerService_->Initialize();
+    AccessTokenID tokenId = 0;
+    std::vector<std::string> permissionList;
+    for (int32_t i = 0; i < 2049; ++i) { // 2049: size exceeding MAX_VERIFY_PERMISSION_LIST_SIZE
+        permissionList.emplace_back("ohos.permission.CAMERA");
+    }
+    std::vector<int32_t> permStateList;
+    int ret = atManagerService_->VerifyAccessToken(tokenId, permissionList, permStateList);
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, ret);
+    EXPECT_TRUE(permStateList.empty());
+}
+
+/**
+ * @tc.name: VerifyAccessTokenBatchServiceTest002
+ * @tc.desc: Test batch VerifyAccessToken with empty permissionList, return RET_SUCCESS
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, VerifyAccessTokenBatchServiceTest002, TestSize.Level1)
+{
+    atManagerService_->Initialize();
+    AccessTokenID tokenId = 0;
+    std::vector<std::string> permissionList;
+    std::vector<int32_t> permStateList;
+    int ret = atManagerService_->VerifyAccessToken(tokenId, permissionList, permStateList);
+    EXPECT_EQ(RET_SUCCESS, ret);
+    EXPECT_TRUE(permStateList.empty());
+}
+
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

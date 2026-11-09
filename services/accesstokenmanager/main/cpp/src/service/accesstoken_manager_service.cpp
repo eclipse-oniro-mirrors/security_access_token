@@ -124,6 +124,7 @@ const char* DEVELOPER_MODE_STATE = "const.security.developermode.state";
 const std::string MANAGE_HAP_TOKENID_PERMISSION = "ohos.permission.MANAGE_HAP_TOKENID";
 const std::string GET_TRUSTED_BUNDLE_INFO = "ohos.permission.GET_TRUSTED_BUNDLE_INFO";
 static constexpr int MAX_PERMISSION_SIZE = 1024;
+static constexpr size_t MAX_VERIFY_PERMISSION_LIST_SIZE = 2048;
 static constexpr int32_t BASE_USER_RANGE = 200000;
 #ifdef SUPPORT_MANAGE_USER_POLICY
 static constexpr int MAX_SET_USER_POLICY_SIZE = 200;
@@ -896,7 +897,8 @@ int32_t AccessTokenManagerService::GetHostTokenId(AccessTokenID toolTokenId, Acc
 int AccessTokenManagerService::VerifyAccessToken(AccessTokenID tokenID,
     const std::vector<std::string>& permissionList, std::vector<int32_t>& permStateList)
 {
-    if (!DataValidator::IsListSizeValid(permissionList.size())) {
+    size_t listSize = permissionList.size();
+    if (listSize > MAX_VERIFY_PERMISSION_LIST_SIZE) {
         permStateList.clear();
         return AccessTokenError::ERR_PARAM_INVALID;
     }
