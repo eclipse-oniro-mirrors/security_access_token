@@ -97,6 +97,7 @@
 #include "token_field_const.h"
 #include "temp_permission_observer.h"
 #include "user_policy_manager.h"
+#include "rd_device_checker.h"
 #ifdef TOKEN_SYNC_ENABLE
 #include "token_modify_notifier.h"
 #endif // TOKEN_SYNC_ENABLE
@@ -1213,8 +1214,7 @@ int32_t AccessTokenManagerService::AllocHapToken(const HapInfoParcel& info, cons
     AccessTokenIDEx tokenIdEx {0};
 
     AccessTokenID tokenID = IPCSkeleton::GetCallingTokenID();
-    if (!IsPrivilegedCalling() &&
-        (VerifyAccessToken(tokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED)) {
+    if (!IsHapTokenManagePermAllowed(tokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", tokenID);
         fullTokenId = static_cast<uint64_t>(tokenIdEx.tokenIDEx);
         return ERR_OK;
@@ -1266,8 +1266,7 @@ int32_t AccessTokenManagerService::InitHapToken(const HapInfoParcel& info, const
     LOGI(ATM_DOMAIN, ATM_TAG, "Init hap %{public}s, callerPid %{public}d.",
         hapInfoParm.bundleName.c_str(), IPCSkeleton::GetCallingPid());
     AccessTokenID tokenID = IPCSkeleton::GetCallingTokenID();
-    if (!IsPrivilegedCalling() &&
-        (VerifyAccessToken(tokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED)) {
+    if (!IsHapTokenManagePermAllowed(tokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", tokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
@@ -1316,8 +1315,7 @@ int AccessTokenManagerService::DeleteToken(AccessTokenID tokenID, bool isTokenRe
 {
     LOGI(ATM_DOMAIN, ATM_TAG, "Id %{public}d, callerPid %{public}d.", tokenID, IPCSkeleton::GetCallingPid());
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if (!IsPrivilegedCalling() &&
-        (VerifyAccessToken(callingTokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED)) {
+    if (!IsHapTokenManagePermAllowed(callingTokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
@@ -1543,8 +1541,7 @@ int32_t AccessTokenManagerService::UpdateHapToken(uint64_t& fullTokenId, const U
     AccessTokenID tokenID = tokenIdEx.tokenIdExStruct.tokenID;
     LOGI(ATM_DOMAIN, ATM_TAG, "Id %{public}u, callerPid %{public}d.", tokenID, IPCSkeleton::GetCallingPid());
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if (!IsPrivilegedCalling() &&
-        (VerifyAccessToken(callingTokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED)) {
+    if (!IsHapTokenManagePermAllowed(callingTokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
@@ -2392,6 +2389,19 @@ bool AccessTokenManagerService::IsPrivilegedCalling() const
     return callingUid == ROOT_UID;
 #else
     return false;
+#endif
+}
+
+bool AccessTokenManagerService::IsHapTokenManagePermAllowed(AccessTokenID tokenID)
+{
+#ifndef ATM_BUILD_VARIANT_USER_ENABLE
+    // non-user variant: root bypasses; non-root caller must hold MANAGE_HAP_TOKENID
+    return (IPCSkeleton::GetCallingUid() == ROOT_UID) ||
+        (VerifyAccessToken(tokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_GRANTED);
+#else
+    // user variant: RD device requires MANAGE_HAP_TOKENID; production device denies all
+    return (RdDeviceChecker::IsRdDevice()) &&
+        (VerifyAccessToken(tokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_GRANTED);
 #endif
 }
 

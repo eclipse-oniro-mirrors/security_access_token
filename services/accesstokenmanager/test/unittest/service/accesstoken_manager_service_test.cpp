@@ -59,6 +59,7 @@
 #include "tokenid_attributes.h"
 #include "token_setproc.h"
 #include "user_policy_manager.h"
+#include "rd_device_checker.h"
 #undef private
 
 const char* DEVELOPER_MODE_STATE = "const.security.developermode.state";
@@ -484,6 +485,7 @@ HWTEST_F(AccessTokenManagerServiceTest, GetTokenTypeServiceTest001, TestSize.Lev
 {
     atManagerService_->Initialize();
 
+    MockNativeToken mock("foundation");
     HapInfoParams info = g_info;
     info.bundleName = "GetTokenTypeServiceTest001";
     info.appIDDesc = "GetTokenTypeServiceTest001";
@@ -630,6 +632,7 @@ void AccessTokenManagerServiceTest::CreateHapToken(const HapInfoParcel& infoParC
         atManagerService_->Initialize();
     }
 
+    MockNativeToken mock("foundation");
     uint64_t fullTokenId;
     HapInfoCheckResultIdl result;
     int32_t res = atManagerService_->InitHapToken(infoParCel, policyParcel, fullTokenId, result);
@@ -697,6 +700,7 @@ HWTEST_F(AccessTokenManagerServiceTest, PermissionStateQueryTest001, TestSize.Le
     ASSERT_EQ(4, results.size()); // 4: size
     AssertPermissionStateQueryResults(results, tokenId1, tokenId2);
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenId1, false));
     ASSERT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenId2, false));
 }
@@ -728,6 +732,7 @@ HWTEST_F(AccessTokenManagerServiceTest, InitHapTokenTest001, TestSize.Level0)
     ASSERT_EQ(1, results[0].GetInt(TokenFiledConst::FIELD_ACL));
     ASSERT_EQ(g_policy.aclExtendedMap[g_state2.permissionName], results[0].GetString(TokenFiledConst::FIELD_VALUE));
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenId, false)); // delete token
 
     // after delete token, data remove from undefine table
@@ -773,6 +778,7 @@ HWTEST_F(AccessTokenManagerServiceTest, InitHapTokenTest002, TestSize.Level0)
     // dlp app has the same undefine data with mater app, INVALIDB change to INVALIDA
     ASSERT_EQ(g_state2.permissionName, results[0].GetString(TokenFiledConst::FIELD_PERMISSION_NAME));
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenId, false));
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenId2, false));
 }
@@ -787,6 +793,7 @@ HWTEST_F(AccessTokenManagerServiceTest, InitHapTokenTest003, TestSize.Level0)
 {
     atManagerService_->Initialize();
 
+    MockNativeToken mock("foundation");
     HapInfoParams info = g_info;
     info.bundleName = "InitHapTokenTest003";
     info.appIDDesc = "InitHapTokenTest003";
@@ -817,6 +824,7 @@ HWTEST_F(AccessTokenManagerServiceTest, InitHapTokenTest003, TestSize.Level0)
  */
 HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest001, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel infoParCel;
     infoParCel.hapInfoParameter = g_info;
     HapPolicyParcel policyParcel;
@@ -867,6 +875,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest001, TestSize.Level0)
  */
 HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest002, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel infoParCel;
     infoParCel.hapInfoParameter = g_info;
     HapPolicyParcel policyParcel;
@@ -902,6 +911,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest002, TestSize.Level0)
  */
 HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest003, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel infoParCel;
     infoParCel.hapInfoParameter = g_info;
     HapPolicyParcel policyParcel;
@@ -954,6 +964,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest003, TestSize.Level0)
  */
 HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest004, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     uint64_t fullTokenId = RANDOM_TOKENID;
     UpdateHapInfoParamsIdl infoIdl;
     infoIdl.appIDDesc = g_info.appIDDesc;
@@ -979,6 +990,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest004, TestSize.Level0)
  */
 HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest005, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     uint64_t fullTokenId = RANDOM_TOKENID;
     UpdateHapInfoParamsIdl infoIdl;
     infoIdl.appIDDesc = g_info.appIDDesc;
@@ -999,6 +1011,190 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest005, TestSize.Level0)
     ASSERT_NE(ERR_OK, resultInfoIdl.realResult);
     ASSERT_EQ(PermissionRulesEnumIdl::PERMISSION_ACL_RULE, resultInfoIdl.rule);
     ASSERT_EQ(g_state6.permissionName, resultInfoIdl.permissionName);
+}
+
+/**
+ * @tc.name: AllocHapTokenServiceTest001
+ * @tc.desc: test AllocHapToken is denied over ipc for a caller without MANAGE_HAP_TOKENID
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, AllocHapTokenServiceTest001, TestSize.Level1)
+{
+    HapInfoParams info = g_info;
+    HapPolicyParams policy;
+    policy.apl = ATokenAplEnum::APL_NORMAL;
+    policy.domain = "accesstoken_test_domain";
+
+    UidGuard uidGuard(NON_ROOT_UID);
+    AccessTokenIDEx tokenIdEx = AccessTokenKit::AllocHapToken(info, policy);
+    ASSERT_EQ(INVALID_TOKENID, tokenIdEx.tokenIdExStruct.tokenID);
+}
+
+/**
+ * @tc.name: AllocHapTokenServiceTest002
+ * @tc.desc: test AllocHapToken is allowed over ipc for a foundation caller on rd devices
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, AllocHapTokenServiceTest002, TestSize.Level1)
+{
+    HapInfoParams info = g_info;
+    info.bundleName = "atm_ipc_alloc_perm";
+    info.appIDDesc = "atm_ipc_alloc_perm";
+    HapPolicyParams policy;
+    policy.apl = ATokenAplEnum::APL_NORMAL;
+    policy.domain = "accesstoken_test_domain";
+
+#ifdef ATM_BUILD_VARIANT_USER_ENABLE
+    if (!RdDeviceChecker::IsRdDevice()) {
+        return; // production devices deny all callers
+    }
+#endif
+    MockNativeToken mock("foundation");
+    AccessTokenIDEx tokenIdEx = AccessTokenKit::AllocHapToken(info, policy);
+    ASSERT_NE(INVALID_TOKENID, tokenIdEx.tokenIdExStruct.tokenID);
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::DeleteToken(tokenIdEx.tokenIdExStruct.tokenID));
+}
+
+/**
+ * @tc.name: InitHapTokenServiceTest001
+ * @tc.desc: test InitHapToken is denied over ipc for a caller without MANAGE_HAP_TOKENID
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, InitHapTokenServiceTest001, TestSize.Level1)
+{
+    HapInfoParams info = g_info;
+    HapPolicyParams policy;
+    policy.apl = ATokenAplEnum::APL_NORMAL;
+    policy.domain = "accesstoken_test_domain";
+
+    UidGuard uidGuard(NON_ROOT_UID);
+    AccessTokenIDEx tokenIdEx;
+    tokenIdEx.tokenIDEx = 0;
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_DENIED, AccessTokenKit::InitHapToken(info, policy, tokenIdEx));
+    ASSERT_EQ(INVALID_TOKENID, tokenIdEx.tokenIdExStruct.tokenID);
+}
+
+/**
+ * @tc.name: InitHapTokenServiceTest002
+ * @tc.desc: test InitHapToken is allowed over ipc for a foundation caller on rd devices
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, InitHapTokenServiceTest002, TestSize.Level1)
+{
+    HapInfoParams info = g_info;
+    info.bundleName = "atm_ipc_init_perm";
+    info.appIDDesc = "atm_ipc_init_perm";
+    HapPolicyParams policy;
+    policy.apl = ATokenAplEnum::APL_NORMAL;
+    policy.domain = "accesstoken_test_domain";
+
+#ifdef ATM_BUILD_VARIANT_USER_ENABLE
+    if (!RdDeviceChecker::IsRdDevice()) {
+        return; // production devices deny all callers
+    }
+#endif
+    MockNativeToken mock("foundation");
+    AccessTokenIDEx tokenIdEx;
+    tokenIdEx.tokenIDEx = 0;
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::InitHapToken(info, policy, tokenIdEx));
+    ASSERT_NE(INVALID_TOKENID, tokenIdEx.tokenIdExStruct.tokenID);
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::DeleteToken(tokenIdEx.tokenIdExStruct.tokenID));
+}
+
+/**
+ * @tc.name: UpdateHapTokenServiceTest001
+ * @tc.desc: test UpdateHapToken is denied over ipc for a caller without MANAGE_HAP_TOKENID
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenServiceTest001, TestSize.Level1)
+{
+    HapInfoParams info = g_info;
+    HapPolicyParams policy;
+    policy.apl = ATokenAplEnum::APL_NORMAL;
+    policy.domain = "accesstoken_test_domain";
+    UpdateHapInfoParams updateInfo;
+    updateInfo.appIDDesc = info.appIDDesc;
+    updateInfo.apiVersion = info.apiVersion;
+    updateInfo.isSystemApp = false;
+
+    UidGuard uidGuard(NON_ROOT_UID);
+    AccessTokenIDEx tokenIdEx;
+    tokenIdEx.tokenIDEx = RANDOM_TOKENID;
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
+        AccessTokenKit::UpdateHapToken(tokenIdEx, updateInfo, policy));
+}
+
+/**
+ * @tc.name: UpdateHapTokenServiceTest002
+ * @tc.desc: test UpdateHapToken is allowed over ipc for a foundation caller on rd devices
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenServiceTest002, TestSize.Level1)
+{
+    HapInfoParams info = g_info;
+    info.bundleName = "atm_ipc_update_perm";
+    info.appIDDesc = "atm_ipc_update_perm";
+    HapPolicyParams policy;
+    policy.apl = ATokenAplEnum::APL_NORMAL;
+    policy.domain = "accesstoken_test_domain";
+    UpdateHapInfoParams updateInfo;
+    updateInfo.appIDDesc = info.appIDDesc;
+    updateInfo.apiVersion = info.apiVersion;
+    updateInfo.isSystemApp = false;
+
+#ifdef ATM_BUILD_VARIANT_USER_ENABLE
+    if (!RdDeviceChecker::IsRdDevice()) {
+        return; // production devices deny all callers
+    }
+#endif
+    MockNativeToken mock("foundation");
+    AccessTokenIDEx tokenIdEx;
+    tokenIdEx.tokenIDEx = 0;
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::InitHapToken(info, policy, tokenIdEx));
+    ASSERT_NE(INVALID_TOKENID, tokenIdEx.tokenIdExStruct.tokenID);
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::UpdateHapToken(tokenIdEx, updateInfo, policy));
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::DeleteToken(tokenIdEx.tokenIdExStruct.tokenID));
+}
+
+/**
+ * @tc.name: DeleteTokenServiceTest001
+ * @tc.desc: test DeleteToken permission check over ipc: denied for a caller without
+ *           MANAGE_HAP_TOKENID, allowed for a foundation caller on rd devices
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, DeleteTokenServiceTest001, TestSize.Level1)
+{
+    HapInfoParams info = g_info;
+    info.bundleName = "atm_ipc_delete_perm";
+    info.appIDDesc = "atm_ipc_delete_perm";
+    HapPolicyParams policy;
+    policy.apl = ATokenAplEnum::APL_NORMAL;
+    policy.domain = "accesstoken_test_domain";
+
+    // shell caller without MANAGE_HAP_TOKENID is denied before token lookup
+    {
+        UidGuard uidGuard(NON_ROOT_UID);
+        ASSERT_EQ(AccessTokenError::ERR_PERMISSION_DENIED, AccessTokenKit::DeleteToken(RANDOM_TOKENID));
+    }
+
+#ifdef ATM_BUILD_VARIANT_USER_ENABLE
+    if (!RdDeviceChecker::IsRdDevice()) {
+        return; // production devices deny all callers
+    }
+#endif
+    MockNativeToken mock("foundation");
+    AccessTokenIDEx tokenIdEx;
+    tokenIdEx.tokenIDEx = 0;
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::InitHapToken(info, policy, tokenIdEx));
+    ASSERT_NE(INVALID_TOKENID, tokenIdEx.tokenIdExStruct.tokenID);
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::DeleteToken(tokenIdEx.tokenIdExStruct.tokenID));
 }
 
 void AccessTokenManagerServiceTest::InstallHapWithProvisionType(
@@ -1031,6 +1227,7 @@ void AccessTokenManagerServiceTest::InstallHapWithProvisionType(
     HapPolicyParcel policyParcel;
     policyParcel.hapPolicy = policy;
 
+    MockNativeToken mock("foundation");
     uint64_t fullTokenId;
     HapInfoCheckResultIdl result;
     int32_t ret = atManagerService_->InitHapToken(infoParCel, policyParcel, fullTokenId, result);
@@ -1070,6 +1267,7 @@ void AccessTokenManagerServiceTest::UpdateHapWithProvisionType(AccessTokenIDEx& 
         .appProvisionType = appProvisionType
     };
 
+    MockNativeToken mock("foundation");
     uint64_t fullTokenId = tokenIdEx.tokenIDEx;
     UpdateHapInfoParamsIdl infoIdl;
     infoIdl.appIDDesc = info.appIDDesc;
@@ -1110,6 +1308,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenWithProvisionTypeTest001, 
         AccessTokenInfoManager::GetInstance().VerifyAccessToken(tokenID, "ohos.permission.ACTIVITY_MOTION"));
     ASSERT_EQ(DEBUG_APP_FLAG, tokenIdEx.tokenIdExStruct.tokenAttr & DEBUG_APP_FLAG);
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1139,6 +1338,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenWithProvisionTypeTest002, 
         AccessTokenInfoManager::GetInstance().VerifyAccessToken(tokenID, "ohos.permission.ACTIVITY_MOTION"));
     ASSERT_EQ(DEBUG_APP_FLAG, tokenIdEx.tokenIdExStruct.tokenAttr & DEBUG_APP_FLAG);
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1168,6 +1368,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenWithProvisionTypeTest003, 
         AccessTokenInfoManager::GetInstance().VerifyAccessToken(tokenID, "ohos.permission.ACTIVITY_MOTION"));
     ASSERT_EQ(DEBUG_APP_FLAG, tokenIdEx.tokenIdExStruct.tokenAttr & DEBUG_APP_FLAG);
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1202,6 +1403,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenWithProvisionTypeTest004, 
         AccessTokenInfoManager::GetInstance().VerifyAccessToken(tokenID, "ohos.permission.ACTIVITY_MOTION"));
     ASSERT_EQ(DEBUG_APP_FLAG, tokenIdEx.tokenIdExStruct.tokenAttr & DEBUG_APP_FLAG);
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1231,6 +1433,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenWithProvisionTypeTest005, 
         AccessTokenInfoManager::GetInstance().VerifyAccessToken(tokenID, "ohos.permission.ACTIVITY_MOTION"));
     ASSERT_EQ(DEBUG_APP_FLAG, tokenIdEx.tokenIdExStruct.tokenAttr & DEBUG_APP_FLAG);
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1265,6 +1468,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenWithProvisionTypeTest006, 
         AccessTokenInfoManager::GetInstance().VerifyAccessToken(tokenID, "ohos.permission.ACTIVITY_MOTION"));
     ASSERT_EQ(DEBUG_APP_FLAG, tokenIdEx.tokenIdExStruct.tokenAttr & DEBUG_APP_FLAG);
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1312,6 +1516,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenWithProvisionTypeTest007, 
         AccessTokenInfoManager::GetInstance().VerifyAccessToken(tokenID, "ohos.permission.ACTIVITY_MOTION"));
     ASSERT_EQ(0, tokenIdEx.tokenIdExStruct.tokenAttr & DEBUG_APP_FLAG);
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1341,6 +1546,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenWithProvisionTypeTest008, 
         AccessTokenInfoManager::GetInstance().VerifyAccessToken(tokenID, "ohos.permission.ACTIVITY_MOTION"));
     ASSERT_EQ(0, tokenIdEx.tokenIdExStruct.tokenAttr & DEBUG_APP_FLAG);
 
+    MockNativeToken mock("foundation");
     ASSERT_EQ(0, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1364,6 +1570,7 @@ void BackupAndDelOriData(std::vector<GenericValues>& oriData)
 void AccessTokenManagerServiceTest::DelTestDataAndRestoreOri(AccessTokenID tokenId,
     const std::vector<GenericValues>& oriData)
 {
+    MockNativeToken mock("foundation");
     EXPECT_EQ(0, atManagerService_->DeleteToken(tokenId, false));
 
     DelInfo delInfo;
@@ -1615,6 +1822,7 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByTokenIDServiceTest001, Test
     EXPECT_TRUE(permissionInfoList.empty());
 
     // Cleanup: Always execute cleanup to ensure resources are released
+    MockNativeToken mock("foundation");
     int32_t result = atManagerService_->DeleteToken(tokenId, false);
     EXPECT_EQ(RET_SUCCESS, result);
 }
@@ -1708,6 +1916,7 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByTokenIDServiceTest004, Test
     ASSERT_NE(resultIt, permissionInfoList.end());
     EXPECT_EQ(0, resultIt->timestamp);
 
+    MockNativeToken mock("foundation");
     EXPECT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1763,6 +1972,7 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByPermissionOverSizeTest001, 
 
     // Cleanup
     AccessTokenInfoManager::GetInstance().SetMaxQueryResultSize(originalMaxSize);
+    MockNativeToken mock("foundation");
     EXPECT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1825,6 +2035,7 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByPermissionServiceTest002, T
     EXPECT_TRUE(permissionInfoList.empty());
 
     // Cleanup: Always execute cleanup to ensure resources are released
+    MockNativeToken mock("foundation");
     int32_t result = atManagerService_->DeleteToken(tokenId, false);
     EXPECT_EQ(RET_SUCCESS, result);
 }
@@ -1879,6 +2090,7 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByPermissionServiceTest003, T
     EXPECT_FALSE(permissionInfoList.empty());
 
     // Cleanup
+    MockNativeToken mock("foundation");
     EXPECT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -1945,6 +2157,7 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByTokenIDOverSizeTest001, Tes
 
     // Cleanup
     AccessTokenInfoManager::GetInstance().SetMaxQueryResultSize(originalMaxSize);
+    MockNativeToken mock("foundation");
     EXPECT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenID, false));
 }
 
@@ -2060,6 +2273,7 @@ HWTEST_F(AccessTokenManagerServiceTest, FilterPermFeatureTest005, TestSize.Level
 HWTEST_F(AccessTokenManagerServiceTest, FilterPermFeatureTest006, TestSize.Level1)
 {
     atManagerService_->Initialize();
+    MockNativeToken mock("foundation");
     HapInfoParams info = {
         .userID = USER_ID,
         .bundleName = "FilterPermFeatureTest006",
@@ -2111,6 +2325,7 @@ HWTEST_F(AccessTokenManagerServiceTest, FilterPermFeatureTest006, TestSize.Level
 HWTEST_F(AccessTokenManagerServiceTest, FilterPermFeatureTest007, TestSize.Level2)
 {
     atManagerService_->Initialize();
+    MockNativeToken mock("foundation");
     HapInfoParams info = {
         .userID = USER_ID,
         .bundleName = "FilterPermFeatureTest007",
@@ -2161,6 +2376,7 @@ HWTEST_F(AccessTokenManagerServiceTest, FilterPermFeatureTest007, TestSize.Level
 HWTEST_F(AccessTokenManagerServiceTest, FilterPermFeatureTest008, TestSize.Level1)
 {
     atManagerService_->Initialize();
+    MockNativeToken mock("foundation");
     HapInfoParams info = {
         .userID = USER_ID,
         .bundleName = "FilterPermFeatureTest008",
@@ -2224,6 +2440,7 @@ HWTEST_F(AccessTokenManagerServiceTest, FilterPermFeatureTest008, TestSize.Level
 HWTEST_F(AccessTokenManagerServiceTest, FilterPermFeatureTest009, TestSize.Level2)
 {
     atManagerService_->Initialize();
+    MockNativeToken mock("foundation");
     HapInfoParams info = {
         .userID = USER_ID,
         .bundleName = "FilterPermFeatureTest009",
@@ -3670,6 +3887,7 @@ HWTEST_F(AccessTokenManagerServiceTest, IsMigrationDoneServiceTest002, TestSize.
 HWTEST_F(AccessTokenManagerServiceTest, GetReqPermissionsFilterServiceTest001, TestSize.Level1)
 {
     atManagerService_->Initialize();
+    MockNativeToken mock("foundation");
     HapInfoParams info = {
         .userID = USER_ID,
         .bundleName = "GetReqPermissionsFilterServiceTest001",
