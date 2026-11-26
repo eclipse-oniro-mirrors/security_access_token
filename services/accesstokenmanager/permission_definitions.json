@@ -11541,7 +11541,7 @@
             "name": "ohos.permission.vehicle.CAR_CONTROL",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
-            "availableType": "NORMAL",
+            "availableType": "SYSTEM",
             "since": "26.0.1",
             "deprecated": "",
             "provisionEnable": true,
