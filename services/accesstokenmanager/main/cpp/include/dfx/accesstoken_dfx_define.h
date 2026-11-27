@@ -75,12 +75,14 @@ typedef enum AccessTokenServiceStartSceneCode {
     PERSIST_BUNDLE_DATA = 0x2003,
     LOAD_SPM_DATA_TO_KERNEL = 0x2004,
     REBUILD_DATABASE = 0x2005,
+    RECONCILE = 0x2006,
 } AccessTokenServiceStartSceneCode;
 
 typedef enum AccessTokenServiceStartErrorCode {
     REGISTER_TOKEN_ID_FAILED = 1,
     UID_CONFLICT = 2,
     UID_INVALID = 3,
+    RECONCILE_VERIFY_FAILED = 4,
 } AccessTokenServiceStartErrorCode;
 
 typedef enum InstallHapSceneCode {

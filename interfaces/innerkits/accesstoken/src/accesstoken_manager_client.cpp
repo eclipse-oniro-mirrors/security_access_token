@@ -43,6 +43,7 @@
 #ifdef SPM_DATA_ENABLE
 #include "bundle_infos_rawdata_helper.h"
 #include "check_hap_sign_result_rawdata_helper.h"
+#include "hap_identity_list_rawdata_helper.h"
 #include "proxy_death_callback_stub.h"
 #endif
 
@@ -66,10 +67,14 @@ static constexpr int32_t ERR_DEAD_OBJECT = 32;
 static constexpr uint32_t MAX_PERMISSION_BITMAP_WORDS = 64;
 static constexpr uint32_t DEFAULT_NATIVE_EXTENDED_PERMS = 8;
 static constexpr uint32_t SPM_NAME_BUF_SIZE = 256;
+// Used only by the SPM-gated CheckMigratedUidSet; guarding the constant keeps the
+// non-SPM build free of unused-const-variable errors.
+#ifdef SPM_DATA_ENABLE
 #ifdef ACCESSTOKEN_MANAGER_CLIENT_TEST_ENABLE
 static constexpr size_t MAX_MIGRATED_UID_SET_SIZE = 99;
 #else
 static constexpr size_t MAX_MIGRATED_UID_SET_SIZE = 65536 * 999;
+#endif
 #endif
 
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
@@ -1101,6 +1106,68 @@ int32_t AccessTokenManagerClient::GetCachePolicyBySessionId(int32_t sessionId, c
     }
     bundlePolicyInfo.reqPermissions = bundlePolicyInfoIdl.reqPermissions;
     LOGI(ATM_DOMAIN, ATM_TAG, "Result=%{public}d", res);
+    return res;
+}
+
+int32_t AccessTokenManagerClient::GetHapTokenIdentityList(std::vector<HapTokenIdentity>& infos)
+{
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
+        return AccessTokenError::ERR_SERVICE_ABNORMAL;
+    }
+
+    HapIdentityListRawdata rawData;
+    int32_t res = proxy->GetHapTokenIdentityList(rawData);
+    if (res != RET_SUCCESS) {
+        res = ConvertResult(res);
+        LOGE(ATM_DOMAIN, ATM_TAG, "Failed, err=%{public}d.", res);
+        return res;
+    }
+    if (!HapIdentityListRawdataHelper::ReadFromRawData(rawData, infos)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "ReadFromRawData failed.");
+        infos.clear();
+        return AccessTokenError::ERR_READ_PARCEL_FAILED;
+    }
+
+    LOGI(ATM_DOMAIN, ATM_TAG, "Result=%{public}d, listSize=%{public}zu.", res, infos.size());
+    return res;
+}
+
+int32_t AccessTokenManagerClient::ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList)
+{
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
+        return AccessTokenError::ERR_SERVICE_ABNORMAL;
+    }
+
+    std::vector<HapReconcileInfoIdl> infoListIdl;
+    infoListIdl.reserve(infoList.size());
+    for (const auto& info : infoList) {
+        HapReconcileInfoIdl infoIdl;
+        infoIdl.bundleName = info.bundleName;
+        infoIdl.mode = static_cast<MultipleModeEnumIdl>(info.mode);
+        infoIdl.hapPaths = info.hapPaths;
+        infoIdl.isPreinstalled = info.isPreinstalled;
+        infoIdl.preAuthorizationInfo.reserve(info.preAuthorizationInfo.size());
+        for (const auto& preInfo : info.preAuthorizationInfo) {
+            PreAuthorizationInfoIdl preInfoIdl;
+            preInfoIdl.permissionName = preInfo.permissionName;
+            preInfoIdl.userCancelable = preInfo.userCancelable;
+            infoIdl.preAuthorizationInfo.emplace_back(preInfoIdl);
+        }
+        infoListIdl.emplace_back(infoIdl);
+    }
+
+    int32_t res = proxy->ReconcileHapPathInfoList(infoListIdl);
+    if (res != RET_SUCCESS) {
+        res = ConvertResult(res);
+        LOGE(ATM_DOMAIN, ATM_TAG, "Failed, err=%{public}d, appNum=%{public}zu.", res, infoList.size());
+        return res;
+    }
+
+    LOGI(ATM_DOMAIN, ATM_TAG, "Result=%{public}d, appNum=%{public}zu.", res, infoList.size());
     return res;
 }
 

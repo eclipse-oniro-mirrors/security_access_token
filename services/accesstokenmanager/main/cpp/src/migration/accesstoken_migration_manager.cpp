@@ -568,7 +568,7 @@ AccessTokenMigrationManager& AccessTokenMigrationManager::GetInstance()
     return instance;
 }
 
-void AccessTokenMigrationManager::Initialize()
+void AccessTokenMigrationManager::Initialize(bool isHapTokenTableEmpty)
 {
     if (IsMigrationCompleted()) {
         AccessTokenIDManager::GetInstance().SetMigrationDone();
@@ -576,7 +576,24 @@ void AccessTokenMigrationManager::Initialize()
         InstallSessionManager::GetInstance().SetMigrationDone();
 #endif
         LOGI(ATM_DOMAIN, ATM_TAG, "Migration was previously completed, flag set during initialization.");
+        return;
     }
+#if defined(IS_SUPPORT_HAP_RUNNING) && defined(SPM_DATA_ENABLE)
+    // Moved from BootVerifyScheduler::LoadVerifyDataFromDb: an empty access_token db with no
+    // bms db means there is nothing to migrate — settle the flag here, before the boot
+    // verify pipeline runs, so the regular migration-gated uid allocation works for the
+    // rest of the boot db read chain.
+    if (isHapTokenTableEmpty && !AccessTokenInfoUtils::IsBmsDbExisted()) {
+        LOGI(ATM_DOMAIN, ATM_TAG, "Access token database is empty and BMS database does not exist, "
+            "mark migration completed.");
+        if (MarkMigrationCompleted() != RET_SUCCESS) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Mark migration completed failed.");
+            return;
+        }
+        AccessTokenIDManager::GetInstance().SetMigrationDone();
+        InstallSessionManager::GetInstance().SetMigrationDone();
+    }
+#endif
 }
 
 bool AccessTokenMigrationManager::IsMigrationCompleted() const

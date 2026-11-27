@@ -1,4 +1,4 @@
-# Copyright (c) 2023-2024 Huawei Device Co., Ltd.
+# Copyright (c) 2023-2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -42,6 +42,8 @@
         "OHOS::Security::AccessToken::AccessTokenKit::GetHapSignInfo(std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, unsigned int, std::__h::vector<OHOS::Security::AccessToken::TrustedBundleInfo, std::__h::allocator<OHOS::Security::AccessToken::TrustedBundleInfo>>&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetHapSignInfo(std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, unsigned int, OHOS::Security::AccessToken::MultipleMode, std::__h::vector<OHOS::Security::AccessToken::TrustedBundleInfo, std::__h::allocator<OHOS::Security::AccessToken::TrustedBundleInfo>>&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetCachePolicyBySessionId(int, std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, OHOS::Security::AccessToken::BundlePolicyInfo&)";
+        "OHOS::Security::AccessToken::AccessTokenKit::GetHapTokenIdentityList(std::__h::vector<OHOS::Security::AccessToken::HapTokenIdentity, std::__h::allocator<OHOS::Security::AccessToken::HapTokenIdentity>>&)";
+        "OHOS::Security::AccessToken::AccessTokenKit::ReconcileHapPathInfoList(std::__h::vector<OHOS::Security::AccessToken::HapReconcileInfo, std::__h::allocator<OHOS::Security::AccessToken::HapReconcileInfo>> const&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetHapTokenInfo(unsigned int, OHOS::Security::AccessToken::HapTokenInfo&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetTokenIDByUserID(int, std::__h::unordered_set<unsigned int, std::__h::hash<unsigned int>, std::__h::equal_to<unsigned int>, std::__h::allocator<unsigned int>>&, int)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetNativeTokenInfo(unsigned int, OHOS::Security::AccessToken::NativeTokenInfo&)";

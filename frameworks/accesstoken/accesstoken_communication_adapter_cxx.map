@@ -21,6 +21,7 @@
       OHOS::Security::AccessToken::CheckHapSignResultRawdataHelper*;
       OHOS::Security::AccessToken::HapBaseInfoParcel::Marshalling*;
       OHOS::Security::AccessToken::HapBaseInfoParcel::Unmarshalling*;
+      OHOS::Security::AccessToken::HapIdentityListRawdataHelper*;
       OHOS::Security::AccessToken::HapInfoParcel::Marshalling*;
       OHOS::Security::AccessToken::HapInfoParcel::Unmarshalling*;
       OHOS::Security::AccessToken::HapPolicyParcel::Marshalling*;

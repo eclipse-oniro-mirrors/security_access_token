@@ -973,6 +973,23 @@ public:
      * @return error code, see access_token_error.h
      */
     static int32_t GetHapBaseInfoByUid(int32_t appUid, HapBaseInfo& info);
+    /**
+     * @brief Get hap token identity list for reconcile.
+     * @param infos hap token identity list, each item pairs the base info
+     *        (bundleName/userID/instIndex) with the identity (full tokenId(64)/
+     *        uid/appUid; uid is reserved and returns -1), see HapTokenIdentity
+     *        in hap_token_info.h
+     * @return error code, see access_token_error.h
+     */
+    static int32_t GetHapTokenIdentityList(std::vector<HapTokenIdentity>& infos);
+    /**
+     * @brief Reconcile hap path info list with the caller's data; inconsistent
+     *        apps are persisted first and then verified asynchronously,
+     *        see HapReconcileInfo in hap_token_info.h
+     * @param infoList reconcile info list, 1~50 apps per request
+     * @return error code, see access_token_error.h
+     */
+    static int32_t ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList);
 };
 } // namespace AccessToken
 } // namespace Security

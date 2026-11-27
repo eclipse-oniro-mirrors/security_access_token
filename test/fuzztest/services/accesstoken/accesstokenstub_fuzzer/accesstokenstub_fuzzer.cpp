@@ -831,6 +831,57 @@ bool IsMigrationDoneStubFuzzTest()
     (void)DelayedSingleton<AccessTokenManagerService>::GetInstance()->OnRemoteRequest(code, datas, reply, option);
     return true;
 }
+
+bool GetHapTokenIdentityListStubFuzzTest()
+{
+    MessageParcel datas;
+    datas.WriteInterfaceToken(IAccessTokenManager::GetDescriptor());
+
+    uint32_t code = static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_GET_HAP_TOKEN_IDENTITY_LIST);
+    MessageParcel reply;
+    MessageOption option;
+    MockToken mock({ "ohos.permission.MANAGE_HAP_TOKENID" });
+    (void)DelayedSingleton<AccessTokenManagerService>::GetInstance()->OnRemoteRequest(code, datas, reply, option);
+    return true;
+}
+
+bool ReconcileHapPathInfoListStubFuzzTest(FuzzedDataProvider &provider)
+{
+    int32_t listSize = provider.ConsumeIntegralInRange<int32_t>(0, MAX_MIGRATED_BUNDLE_LIST_SIZE);
+    MessageParcel datas;
+    datas.WriteInterfaceToken(IAccessTokenManager::GetDescriptor());
+    if (!datas.WriteInt32(listSize)) {
+        return false;
+    }
+    for (int32_t i = 0; i < listSize; ++i) {
+        HapReconcileInfoIdl info;
+        info.bundleName = provider.ConsumeRandomLengthString();
+        info.mode = static_cast<MultipleModeEnumIdl>(provider.ConsumeIntegralInRange<int32_t>(-1,
+            static_cast<int32_t>(MultipleModeEnumIdl::SUB_MODE) + 1)); // +1: cover the invalid mode rejection
+        int32_t pathCount = provider.ConsumeIntegralInRange<int32_t>(0, MAX_MIGRATED_SUB_LIST_SIZE);
+        for (int32_t j = 0; j < pathCount; ++j) {
+            info.hapPaths.emplace_back(provider.ConsumeRandomLengthString());
+        }
+        int32_t preAuthCount = provider.ConsumeIntegralInRange<int32_t>(0, MAX_MIGRATED_SUB_LIST_SIZE);
+        for (int32_t j = 0; j < preAuthCount; ++j) {
+            PreAuthorizationInfoIdl preAuth;
+            preAuth.permissionName = provider.ConsumeRandomLengthString();
+            preAuth.userCancelable = provider.ConsumeBool();
+            info.preAuthorizationInfo.emplace_back(preAuth);
+        }
+        info.isPreinstalled = provider.ConsumeBool();
+        if (HapReconcileInfoIdlBlockMarshalling(datas, info) != ERR_NONE) {
+            return false;
+        }
+    }
+
+    uint32_t code = static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_RECONCILE_HAP_PATH_INFO_LIST);
+    MessageParcel reply;
+    MessageOption option;
+    MockToken mock({ "ohos.permission.MANAGE_HAP_TOKENID" });
+    (void)DelayedSingleton<AccessTokenManagerService>::GetInstance()->OnRemoteRequest(code, datas, reply, option);
+    return true;
+}
 #endif
 
 // Fuzz the install-session IPC entries (four-phase install/update + session queries, except GetHapSignInfo).
@@ -1081,6 +1132,8 @@ void AccessTokenStubFuzzTest(FuzzedDataProvider &provider)
     (void)FinishMigrationStubFuzzTest();
     (void)CheckMigratedUidSetStubFuzzTest(provider);
     (void)IsMigrationDoneStubFuzzTest();
+    (void)GetHapTokenIdentityListStubFuzzTest();
+    (void)ReconcileHapPathInfoListStubFuzzTest(provider);
     (void)CheckHapSignInfoStubFuzzTest(provider);
     (void)CheckHapPermissionInfoStubFuzzTest(provider);
     (void)PrepareHapIdentityStubFuzzTest(provider);

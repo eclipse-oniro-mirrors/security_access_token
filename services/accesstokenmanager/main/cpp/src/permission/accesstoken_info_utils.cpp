@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <unistd.h>
 #include <unordered_set>
 
 #include "access_token_error.h"
@@ -384,6 +385,23 @@ bool AccessTokenInfoUtils::IsSystemSpmEnforcing()
     }
     isEnforcing = std::atoi(value) > 0;
     return isEnforcing;
+}
+
+namespace {
+// BMS bundle manager db files: their existence feeds the empty-device migration decision.
+const std::string BMS_DB_DIR_PATH = "/data/service/el1/public/bms/bundle_manager_service/";
+const std::string BMS_DB_FILE_NAME = "bmsdb.db";
+const std::string BMS_SLAVE_DB_FILE_NAME = "bmsdb_slave.db";
+} // namespace
+
+bool AccessTokenInfoUtils::IsBmsDbExisted()
+{
+    for (const auto& dbPath : { BMS_DB_DIR_PATH + BMS_DB_FILE_NAME, BMS_DB_DIR_PATH + BMS_SLAVE_DB_FILE_NAME }) {
+        if (access(dbPath.c_str(), F_OK) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 } // namespace AccessToken
 } // namespace Security

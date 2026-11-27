@@ -29,6 +29,7 @@
 #include "access_token_db.h"
 #include "access_token.h"
 #include "accesstoken_id_manager.h"
+#include "hap_token_info.h"
 #include "iaccess_token_manager.h"
 #ifdef TOKEN_SYNC_ENABLE
 #include "device_manager.h"
@@ -76,6 +77,9 @@ public:
     void GetAllNativeTokenPerms(const std::vector<uint32_t>& permCodeList,
         std::vector<PermissionStatusIdl>& permissionInfoList);
     void GetAllHapTokenId(std::unordered_set<AccessTokenID>& tokenIdList);
+    // Identity snapshot from the in-memory hap token cache for the BMS reconcile list;
+    // remote and reserved tokens are excluded, uid is reserved while appUid carries it.
+    void GetHapTokenIdentityFromCache(std::vector<HapTokenIdentity>& infos);
     int32_t GetHapTokenIdListByBundleName(const std::string& bundleName, std::vector<AccessTokenID>& tokenIdList);
     void GetAllNativeTokenId(std::unordered_set<AccessTokenID>& tokenIdList);
     std::shared_ptr<HapTokenInfoInner> GetHapTokenInfoInner(AccessTokenID id);
