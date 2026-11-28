@@ -10728,7 +10728,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": true,
-            "deviceTypes": ["phone"]
+            "deviceTypes": ["phone", "tablet"]
         },
         {
             "name": "ohos.permission.EXEMPT_MOTION_SENSORS_RESTRICTION",
