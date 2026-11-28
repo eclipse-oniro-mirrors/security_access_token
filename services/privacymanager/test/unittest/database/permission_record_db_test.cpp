@@ -2113,12 +2113,12 @@ HWTEST_F(PermissionRecordDBTest, Add_WithTargetFields, TestSize.Level0)
 }
 
 /**
- * @tc.name: DeleteHistoryRecords_WithTargetTokenId
- * @tc.desc: Verify DeleteHistoryRecordsInTables also removes records where target_token_id is in the list.
+ * @tc.name: DeleteHistoryRecords_NotCleanTargetTokenId
+ * @tc.desc: Verify DeleteHistoryRecordsInTables does NOT remove records where target_token_id is in the list.
  * @tc.type: FUNC
  * @tc.require: AC-3.2
  */
-HWTEST_F(PermissionRecordDBTest, DeleteHistoryRecords_WithTargetTokenId, TestSize.Level0)
+HWTEST_F(PermissionRecordDBTest, DeleteHistoryRecords_NotCleanTargetTokenId, TestSize.Level0)
 {
     auto& db = PermissionUsedRecordDb::GetInstance();
     GenericValues value = BuildPermissionRecordValue(2300, 2303,
@@ -2144,7 +2144,17 @@ HWTEST_F(PermissionRecordDBTest, DeleteHistoryRecords_WithTargetTokenId, TestSiz
     conditions.Put(PrivacyFiledConst::FIELD_TOKEN_ID, 2300);
     std::vector<GenericValues> results;
     ASSERT_EQ(0, db.FindByConditions(type, opCodeList, conditions, results, 10));
-    ASSERT_EQ(0, static_cast<int32_t>(results.size()));
+    ASSERT_EQ(1, static_cast<int32_t>(results.size()));
+
+    GenericValues key;
+    key.Put(PrivacyFiledConst::FIELD_TOKEN_ID, 2300);
+    key.Put(PrivacyFiledConst::FIELD_OP_CODE, Constant::OP_MICROPHONE);
+    key.Put(PrivacyFiledConst::FIELD_STATUS, ActiveChangeType::PERM_ACTIVE_IN_FOREGROUND);
+    key.Put(PrivacyFiledConst::FIELD_TIMESTAMP, 2303);
+    key.Put(PrivacyFiledConst::FIELD_USED_TYPE, static_cast<int>(PermissionUsedType::NORMAL_TYPE));
+    key.Put(PrivacyFiledConst::FIELD_ENHANCED_IDENTITY, "");
+    key.Put(PrivacyFiledConst::FIELD_TARGET_TOKEN_ID, 9999);
+    ASSERT_EQ(0, db.Remove(type, key));
 }
 
 /**
