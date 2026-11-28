@@ -164,7 +164,8 @@ public:
     int32_t ResetDatabaseRecoveryStatus();
     void DumpTokenInfo(const AtmToolsParamInfo& info, std::string& dumpInfo);
     int32_t GetVersion(uint32_t& version);
-    int32_t IsSupportedPermission(const std::string& permissionName, bool& result);
+    int32_t GetPermissionDefinitionExt(std::vector<uint16_t>& permCodeList);
+    int32_t SyncExtPermissionDefinitionOnce();
     void OnRemoteDiedHandle();
     void OnAddAccessTokenSa();
     int32_t SetPermDialogCap(const HapBaseInfo& hapBaseInfo, bool enable);
@@ -226,6 +227,9 @@ private:
     std::map<std::shared_ptr<PermStateChangeCallbackCustomize>, PermStateChangeCallbackInfo> callbackMap_;
     std::atomic<bool> isSubscribeSA_ = false;
     std::atomic<bool> nativeTokenSpmSupport_ = true;
+
+    std::mutex permMapSyncMutex_;
+    std::atomic<bool> extPermDefSynced_ = false;
 
 #ifdef TOKEN_SYNC_ENABLE
     std::mutex tokenSyncCallbackMutex_;

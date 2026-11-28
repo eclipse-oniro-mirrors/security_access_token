@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <memory>
@@ -123,6 +124,7 @@ public:
     int32_t VerifyAccessToken(AccessTokenID tokenID, const std::string& permissionName);
     int32_t VerifyNativeAccessToken(AccessTokenID tokenID, const std::string& permissionName);
     bool GetApiVersionByTokenId(AccessTokenID tokenID, int32_t& apiVersion);
+    void GetExtPermCodeList(std::vector<uint16_t>& permCodeList);
 
 #ifdef TOKEN_SYNC_ENABLE
     /* tokensync needed */
@@ -252,6 +254,8 @@ private:
     std::shared_ptr<VerifyAccessTokenMonitor> tokenMonitor_;
     std::shared_mutex monitorLock_;
 
+    std::vector<uint16_t> extPermCodeList_;
+    std::shared_mutex extPermCodeListLock_;
     size_t maxQueryResultSize_;
 };
 } // namespace AccessToken

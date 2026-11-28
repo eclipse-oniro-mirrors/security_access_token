@@ -1634,9 +1634,10 @@ int32_t AccessTokenManagerService::GetPermissionCode(const std::string& permissi
     return RET_SUCCESS;
 }
 
-int32_t AccessTokenManagerService::IsSupportPermission(const std::string& permission, bool& isSupported)
+int32_t AccessTokenManagerService::GetPermissionDefinitionExt(std::vector<uint16_t>& permCodeList)
 {
-    isSupported = IsDefinedPermissionInner(permission);
+    permCodeList.clear();
+    AccessTokenInfoManager::GetInstance().GetExtPermCodeList(permCodeList);
     return RET_SUCCESS;
 }
 

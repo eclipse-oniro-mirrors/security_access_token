@@ -45,6 +45,7 @@
 #include "permission_def.h"
 #include "permission_map.h"
 #include "permission_state_full.h"
+#include "perm_setproc.h"
 #include "system_ability_definition.h"
 #include "test_common.h"
 #include "token_field_const.h"
@@ -419,8 +420,11 @@ HWTEST_F(UndefinedPermissionUpdateTest, UndefinedPermissionUpdateTest001, TestSi
     ASSERT_TRUE(WaitForAccessTokenServiceReady());
 
     std::this_thread::sleep_for(std::chrono::milliseconds(WAIT_SERVICE_START_MS));
-    EXPECT_EQ(PERMISSION_GRANTED,
-        AccessTokenKit::VerifyAccessToken(tokenId, MANAGE_FILE_ENCRYPTION_PERMISSION));
+    uint32_t opCode = 0;
+    ASSERT_TRUE(AccessToken::TransferPermissionToOpcode(MANAGE_FILE_ENCRYPTION_PERMISSION, opCode));
+    bool isGranted = false;
+    ASSERT_EQ(RET_SUCCESS, GetPermissionFromKernel(tokenId, static_cast<int32_t>(opCode), isGranted));
+    EXPECT_TRUE(isGranted);
 
     ASSERT_TRUE(fileGuard.Restore());
 

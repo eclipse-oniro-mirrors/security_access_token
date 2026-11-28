@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-#include "issupportpermissionservice_fuzzer.h"
+#include "getpermissiondefinitionextservice_fuzzer.h"
 
 #include <sys/types.h>
 #include <unistd.h>
@@ -33,23 +33,20 @@ const int CONSTANTS_NUMBER_TEN = 10;
 static const int32_t ROOT_UID = 0;
 
 namespace OHOS {
-    bool IsSupportPermissionServiceFuzzTest(const uint8_t* data, size_t size)
+    bool GetPermissionDefinitionExtServiceFuzzTest(const uint8_t* data, size_t size)
     {
         if ((data == nullptr) || (size == 0)) {
             return false;
         }
 
         FuzzedDataProvider provider(data, size);
-        std::string permissionName = ConsumePermissionName(provider);
-        
+        (void)ConsumePermissionName(provider);
+
         MessageParcel sendData;
         sendData.WriteInterfaceToken(IAccessTokenManager::GetDescriptor());
-        if (!sendData.WriteString(permissionName)) {
-            return false;
-        }
 
         uint32_t code = static_cast<uint32_t>(
-            IAccessTokenManagerIpcCode::COMMAND_IS_SUPPORT_PERMISSION);
+            IAccessTokenManagerIpcCode::COMMAND_GET_PERMISSION_DEFINITION_EXT);
 
         MessageParcel reply;
         MessageOption option;
@@ -68,6 +65,6 @@ namespace OHOS {
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 {
     /* Run your code on data */
-    OHOS::IsSupportPermissionServiceFuzzTest(data, size);
+    OHOS::GetPermissionDefinitionExtServiceFuzzTest(data, size);
     return 0;
 }
