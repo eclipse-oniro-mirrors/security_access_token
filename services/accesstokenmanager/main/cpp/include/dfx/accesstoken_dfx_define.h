@@ -27,7 +27,6 @@ enum AccessTokenDfxCode {
     LOAD_DATABASE_ERROR,                    // load access token info from database error
     TOKEN_SYNC_CALL_ERROR,                  // token sync send request error
     TOKEN_SYNC_RESPONSE_ERROR,              // remote device response error
-    PERMISSION_STORE_ERROR,                 // permission grant status write to database error
 
     ACCESS_TOKEN_SERVICE_INIT_EVENT = 201,  // access token service init event
     USER_GRANT_PERMISSION_EVENT,            // user grant permission event

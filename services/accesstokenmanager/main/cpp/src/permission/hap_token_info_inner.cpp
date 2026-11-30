@@ -52,7 +52,7 @@ static constexpr int32_t INVALID_UID = -1;
 
 }
 
-HapTokenInfoInner::HapTokenInfoInner() : permUpdateTimestamp_(0), isRemote_(false)
+HapTokenInfoInner::HapTokenInfoInner() : isRemote_(false)
 {
     std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
     tokenInfoBasic_.ver = DEFAULT_TOKEN_VERSION;
@@ -66,7 +66,7 @@ HapTokenInfoInner::HapTokenInfoInner() : permUpdateTimestamp_(0), isRemote_(fals
 }
 
 HapTokenInfoInner::HapTokenInfoInner(AccessTokenID id,
-    const HapInfoParams &info, const HapPolicy &policy) : permUpdateTimestamp_(0), isRemote_(false)
+    const HapInfoParams &info, const HapPolicy &policy) : isRemote_(false)
 {
     {
         std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
@@ -100,13 +100,12 @@ HapTokenInfoInner::HapTokenInfoInner(AccessTokenID id,
 {
     {
         std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
-        permUpdateTimestamp_ = 0;
         tokenInfoBasic_ = info;
     }
     PermissionDataBrief::GetInstance().AddPermToBriefPermission(id, permStateList, true);
 }
 
-HapTokenInfoInner::HapTokenInfoInner(const HapTokenInfoItem& item) : permUpdateTimestamp_(0), isRemote_(false)
+HapTokenInfoInner::HapTokenInfoInner(const HapTokenInfoItem& item) : isRemote_(false)
 {
     std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
     tokenInfoBasic_.ver = DEFAULT_TOKEN_VERSION;
@@ -128,7 +127,6 @@ HapTokenInfoInner::HapTokenInfoInner(AccessTokenID id,
 {
     {
         std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
-        permUpdateTimestamp_ = 0;
         tokenInfoBasic_ = info.baseInfo;
     }
     PermissionDataBrief::GetInstance().AddPermToBriefPermission(id, info.permStateList, false);
@@ -469,7 +467,6 @@ int32_t HapTokenInfoInner::UpdatePermissionStatus(
         if (permStateValues[i].GetString(TokenFiledConst::FIELD_PERMISSION_NAME) != permissionName) {
             continue;
         }
-        permUpdateTimestamp_ = static_cast<uint64_t>(TimeUtil::GetCurrentTimestamp());
         GenericValues conditions;
         conditions.Put(TokenFiledConst::FIELD_TOKEN_ID, static_cast<int32_t>(tokenInfoBasic_.tokenID));
         conditions.Put(TokenFiledConst::FIELD_PERMISSION_NAME, permissionName);

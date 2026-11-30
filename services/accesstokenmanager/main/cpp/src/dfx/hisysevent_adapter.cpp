@@ -248,13 +248,6 @@ void ReportGrantTempPermissionEvent(AccessTokenID tokenId, const std::string& pe
     (void)HiSysEventWrite(HiviewDFX::HiSysEvent::Domain::ACCESS_TOKEN, "GRANT_TEMP_PERMISSION",
         HiviewDFX::HiSysEvent::EventType::BEHAVIOR, "TOKENID", tokenId, "PERMISSION_NAME", permissionName);
 }
-
-void ReportPermStoreResultEvent(AccessTokenID tokenId, const std::string& permissionName)
-{
-    (void)HiSysEventWrite(HiviewDFX::HiSysEvent::Domain::ACCESS_TOKEN, "PERMISSION_CHECK",
-        HiviewDFX::HiSysEvent::EventType::FAULT, "CODE", PERMISSION_STORE_ERROR,
-        "CALLER_TOKENID", tokenId, "PERMISSION_NAME", permissionName);
-}
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS
