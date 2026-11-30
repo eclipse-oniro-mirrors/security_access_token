@@ -78,8 +78,9 @@ group("fuzztest") {
     deps += [
       "getseccompenhance_fuzzer:GetSecCompEnhanceFuzzTest",
       "getseccompenhancekey_fuzzer:GetSecCompEnhanceKeyFuzzTest",
+      "prepareseccompenhance_fuzzer:PrepareSecCompEnhanceFuzzTest",
       "registerseccompenhance_fuzzer:RegisterSecCompEnhanceFuzzTest",
-      "setseccompenhancestatus_fuzzer:SetSecCompEnhanceStatusFuzzTest",
+      "restoreseccompenhance_fuzzer:RestoreSecCompEnhanceFuzzTest",
       "storeseccompenhancekey_fuzzer:StoreSecCompEnhanceKeyFuzzTest",
       "updateseccompenhance_fuzzer:UpdateSecCompEnhanceFuzzTest",
     ]

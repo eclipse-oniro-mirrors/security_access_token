@@ -2256,14 +2256,29 @@ int32_t AccessTokenManagerClient::GetSecCompEnhanceKey(SecCompEnhanceKey& enhanc
 }
 #endif // SECURITY_COMPONENT_ENHANCE_ENABLE
 
-int32_t AccessTokenManagerClient::SetSecCompEnhanceStatus(bool isEnable)
+int32_t AccessTokenManagerClient::PrepareSecCompEnhance()
 {
     auto proxy = GetProxy();
     if (proxy == nullptr) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
         return AccessTokenError::ERR_SERVICE_ABNORMAL;
     }
-    int32_t errCode = proxy->SetSecCompEnhanceStatus(isEnable);
+    int32_t errCode = proxy->PrepareSecCompEnhance();
+    if (errCode != RET_SUCCESS) {
+        errCode = ConvertResult(errCode);
+        LOGE(ATM_DOMAIN, ATM_TAG, "Request fail, result: %{public}d", errCode);
+    }
+    return errCode;
+}
+
+int32_t AccessTokenManagerClient::RestoreSecCompEnhance()
+{
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
+        return AccessTokenError::ERR_SERVICE_ABNORMAL;
+    }
+    int32_t errCode = proxy->RestoreSecCompEnhance();
     if (errCode != RET_SUCCESS) {
         errCode = ConvertResult(errCode);
         LOGE(ATM_DOMAIN, ATM_TAG, "Request fail, result: %{public}d", errCode);

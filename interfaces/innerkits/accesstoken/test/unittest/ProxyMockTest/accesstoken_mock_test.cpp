@@ -250,10 +250,14 @@ public:
             }
             return ERR_NONE;
         }
-        if (code == static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_SET_SEC_COMP_ENHANCE_STATUS)) {
-            ++setStatusCallCount_;
-            setStatusIsEnable_ = data.ReadInt32() == 1;
-            (void)reply.WriteInt32(setStatusResult_);
+        if (code == static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_PREPARE_SEC_COMP_ENHANCE)) {
+            ++prepareCallCount_;
+            (void)reply.WriteInt32(prepareResult_);
+            return ERR_NONE;
+        }
+        if (code == static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_RESTORE_SEC_COMP_ENHANCE)) {
+            ++restoreCallCount_;
+            (void)reply.WriteInt32(restoreResult_);
             return ERR_NONE;
         }
         (void)reply.WriteInt32(ERR_INVALID_DATA);
@@ -264,9 +268,10 @@ public:
     SecCompEnhanceKeyIdl outputKey_;
     int32_t storeResult_ = RET_SUCCESS;
     int32_t getResult_ = RET_SUCCESS;
-    int32_t setStatusResult_ = RET_SUCCESS;
-    bool setStatusIsEnable_ = false;
-    uint32_t setStatusCallCount_ = 0;
+    int32_t prepareResult_ = RET_SUCCESS;
+    int32_t restoreResult_ = RET_SUCCESS;
+    uint32_t prepareCallCount_ = 0;
+    uint32_t restoreCallCount_ = 0;
     uint32_t storeCallCount_ = 0;
     uint32_t getCallCount_ = 0;
 };
@@ -2020,40 +2025,48 @@ HWTEST_F(AccessTokenMockTest, GetSecCompEnhanceKey002, TestSize.Level4)
 }
 
 /**
- * @tc.name: SetSecCompEnhanceStatus001
- * @tc.desc: SetSecCompEnhanceStatus with proxy is null
+ * @tc.name: PrepareSecCompEnhance001
+ * @tc.desc: PrepareSecCompEnhance with proxy is null
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, SetSecCompEnhanceStatus001, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, PrepareSecCompEnhance001, TestSize.Level4)
 {
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::SetSecCompEnhanceStatus(true));
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::SetSecCompEnhanceStatus(false));
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::PrepareSecCompEnhance());
 }
 
 /**
- * @tc.name: SetSecCompEnhanceStatus002
- * @tc.desc: SetSecCompEnhanceStatus sends the enable flag and converts remote errors.
+ * @tc.name: RestoreSecCompEnhance001
+ * @tc.desc: RestoreSecCompEnhance with proxy is null
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, SetSecCompEnhanceStatus002, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, RestoreSecCompEnhance001, TestSize.Level4)
+{
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::RestoreSecCompEnhance());
+}
+
+/**
+ * @tc.name: PrepareAndRestoreSecCompEnhance002
+ * @tc.desc: Prepare/RestoreSecCompEnhance reach the remote stub and convert remote errors.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, PrepareAndRestoreSecCompEnhance002, TestSize.Level4)
 {
     auto remote = InstallSecCompEnhanceKeyRemoteObject();
     ASSERT_NE(nullptr, remote);
 
-    EXPECT_EQ(RET_SUCCESS, AccessTokenManagerClient::GetInstance().SetSecCompEnhanceStatus(true));
-    EXPECT_EQ(1u, remote->setStatusCallCount_);
-    EXPECT_TRUE(remote->setStatusIsEnable_);
+    EXPECT_EQ(RET_SUCCESS, AccessTokenManagerClient::GetInstance().PrepareSecCompEnhance());
+    EXPECT_EQ(1u, remote->prepareCallCount_);
 
-    EXPECT_EQ(RET_SUCCESS, AccessTokenManagerClient::GetInstance().SetSecCompEnhanceStatus(false));
-    EXPECT_EQ(2u, remote->setStatusCallCount_);
-    EXPECT_FALSE(remote->setStatusIsEnable_);
+    EXPECT_EQ(RET_SUCCESS, AccessTokenManagerClient::GetInstance().RestoreSecCompEnhance());
+    EXPECT_EQ(1u, remote->restoreCallCount_);
 
-    remote->setStatusResult_ = AccessTokenError::ERR_PERMISSION_DENIED;
+    remote->prepareResult_ = AccessTokenError::ERR_PERMISSION_DENIED;
     EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        AccessTokenManagerClient::GetInstance().SetSecCompEnhanceStatus(true));
-    EXPECT_EQ(3u, remote->setStatusCallCount_);
+        AccessTokenManagerClient::GetInstance().PrepareSecCompEnhance());
+    EXPECT_EQ(2u, remote->prepareCallCount_);
 }
 
 #ifdef ACCESSTOKEN_MANAGER_CLIENT_TEST_ENABLE

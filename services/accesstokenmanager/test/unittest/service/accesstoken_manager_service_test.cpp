@@ -4118,6 +4118,36 @@ HWTEST_F(AccessTokenManagerServiceTest, SecCompEnhanceKeyService005, TestSize.Le
     EXPECT_EQ(latest.key, output.key);
     ResetSecCompEnhanceKey();
 }
+
+/**
+ * @tc.name: PrepareSecCompEnhanceService001
+ * @tc.desc: PrepareSecCompEnhance is open to any caller.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, PrepareSecCompEnhanceService001, TestSize.Level1)
+{
+    MockNativeToken mock("foundation");
+    EXPECT_EQ(RET_SUCCESS, atManagerService_->PrepareSecCompEnhance());
+}
+
+/**
+ * @tc.name: RestoreSecCompEnhanceService001
+ * @tc.desc: Only security_component_service can restore the enhance status.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, RestoreSecCompEnhanceService001, TestSize.Level1)
+{
+    {
+        MockNativeToken mock("foundation");
+        EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED, atManagerService_->RestoreSecCompEnhance());
+    }
+    {
+        MockNativeToken mock("security_component_service");
+        EXPECT_EQ(RET_SUCCESS, atManagerService_->RestoreSecCompEnhance());
+    }
+}
 #endif
 
 /**

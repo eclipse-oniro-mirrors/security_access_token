@@ -691,11 +691,16 @@ public:
 #endif
 
     /**
-     * @brief Set security component enhance service running status.
-     * @param isEnable true when security component service is started, false when it is stopped
+     * @brief Prepare security component enhance before the service is pulled up.
      * @return error code, see access_token_error.h
      */
-    static int32_t SetSecCompEnhanceStatus(bool isEnable);
+    static int32_t PrepareSecCompEnhance();
+
+    /**
+     * @brief Restore security component enhance to default, only for security component service.
+     * @return error code, see access_token_error.h
+     */
+    static int32_t RestoreSecCompEnhance();
 
     /**
      * Whether it is a atomic service

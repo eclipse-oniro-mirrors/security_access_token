@@ -3029,10 +3029,24 @@ int32_t AccessTokenManagerService::GetSecCompEnhanceKey(SecCompEnhanceKeyIdl& en
 }
 #endif
 
-int32_t AccessTokenManagerService::SetSecCompEnhanceStatus([[maybe_unused]] bool isEnable)
+int32_t AccessTokenManagerService::PrepareSecCompEnhance()
 {
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
-    return SecCompEnhanceAgent::GetInstance().SetSecCompEnhanceStatus(isEnable);
+    return SecCompEnhanceAgent::GetInstance().SetSecCompEnhanceStatus(true);
+#else
+    return RET_SUCCESS;
+#endif
+}
+
+int32_t AccessTokenManagerService::RestoreSecCompEnhance()
+{
+#ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
+    if (!IsSecCompServiceCalling()) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "RestoreSecCompEnhance denied(tokenID %{public}d).",
+            IPCSkeleton::GetCallingTokenID());
+        return AccessTokenError::ERR_PERMISSION_DENIED;
+    }
+    return SecCompEnhanceAgent::GetInstance().SetSecCompEnhanceStatus(false);
 #else
     return RET_SUCCESS;
 #endif

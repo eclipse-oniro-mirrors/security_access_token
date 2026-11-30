@@ -15,7 +15,7 @@ import("//base/security/access_token/access_token.gni")
 import("//build/config/features.gni")
 import("//build/test.gni")
 
-ohos_fuzztest("SetSecCompEnhanceStatusFuzzTest") {
+ohos_fuzztest("PrepareSecCompEnhanceFuzzTest") {
   module_out_path = module_output_path_interface_access_token
   fuzz_config_file = "."
   include_dirs = [
@@ -29,7 +29,7 @@ ohos_fuzztest("SetSecCompEnhanceStatusFuzzTest") {
     "-Wno-unused-variable",
     "-fno-omit-frame-pointer",
   ]
-  sources = [ "setseccompenhancestatus_fuzzer.cpp" ]
+  sources = [ "prepareseccompenhance_fuzzer.cpp" ]
 
   deps = [
     "${access_token_path}/interfaces/innerkits/accesstoken:libaccesstoken_sdk",
