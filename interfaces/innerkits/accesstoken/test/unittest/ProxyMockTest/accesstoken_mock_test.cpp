@@ -64,7 +64,6 @@ static AccessTokenID g_testTokenId = 123;  // 123: tokenId
 static constexpr int32_t TEST_AT_SA_ID = 3503;
 static constexpr int32_t DEFAULT_API_VERSION = 8;
 static const std::string DEFAULT_AGENT_ID = "1001";
-static constexpr size_t INVALID_LIST_SIZE = 1025;
 HapInfoParams g_infoManagerTestInfoParms = {
     .userID = 1,
     .bundleName = "accesstoken_test",
@@ -285,33 +284,6 @@ sptr<SecCompEnhanceKeyRemoteObject> InstallSecCompEnhanceKeyRemoteObject()
     return remote;
 }
 #endif
-
-std::vector<CliInfo> BuildClawCliInfos(size_t size = 1)
-{
-    std::vector<CliInfo> cliInfoList;
-    cliInfoList.reserve(size);
-    for (size_t index = 0; index < size; ++index) {
-        CliInfo cliInfo;
-        cliInfo.cliName = "location";
-        cliInfo.subCliName = "query";
-        cliInfoList.emplace_back(cliInfo);
-    }
-    return cliInfoList;
-}
-
-std::vector<CliAuthInfo> BuildClawCliAuthInfos(size_t size = 1)
-{
-    std::vector<CliAuthInfo> authInfoList;
-    authInfoList.reserve(size);
-    for (size_t index = 0; index < size; ++index) {
-        CliAuthInfo authInfo;
-        authInfo.cliInfo = BuildClawCliInfos()[0];
-        authInfo.permissionNames = {"ohos.permission.LOCATION"};
-        authInfo.authorizationResults = {true};
-        authInfoList.emplace_back(authInfo);
-    }
-    return authInfoList;
-}
 
 #ifdef TOKEN_SYNC_ENABLE
 static const int32_t FAKE_SYNC_RET = 0xabcdef;
@@ -2153,130 +2125,6 @@ HWTEST_F(AccessTokenMockTest, QueryPermissionInfosByToken001, TestSize.Level4)
     int32_t ret = AccessTokenKit::QueryStatusByTokenID(tokenIDList, permissionInfoList);
     ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, ret);
     ASSERT_TRUE(permissionInfoList.empty());
-}
-
-/**
- * @tc.name: ClawPermissionKitParam001
- * @tc.desc: CLAW permission kit APIs reject empty list params.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenMockTest, ClawPermissionKitParam001, TestSize.Level4)
-{
-    PermissionDialogResult dialogResult;
-    ASSERT_EQ(ERR_PARAM_INVALID, AccessTokenKit::GetCliPermissionRequestInfo(DEFAULT_AGENT_ID, {}, dialogResult));
-
-    CliPermissionsResult cliPermissionsResult;
-    ASSERT_EQ(ERR_PARAM_INVALID,
-        AccessTokenKit::GetCliPermissions(g_testTokenId, DEFAULT_AGENT_ID, {}, cliPermissionsResult));
-
-    ToolAuthResult authResult;
-    ASSERT_EQ(ERR_PARAM_INVALID,
-        AccessTokenKit::GenerateCliAuthResult(g_testTokenId, DEFAULT_AGENT_ID, {}, authResult));
-}
-
-/**
- * @tc.name: ClawPermissionKitParam002
- * @tc.desc: CLAW permission kit APIs reject invalid token params.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenMockTest, ClawPermissionKitParam002, TestSize.Level4)
-{
-    CliPermissionsResult cliPermissionsResult;
-    ASSERT_EQ(ERR_PARAM_INVALID,
-        AccessTokenKit::GetCliPermissions(
-            INVALID_TOKENID, DEFAULT_AGENT_ID, BuildClawCliInfos(), cliPermissionsResult));
-
-    ToolAuthResult authResult;
-    ASSERT_EQ(ERR_PARAM_INVALID,
-        AccessTokenKit::GenerateCliAuthResult(
-            INVALID_TOKENID, DEFAULT_AGENT_ID, BuildClawCliAuthInfos(), authResult));
-}
-
-/**
- * @tc.name: ClawPermissionKitParam003
- * @tc.desc: CLAW permission kit APIs reject oversized list params.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenMockTest, ClawPermissionKitParam003, TestSize.Level4)
-{
-    PermissionDialogResult dialogResult;
-    ASSERT_EQ(ERR_PARAM_INVALID,
-        AccessTokenKit::GetCliPermissionRequestInfo(
-            DEFAULT_AGENT_ID, BuildClawCliInfos(INVALID_LIST_SIZE), dialogResult));
-
-    CliPermissionsResult cliPermissionsResult;
-    ASSERT_EQ(ERR_PARAM_INVALID, AccessTokenKit::GetCliPermissions(
-        g_testTokenId, DEFAULT_AGENT_ID, BuildClawCliInfos(INVALID_LIST_SIZE), cliPermissionsResult));
-
-    ToolAuthResult authResult;
-    ASSERT_EQ(ERR_PARAM_INVALID, AccessTokenKit::GenerateCliAuthResult(
-        g_testTokenId, DEFAULT_AGENT_ID, BuildClawCliAuthInfos(INVALID_LIST_SIZE), authResult));
-}
-
-/**
- * @tc.name: ClawPermissionKitProxyNull001
- * @tc.desc: CLAW permission kit APIs return service abnormal when proxy is null.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenMockTest, ClawPermissionKitProxyNull001, TestSize.Level4)
-{
-    PermissionDialogResult dialogResult;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
-        AccessTokenKit::GetCliPermissionRequestInfo(DEFAULT_AGENT_ID, BuildClawCliInfos(), dialogResult));
-
-    CliPermissionsResult cliPermissionsResult;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
-        AccessTokenKit::GetCliPermissions(
-            g_testTokenId, DEFAULT_AGENT_ID, BuildClawCliInfos(), cliPermissionsResult));
-
-    ToolAuthResult authResult;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
-        AccessTokenKit::GenerateCliAuthResult(
-            g_testTokenId, DEFAULT_AGENT_ID, BuildClawCliAuthInfos(), authResult));
-}
-
-/**
- * @tc.name: GetCliPermissionRequestInfoClient001
- * @tc.desc: GetCliPermissionRequestInfo client API returns service abnormal when proxy is null.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenMockTest, GetCliPermissionRequestInfoClient001, TestSize.Level4)
-{
-    PermissionDialogResult dialogResult;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
-        AccessTokenManagerClient::GetInstance().GetCliPermissionRequestInfo(
-            DEFAULT_AGENT_ID, BuildClawCliInfos(), dialogResult));
-}
-
-/**
- * @tc.name: GetCliPermissionsClient001
- * @tc.desc: GetCliPermissions client API returns service abnormal when proxy is null.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenMockTest, GetCliPermissionsClient001, TestSize.Level4)
-{
-    CliPermissionsResult cliPermissionsResult;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenManagerClient::GetInstance().GetCliPermissions(
-        g_testTokenId, DEFAULT_AGENT_ID, BuildClawCliInfos(), cliPermissionsResult));
-}
-
-/**
- * @tc.name: GenerateCliAuthResultClient001
- * @tc.desc: GenerateCliAuthResult client API returns service abnormal when proxy is null.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenMockTest, GenerateCliAuthResultClient001, TestSize.Level4)
-{
-    ToolAuthResult authResult;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenManagerClient::GetInstance()
-        .GenerateCliAuthResult(g_testTokenId, DEFAULT_AGENT_ID, BuildClawCliAuthInfos(), authResult));
 }
 
 AccessTokenID BuildFakeCliToolTokenId()

@@ -71,6 +71,9 @@ public:
     // CUSTOM_SANDBOX is not defined-and-enabled on this device (IsDefinedPermissionInner),
     // otherwise true when the permission appears in the list.
     static bool HasCustomSandboxPermission(const std::vector<PermissionStatus>& permStateList);
+    // Resolves the userId owning the hap tokenId. Returns the error code of
+    // AccessTokenInfoManager::GetHapTokenInfo on failure, RET_SUCCESS on success.
+    static int32_t GetUserIdByTokenId(AccessTokenID tokenId, int32_t& userId);
 
 private:
     AccessTokenInfoUtils() = delete;

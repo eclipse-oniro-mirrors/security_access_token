@@ -342,52 +342,6 @@ PermissionStatus BuildGrantedPermissionStatus(const std::string& permissionName)
     };
 }
 
-std::vector<PermissionStatus> BuildClawQueryPermissionStates()
-{
-    return {BuildGrantedPermissionStatus("ohos.permission.QUERY_TOOL_PERMISSIONS")};
-}
-
-std::vector<PermissionStatus> BuildClawManagePermissionStates()
-{
-    return {BuildGrantedPermissionStatus("ohos.permission.MANAGE_TOOL_RUNTIME_PERMISSIONS")};
-}
-
-std::vector<PermissionStatus> BuildClawQueryAndManagePermissionStates()
-{
-    return {
-        BuildGrantedPermissionStatus("ohos.permission.QUERY_TOOL_PERMISSIONS"),
-        BuildGrantedPermissionStatus("ohos.permission.MANAGE_TOOL_RUNTIME_PERMISSIONS")
-    };
-}
-
-std::vector<CliInfoIdl> BuildCliInfoIdls()
-{
-    return {{ .cliName = "camera", .subCliName = "capture" }};
-}
-
-std::vector<CliInfoIdl> BuildMixedDialogCliInfoIdls()
-{
-    return {
-        { .cliName = "location", .subCliName = "query" },
-        { .cliName = "camera", .subCliName = "capture" },
-    };
-}
-
-std::vector<CliInfoIdl> BuildUnknownCliInfoIdls()
-{
-    return {{ .cliName = "unknown", .subCliName = "cmd" }};
-}
-
-std::vector<CliInfoIdl> BuildMissingMappingCliInfoIdls()
-{
-    return {{ .cliName = "missingmap", .subCliName = "run" }};
-}
-
-std::vector<CliInfoIdl> BuildEmptyPermissionCliInfoIdls()
-{
-    return {{ .cliName = "empty", .subCliName = "run" }};
-}
-
 PermissionStatus BuildBundleClearPermStatus(const std::string& permissionName)
 {
     return {
@@ -670,7 +624,7 @@ HWTEST_F(AccessTokenManagerServiceTest, DumpTokenInfoFuncTest001, TestSize.Level
 }
 
 void AccessTokenManagerServiceTest::CreateHapToken(const HapInfoParcel& infoParCel, const HapPolicyParcel& policyParcel,
-    AccessTokenID& tokenId, std::map<int32_t, TokenIdInfo>& tokenIdAplMap, bool hasInit)
+    AccessTokenID& tokenId, bool hasInit)
 {
     if (!hasInit) {
         atManagerService_->Initialize();
@@ -685,7 +639,6 @@ void AccessTokenManagerServiceTest::CreateHapToken(const HapInfoParcel& infoParC
     tokenIDEx.tokenIDEx = fullTokenId;
     tokenId = tokenIDEx.tokenIdExStruct.tokenID;
     ASSERT_NE(INVALID_TOKENID, tokenId);
-    tokenIdAplMap[static_cast<int32_t>(tokenId)].apl = g_policy.apl;
 }
 
 /**
@@ -729,9 +682,8 @@ HWTEST_F(AccessTokenManagerServiceTest, PermissionStateQueryTest001, TestSize.Le
 
     AccessTokenID tokenId1 = INVALID_TOKENID;
     AccessTokenID tokenId2 = INVALID_TOKENID;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParcel1, policyParcel, tokenId1, tokenIdAplMap);
-    CreateHapToken(infoParcel2, policyParcel, tokenId2, tokenIdAplMap, true);
+    CreateHapToken(infoParcel1, policyParcel, tokenId1);
+    CreateHapToken(infoParcel2, policyParcel, tokenId2, true);
 
     std::vector<GenericValues> results;
     ASSERT_EQ(RET_SUCCESS, AccessTokenDbOperator::Find(
@@ -762,8 +714,7 @@ HWTEST_F(AccessTokenManagerServiceTest, InitHapTokenTest001, TestSize.Level0)
     HapPolicyParcel policyParcel;
     policyParcel.hapPolicy = g_policy; // KERNEL_ATM_SELF_USE(hasValue is true) + INVALIDA
     AccessTokenID tokenId;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParCel, policyParcel, tokenId, tokenIdAplMap);
+    CreateHapToken(infoParCel, policyParcel, tokenId);
 
     // query undefine table
     GenericValues conditionValue;
@@ -799,8 +750,7 @@ HWTEST_F(AccessTokenManagerServiceTest, InitHapTokenTest002, TestSize.Level0)
     HapPolicyParcel policyParcel;
     policyParcel.hapPolicy = g_policy; // KERNEL_ATM_SELF_USE + INVALIDA
     AccessTokenID tokenId;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParCel, policyParcel, tokenId, tokenIdAplMap); // create master app
+    CreateHapToken(infoParCel, policyParcel, tokenId); // create master app
 
     HapInfoParcel infoParCel2;
     infoParCel2.hapInfoParameter = g_info;
@@ -810,7 +760,7 @@ HWTEST_F(AccessTokenManagerServiceTest, InitHapTokenTest002, TestSize.Level0)
     policyParcel2.hapPolicy = g_policy;  // KERNEL_ATM_SELF_USE + INVALIDB, INVALIDB diff from INVALIDA in master app
     policyParcel2.hapPolicy.permStateList = {g_state1, g_state3};
     AccessTokenID tokenId2;
-    CreateHapToken(infoParCel2, policyParcel2, tokenId2, tokenIdAplMap, true); // create dlp app
+    CreateHapToken(infoParCel2, policyParcel2, tokenId2, true); // create dlp app
 
     // query undefine table for dlp app
     GenericValues conditionValue;
@@ -872,8 +822,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest001, TestSize.Level0)
     HapPolicyParcel policyParcel;
     policyParcel.hapPolicy = g_policy; // KERNEL_ATM_SELF_USE + INVALIDA
     AccessTokenID tokenId;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParCel, policyParcel, tokenId, tokenIdAplMap);
+    CreateHapToken(infoParCel, policyParcel, tokenId);
 
     // query undefine table
     GenericValues conditionValue;
@@ -923,8 +872,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest002, TestSize.Level0)
     HapPolicyParcel policyParcel;
     policyParcel.hapPolicy = g_policy; // KERNEL_ATM_SELF_USE + INVALIDA
     AccessTokenID tokenId;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParCel, policyParcel, tokenId, tokenIdAplMap);
+    CreateHapToken(infoParCel, policyParcel, tokenId);
 
     // update hap
     uint64_t fullTokenId;
@@ -959,8 +907,7 @@ HWTEST_F(AccessTokenManagerServiceTest, UpdateHapTokenTest003, TestSize.Level0)
     HapPolicyParcel policyParcel;
     policyParcel.hapPolicy = g_policy; // KERNEL_ATM_SELF_USE + INVALIDA
     AccessTokenID tokenId;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParCel, policyParcel, tokenId, tokenIdAplMap);
+    CreateHapToken(infoParCel, policyParcel, tokenId);
 
     // query undefine table
     GenericValues conditionValue;
@@ -1605,8 +1552,7 @@ HWTEST_F(AccessTokenManagerServiceTest, RegisterSelfPermStateChangeCallback001, 
     HapPolicyParcel policyParcel;
     policyParcel.hapPolicy = g_policy;
     AccessTokenID tokenId;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParCel, policyParcel, tokenId, tokenIdAplMap);
+    CreateHapToken(infoParCel, policyParcel, tokenId);
 
     SetSelfTokenID(tokenId);
 
@@ -1650,8 +1596,7 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByTokenIDServiceTest001, Test
     policyParcel.hapPolicy = g_policy;
 
     AccessTokenID tokenId;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParcel, policyParcel, tokenId, tokenIdAplMap, true);
+    CreateHapToken(infoParcel, policyParcel, tokenId, true);
     EXPECT_NE(INVALID_TOKENID, tokenId);
 
     // Act: Create tokenIDList with size exceeding MAX_PERMISSION_LIST_SIZE (1024)
@@ -1744,9 +1689,8 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByTokenIDServiceTest004, Test
     permState.grantStatus = static_cast<int32_t>(PermissionState::PERMISSION_GRANTED);
     policyParcel.hapPolicy.permStateList.emplace_back(permState);
 
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
     AccessTokenID tokenID;
-    CreateHapToken(infoParcel, policyParcel, tokenID, tokenIdAplMap, true);
+    CreateHapToken(infoParcel, policyParcel, tokenID, true);
     ASSERT_NE(INVALID_TOKENID, tokenID);
 
     std::vector<PermissionStatusIdl> permissionInfoList;
@@ -1802,9 +1746,8 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByPermissionOverSizeTest001, 
     policyParcel.hapPolicy.permStateList = permStates;
 
     // Create a HAP token
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
     AccessTokenID tokenID;
-    CreateHapToken(infoParcel, policyParcel, tokenID, tokenIdAplMap);
+    CreateHapToken(infoParcel, policyParcel, tokenID);
 
     size_t originalMaxSize = AccessTokenInfoManager::GetInstance().GetMaxQueryResultSize();
     AccessTokenInfoManager::GetInstance().SetMaxQueryResultSize(0); // 0: Set small max size for testing and query
@@ -1861,8 +1804,7 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByPermissionServiceTest002, T
     policyParcel.hapPolicy = g_policy;
 
     AccessTokenID tokenId;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParcel, policyParcel, tokenId, tokenIdAplMap, true);
+    CreateHapToken(infoParcel, policyParcel, tokenId, true);
     EXPECT_NE(INVALID_TOKENID, tokenId);
 
     // Act: Create permissionList with size exceeding MAX_PERMISSION_LIST_SIZE (1024)
@@ -1920,9 +1862,8 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByPermissionServiceTest003, T
     policyParcel.hapPolicy.permStateList = permStates;
 
     // Create a HAP token
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
     AccessTokenID tokenID;
-    CreateHapToken(infoParcel, policyParcel, tokenID, tokenIdAplMap, true);
+    CreateHapToken(infoParcel, policyParcel, tokenID, true);
     EXPECT_NE(INVALID_TOKENID, tokenID);
 
     // Act: Query with valid permissionList
@@ -1989,9 +1930,8 @@ HWTEST_F(AccessTokenManagerServiceTest, QueryStatusByTokenIDOverSizeTest001, Tes
     policyParcel.hapPolicy.permStateList = permStates;
 
     // Create a HAP token
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
     AccessTokenID tokenID;
-    CreateHapToken(infoParcel, policyParcel, tokenID, tokenIdAplMap);
+    CreateHapToken(infoParcel, policyParcel, tokenID);
 
     size_t originalMaxSize = AccessTokenInfoManager::GetInstance().GetMaxQueryResultSize();
     AccessTokenInfoManager::GetInstance().SetMaxQueryResultSize(0); // 0: Set small max size for testing and query
@@ -2379,9 +2319,6 @@ HWTEST_F(AccessTokenManagerServiceTest, InitializeHelperCoverageTest001, TestSiz
 
     atManagerService_->CheckAccessTokenDbDir(INVALID_DB_PATH);
     atManagerService_->CheckAccessTokenDbDir(regularFile.c_str());
-    AccessTokenInfoManager::GetInstance().CheckHapDataEmpty(1, {regularFile});
-    AccessTokenInfoManager::GetInstance().CheckHapDataEmpty(0, {INVALID_DB_PATH});
-    AccessTokenInfoManager::GetInstance().CheckHapDataEmpty(0, {regularFile});
 
     EXPECT_EQ(remove(regularFile.c_str()), 0);
 }
@@ -2471,532 +2408,6 @@ HWTEST_F(AccessTokenManagerServiceTest, GetPermissionStatusDetailsServiceTest004
     EXPECT_EQ(ERR_SERVICE_ABNORMAL, ret);
     EXPECT_TRUE(resultList.empty());
 
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest001
- * @tc.desc: Test CLAW permission service APIs with empty list params.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest001, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_param_test", true, BuildClawQueryAndManagePermissionStates(), tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID,
-        atManagerService_->GetCliPermissionRequestInfo(
-            DEFAULT_AGENT_ID, std::vector<CliInfoIdl> {}, dialogResult));
-
-    CliPermissionsResultIdl cliPermissionsResult;
-    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID,
-        atManagerService_->GetCliPermissions(
-            INVALID_TOKENID, DEFAULT_AGENT_ID, BuildCliInfoIdls(), cliPermissionsResult));
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest002
- * @tc.desc: Test CLAW permission service APIs reject non-system callers.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest002, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken("claw_permission_non_system_test", false, {}, tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    EXPECT_EQ(AccessTokenError::ERR_NOT_SYSTEM_APP,
-        atManagerService_->GetCliPermissionRequestInfo(DEFAULT_AGENT_ID, BuildCliInfoIdls(), dialogResult));
-
-    CliPermissionsResultIdl cliPermissionsResult;
-    EXPECT_EQ(AccessTokenError::ERR_NOT_SYSTEM_APP,
-        atManagerService_->GetCliPermissions(
-            tokenId, DEFAULT_AGENT_ID, BuildCliInfoIdls(), cliPermissionsResult));
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest004
- * @tc.desc: Test CLAW permission service APIs reject system callers without required interface permission.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest004, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken("claw_permission_no_api_permission_test", true, {}, tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        atManagerService_->GetCliPermissionRequestInfo(DEFAULT_AGENT_ID, BuildCliInfoIdls(), dialogResult));
-
-    CliPermissionsResultIdl cliPermissionsResult;
-    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        atManagerService_->GetCliPermissions(
-            tokenId, DEFAULT_AGENT_ID, BuildCliInfoIdls(), cliPermissionsResult));
-    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        atManagerService_->GetCliPermissions(
-            INVALID_TOKENID, DEFAULT_AGENT_ID, BuildCliInfoIdls(), cliPermissionsResult));
-
-    CliAuthInfoIdl cliAuthInfoIdl;
-    cliAuthInfoIdl.cliInfo = BuildCliInfoIdls()[0];
-    cliAuthInfoIdl.permissionNames = {"ohos.permission.POWER_MANAGER"};
-    cliAuthInfoIdl.authorizationResults = {false};
-    ToolAuthResultIdl authResult;
-    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        atManagerService_->GenerateCliAuthResult(tokenId, DEFAULT_AGENT_ID, {cliAuthInfoIdl}, authResult));
-    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        atManagerService_->GenerateCliAuthResult(INVALID_TOKENID, DEFAULT_AGENT_ID, {cliAuthInfoIdl}, authResult));
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest003
- * @tc.desc: Test CLAW permission service APIs return basic success result for system caller.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest003, TestSize.Level1)
-{
-    PermissionStatus cliState = {
-        .permissionName = "ohos.permission.POWER_MANAGER",
-        .grantStatus = PermissionState::PERMISSION_GRANTED,
-        .grantFlag = PermissionFlag::PERMISSION_USER_SET
-    };
-    auto permStates = BuildClawQueryAndManagePermissionStates();
-    permStates.emplace_back(cliState);
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_system_service_test", true, permStates, tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GetCliPermissionRequestInfo(DEFAULT_AGENT_ID, BuildCliInfoIdls(), dialogResult));
-    ASSERT_EQ(1, static_cast<int32_t>(dialogResult.detailList.size()));
-    EXPECT_FALSE(dialogResult.detailList[0].needPermissionDialog);
-    EXPECT_FALSE(dialogResult.detailList[0].authResult.empty());
-
-    CliPermissionsResultIdl cliPermissionsResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GetCliPermissions(
-            tokenId, DEFAULT_AGENT_ID, BuildCliInfoIdls(), cliPermissionsResult));
-    ASSERT_EQ(1, static_cast<int32_t>(cliPermissionsResult.permList.size()));
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest005
- * @tc.desc: Test CLI token challenge generation validates auth info shape and creates challenge.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest005, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_challenge_test", true, BuildClawManagePermissionStates(), tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    CliAuthInfoIdl invalidAuthInfoIdl;
-    invalidAuthInfoIdl.cliInfo = BuildCliInfoIdls()[0];
-    invalidAuthInfoIdl.permissionNames = {"ohos.permission.POWER_MANAGER"};
-    ToolAuthResultIdl authResult;
-    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID,
-        atManagerService_->GenerateCliAuthResult(tokenId, DEFAULT_AGENT_ID, {invalidAuthInfoIdl}, authResult));
-
-    CliAuthInfoIdl authInfoIdl;
-    authInfoIdl.cliInfo = BuildCliInfoIdls()[0];
-    authInfoIdl.permissionNames = {"ohos.permission.POWER_MANAGER"};
-    authInfoIdl.authorizationResults = {false};
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GenerateCliAuthResult(tokenId, DEFAULT_AGENT_ID, {authInfoIdl}, authResult));
-    ASSERT_EQ(1, static_cast<int32_t>(authResult.authResults.size()));
-    EXPECT_FALSE(authResult.authResults[0].empty());
-
-    CliAuthInfoIdl emptyAuthInfoIdl;
-    emptyAuthInfoIdl.cliInfo = BuildEmptyPermissionCliInfoIdls()[0];
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GenerateCliAuthResult(tokenId, DEFAULT_AGENT_ID, {emptyAuthInfoIdl}, authResult));
-    ASSERT_EQ(1, static_cast<int32_t>(authResult.authResults.size()));
-    EXPECT_FALSE(authResult.authResults[0].empty());
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest006
- * @tc.desc: Test undeclared required CLI permission returns NO_DIALOG_NOT_DECLARED and no dialog.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest006, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_undeclared_test", true, BuildClawQueryAndManagePermissionStates(), tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GetCliPermissionRequestInfo(DEFAULT_AGENT_ID, BuildCliInfoIdls(), dialogResult));
-    ASSERT_EQ(1, static_cast<int32_t>(dialogResult.detailList.size()));
-    EXPECT_FALSE(dialogResult.detailList[0].needPermissionDialog);
-    ASSERT_EQ(1, static_cast<int32_t>(dialogResult.detailList[0].permissionNameList.size()));
-    EXPECT_EQ("ohos.permission.POWER_MANAGER", dialogResult.detailList[0].permissionNameList[0]);
-    ASSERT_EQ(1, static_cast<int32_t>(dialogResult.detailList[0].statusList.size()));
-    EXPECT_EQ(PermissionDecisionStatusIdl::NO_DIALOG_NOT_DECLARED,
-        dialogResult.detailList[0].statusList[0]);
-    EXPECT_TRUE(dialogResult.detailList[0].authResult.empty());
-
-    CliPermissionsResultIdl cliPermissionsResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GetCliPermissions(
-            tokenId, DEFAULT_AGENT_ID, BuildCliInfoIdls(), cliPermissionsResult));
-    ASSERT_EQ(1, static_cast<int32_t>(cliPermissionsResult.permList.size()));
-    const auto& detail = cliPermissionsResult.permList[0].requiredCliPermissions[0];
-    EXPECT_EQ(PermissionDecisionStatusIdl::NO_DIALOG_NOT_DECLARED, detail.cliPermissionStatus);
-    EXPECT_TRUE(detail.usedPermissions.empty());
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest007
- * @tc.desc: Test denied required CLI permission is returned as status instead of permission denied.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest007, TestSize.Level1)
-{
-    PermissionStatus cliState = {
-        .permissionName = "ohos.permission.POWER_MANAGER",
-        .grantStatus = PermissionState::PERMISSION_DENIED,
-        .grantFlag = PermissionFlag::PERMISSION_USER_FIXED
-    };
-    auto permStates = BuildClawQueryAndManagePermissionStates();
-    permStates.emplace_back(cliState);
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_denied_status_test", true, permStates, tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GetCliPermissionRequestInfo(DEFAULT_AGENT_ID, BuildCliInfoIdls(), dialogResult));
-    ASSERT_EQ(1, static_cast<int32_t>(dialogResult.detailList.size()));
-    ASSERT_EQ(1, static_cast<int32_t>(dialogResult.detailList[0].statusList.size()));
-    EXPECT_EQ(PermissionDecisionStatusIdl::NO_DIALOG_DENIED, dialogResult.detailList[0].statusList[0]);
-
-    CliPermissionsResultIdl cliPermissionsResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GetCliPermissions(
-            tokenId, DEFAULT_AGENT_ID, BuildCliInfoIdls(), cliPermissionsResult));
-    ASSERT_EQ(1, static_cast<int32_t>(cliPermissionsResult.permList.size()));
-    const auto& detail = cliPermissionsResult.permList[0].requiredCliPermissions[0];
-    EXPECT_EQ(PermissionDecisionStatusIdl::NO_DIALOG_DENIED, detail.cliPermissionStatus);
-    ASSERT_EQ(1, static_cast<int32_t>(detail.usedPermissions.size()));
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest008
- * @tc.desc: Test CLI dialog challenge is generated only for details without permission dialog.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest008, TestSize.Level1)
-{
-    PermissionStatus cliCameraState = {
-        .permissionName = "ohos.permission.POWER_MANAGER",
-        .grantStatus = PermissionState::PERMISSION_GRANTED,
-        .grantFlag = PermissionFlag::PERMISSION_USER_SET
-    };
-    auto permStates = BuildClawQueryPermissionStates();
-    permStates.emplace_back(cliCameraState);
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_mixed_dialog_test", true, permStates, tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GetCliPermissionRequestInfo(
-            DEFAULT_AGENT_ID, BuildMixedDialogCliInfoIdls(), dialogResult));
-    ASSERT_EQ(2, static_cast<int32_t>(dialogResult.detailList.size()));
-
-    const auto& locationDetail = dialogResult.detailList[0];
-    EXPECT_FALSE(locationDetail.needPermissionDialog);
-    EXPECT_TRUE(locationDetail.authResult.empty());
-
-    const auto& cameraDetail = dialogResult.detailList[1];
-    EXPECT_FALSE(cameraDetail.needPermissionDialog);
-    EXPECT_FALSE(cameraDetail.authResult.empty());
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest009
- * @tc.desc: Test CLI dialog query returns ERR_QUERY_PERMISSION_FAILED when metadata queryRet is not success.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest009, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_validate_error_test", true, BuildClawQueryAndManagePermissionStates(), tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    ASSERT_EQ(AccessTokenError::ERR_QUERY_PERMISSION_FAILED,
-        atManagerService_->GetCliPermissionRequestInfo(
-            DEFAULT_AGENT_ID, BuildUnknownCliInfoIdls(), dialogResult));
-
-    CliPermissionsResultIdl cliPermissionsResult;
-    ASSERT_EQ(AccessTokenError::ERR_QUERY_PERMISSION_FAILED,
-        atManagerService_->GetCliPermissions(
-            tokenId, DEFAULT_AGENT_ID, BuildUnknownCliInfoIdls(), cliPermissionsResult));
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest010
- * @tc.desc: Test CLI dialog query returns error when CLI permission has no mapping and no definition.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest010, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_build_error_test", true, BuildClawQueryPermissionStates(), tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST,
-        atManagerService_->GetCliPermissionRequestInfo(
-            DEFAULT_AGENT_ID, BuildMissingMappingCliInfoIdls(), dialogResult));
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest011
- * @tc.desc: Test CLI without required permissions does not require dialog or permission mapping.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest011, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_empty_permission_test", true, BuildClawQueryAndManagePermissionStates(), tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    PermissionDialogResultIdl dialogResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GetCliPermissionRequestInfo(
-            DEFAULT_AGENT_ID, BuildEmptyPermissionCliInfoIdls(), dialogResult));
-    ASSERT_EQ(1, static_cast<int32_t>(dialogResult.detailList.size()));
-    EXPECT_FALSE(dialogResult.detailList[0].needPermissionDialog);
-    EXPECT_TRUE(dialogResult.detailList[0].permissionNameList.empty());
-    EXPECT_TRUE(dialogResult.detailList[0].statusList.empty());
-    EXPECT_FALSE(dialogResult.detailList[0].authResult.empty());
-
-    CliPermissionsResultIdl cliPermissionsResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GetCliPermissions(
-            tokenId, DEFAULT_AGENT_ID, BuildEmptyPermissionCliInfoIdls(), cliPermissionsResult));
-    ASSERT_EQ(1, static_cast<int32_t>(cliPermissionsResult.permList.size()));
-    EXPECT_TRUE(cliPermissionsResult.permList[0].requiredCliPermissions.empty());
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest012
- * @tc.desc: Test token challenge generates challenge even if authorized permission does not exist.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest012, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_no_grant_test", true, BuildClawManagePermissionStates(), tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    CliAuthInfoIdl authInfoIdl;
-    authInfoIdl.cliInfo = BuildCliInfoIdls()[0];
-    authInfoIdl.permissionNames = {"ohos.permission.POWER_MANAGER"};
-    authInfoIdl.authorizationResults = {true};
-    ToolAuthResultIdl authResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GenerateCliAuthResult(tokenId, DEFAULT_AGENT_ID, {authInfoIdl}, authResult));
-    ASSERT_EQ(1, static_cast<int32_t>(authResult.authResults.size()));
-    EXPECT_FALSE(authResult.authResults[0].empty());
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest013
- * @tc.desc: Test multiple CLI auth info generates auth results in auth info order.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest013, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_challenge_order_test", true, BuildClawManagePermissionStates(), tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    CliAuthInfoIdl cameraAuthInfoIdl;
-    cameraAuthInfoIdl.cliInfo = BuildCliInfoIdls()[0];
-    cameraAuthInfoIdl.permissionNames = {"ohos.permission.POWER_MANAGER"};
-    cameraAuthInfoIdl.authorizationResults = {false};
-
-    CliAuthInfoIdl locationAuthInfoIdl;
-    locationAuthInfoIdl.cliInfo = {
-        .cliName = "location",
-        .subCliName = "query"
-    };
-    locationAuthInfoIdl.permissionNames = {"ohos.permission.APPROXIMATELY_LOCATION"};
-    locationAuthInfoIdl.authorizationResults = {false};
-
-    ToolAuthResultIdl authResult;
-    ASSERT_EQ(RET_SUCCESS, atManagerService_->GenerateCliAuthResult(
-        tokenId, DEFAULT_AGENT_ID, {cameraAuthInfoIdl, locationAuthInfoIdl}, authResult));
-    ASSERT_EQ(2, static_cast<int32_t>(authResult.authResults.size()));
-    EXPECT_FALSE(authResult.authResults[0].empty());
-    EXPECT_FALSE(authResult.authResults[1].empty());
-    EXPECT_NE(authResult.authResults[0], authResult.authResults[1]);
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest014
- * @tc.desc: Test CLI auth result expands CLI permission to mapped system permissions before ticket generation.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest014, TestSize.Level1)
-{
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_expand_used_permissions_test", true, BuildClawManagePermissionStates(), tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    CliAuthInfoIdl authInfoIdl;
-    authInfoIdl.cliInfo = {
-        .cliName = "location",
-        .subCliName = "query"
-    };
-    authInfoIdl.permissionNames = {"ohos.permission.APPROXIMATELY_LOCATION"};
-    authInfoIdl.authorizationResults = {true};
-    ToolAuthResultIdl authResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GenerateCliAuthResult(tokenId, DEFAULT_AGENT_ID, {authInfoIdl}, authResult));
-    ASSERT_EQ(1, static_cast<int32_t>(authResult.authResults.size()));
-    EXPECT_FALSE(authResult.authResults[0].empty());
-
-    std::vector<PermissionStatus> permList;
-    ASSERT_EQ(RET_SUCCESS, ClawTicketManager::GetInstance().VerifyCliClawTicket(
-        tokenId, authResult.authResults[0],
-        { .cliName = authInfoIdl.cliInfo.cliName, .subCliName = authInfoIdl.cliInfo.subCliName }, permList));
-    ASSERT_EQ(1, static_cast<int32_t>(permList.size()));
-    EXPECT_EQ("ohos.permission.APPROXIMATELY_LOCATION", permList[0].permissionName);
-    EXPECT_EQ(PERMISSION_GRANTED, permList[0].grantStatus);
-
-    SetSelfTokenID(g_selfShellTokenId);
-    (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
-}
-
-/**
- * @tc.name: ClawPermissionServiceTest015
- * @tc.desc: Test host granted system permission is not downgraded by CLI authorization result.
- * @tc.require:
- * @tc.type: FUNC
- */
-HWTEST_F(AccessTokenManagerServiceTest, ClawPermissionServiceTest015, TestSize.Level1)
-{
-    PermissionStatus cliState = {
-        .permissionName = "ohos.permission.POWER_MANAGER",
-        .grantStatus = PermissionState::PERMISSION_GRANTED,
-        .grantFlag = PermissionFlag::PERMISSION_USER_SET
-    };
-    auto permStates = BuildClawManagePermissionStates();
-    permStates.emplace_back(cliState);
-    AccessTokenID tokenId = INVALID_TOKENID;
-    uint64_t fullTokenId = CreateServiceTestHapToken(
-        "claw_permission_cli_keep_granted_system_permission_test", true, permStates, tokenId);
-    ASSERT_NE(0, fullTokenId);
-    SetSelfTokenID(fullTokenId);
-
-    CliAuthInfoIdl authInfoIdl;
-    authInfoIdl.cliInfo = BuildCliInfoIdls()[0];
-    authInfoIdl.permissionNames = {"ohos.permission.POWER_MANAGER"};
-    authInfoIdl.authorizationResults = {false};
-    ToolAuthResultIdl authResult;
-    ASSERT_EQ(RET_SUCCESS,
-        atManagerService_->GenerateCliAuthResult(tokenId, DEFAULT_AGENT_ID, {authInfoIdl}, authResult));
-    ASSERT_EQ(1, static_cast<int32_t>(authResult.authResults.size()));
-    EXPECT_FALSE(authResult.authResults[0].empty());
-
-    std::vector<PermissionStatus> permList;
-    ASSERT_EQ(RET_SUCCESS, ClawTicketManager::GetInstance().VerifyCliClawTicket(
-        tokenId, authResult.authResults[0],
-        { .cliName = authInfoIdl.cliInfo.cliName, .subCliName = authInfoIdl.cliInfo.subCliName }, permList));
-    ASSERT_EQ(1, static_cast<int32_t>(permList.size()));
-    EXPECT_EQ("ohos.permission.POWER_MANAGER", permList[0].permissionName);
-    EXPECT_EQ(PERMISSION_GRANTED, permList[0].grantStatus);
-
-    SetSelfTokenID(g_selfShellTokenId);
     (void)AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
 }
 
@@ -3535,8 +2946,7 @@ HWTEST_F(AccessTokenManagerServiceTest, PolicyWhiteListServiceTest001, TestSize.
     policyParcel.hapPolicy.permStateList = {internetState};
 
     AccessTokenID tokenId;
-    std::map<int32_t, TokenIdInfo> tokenIdAplMap;
-    CreateHapToken(infoParcel, policyParcel, tokenId, tokenIdAplMap);
+    CreateHapToken(infoParcel, policyParcel, tokenId);
 
     uint32_t permCode = 0;
     ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.INTERNET", permCode));

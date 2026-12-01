@@ -28,6 +28,7 @@
 #include "access_token_error.h"
 #include "accesstoken_common_log.h"
 #include "accesstoken_id_manager.h"
+#include "accesstoken_info_manager.h"
 #include "parameter.h"
 #include "permission_constraint_check.h"
 #include "permission_feature_manager.h"
@@ -303,6 +304,18 @@ bool AccessTokenInfoUtils::IsSharedUid(bool sharedUID, const std::vector<std::st
     (void)hasCustomSandboxPerm;
     return false;
 #endif
+}
+
+int32_t AccessTokenInfoUtils::GetUserIdByTokenId(AccessTokenID tokenId, int32_t& userId)
+{
+    HapTokenInfo hapTokenInfo;
+    int32_t ret = AccessTokenInfoManager::GetInstance().GetHapTokenInfo(tokenId, hapTokenInfo);
+    if (ret != RET_SUCCESS) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Get hap token info failed, tokenId=%{public}u, ret=%{public}d.", tokenId, ret);
+        return ret;
+    }
+    userId = hapTokenInfo.userID;
+    return RET_SUCCESS;
 }
 
 int32_t AccessTokenInfoUtils::ResolveHapUid(int32_t appUid, bool isSharedUid)

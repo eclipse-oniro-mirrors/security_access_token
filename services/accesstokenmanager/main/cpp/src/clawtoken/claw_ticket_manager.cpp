@@ -21,11 +21,12 @@
 #include "access_token_error.h"
 #include "accesstoken_common_log.h"
 #include "accesstoken_info_manager.h"
-#include "claw_permission_metadata_provider.h"
-#include "claw_permission_status_helper.h"
+#include "accesstoken_info_utils.h"
 #include "cjson_utils.h"
+#include "permission_map.h"
 #ifdef SAF_AGENT_FENCE_ENABLE
 #include "saf_agent_fence.h"
+#include "saf_result_code.h"
 #endif
 
 namespace OHOS {
@@ -34,54 +35,6 @@ namespace AccessToken {
 namespace {
 std::recursive_mutex g_instanceMutex;
 constexpr const char* LEGACY_CHALLENGE_PREFIX = "legacy:";
-
-int32_t GetUserIdByTokenId(AccessTokenID callerTokenId)
-{
-    auto hapInfo = AccessTokenInfoManager::GetInstance().GetHapTokenInfoInner(callerTokenId);
-    if (hapInfo == nullptr) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "Get userId by tokenId failed, hapInfo is nullptr, tokenId: %{public}u", callerTokenId);
-        return -1;
-    }
-
-    return hapInfo->GetUserID();
-}
-
-std::string SerializeCliAuthInfo(const CliAuthInfo& cliAuth)
-{
-    CJsonUnique cliObj = CreateJson();
-    if (cliObj == nullptr) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Create cli auth info failed");
-        return "";
-    }
-
-    CJsonUnique cliInfoObj = CreateJson();
-    if (cliInfoObj == nullptr) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Create cli info object failed");
-        return "";
-    }
-    (void)AddStringToJson(cliInfoObj, "cliName", cliAuth.cliInfo.cliName);
-    (void)AddStringToJson(cliInfoObj, "subCliName", cliAuth.cliInfo.subCliName);
-    (void)AddObjToJson(cliObj, "cliInfo", cliInfoObj);
-
-    CJsonUnique permNamesArr = CreateJsonArray();
-    if (permNamesArr != nullptr) {
-        for (const auto& permName : cliAuth.permissionNames) {
-            (void)AddStringToArray(permNamesArr, permName);
-        }
-        (void)AddObjToJson(cliObj, "permissionNames", permNamesArr);
-    }
-
-    CJsonUnique permStatusArr = CreateJsonArray();
-    if (permStatusArr != nullptr) {
-        for (bool status : cliAuth.authorizationResults) {
-            (void)AddStringToArray(permStatusArr, status ? "true" : "false");
-        }
-        (void)AddObjToJson(cliObj, "authorizationResults", permStatusArr);
-    }
-
-    return PackJsonToString(cliObj);
-}
 
 #ifdef SAF_AGENT_FENCE_ENABLE
 void StableUnique(std::vector<std::string>& values)
@@ -95,6 +48,28 @@ void StableUnique(std::vector<std::string>& values)
         }
     }
     values = std::move(uniqueValues);
+}
+
+int32_t GetUsedPermissionsByCliPermission(
+    const std::string& requiredCliPermission, std::vector<std::string>& usedPermissions)
+{
+    usedPermissions.clear();
+    if (requiredCliPermission.empty()) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Get used permissions failed, cli permission is empty.");
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
+    if (!QueryRequredPermissions(requiredCliPermission, usedPermissions)) {
+        if (!IsDefinedPermissionInner(requiredCliPermission)) {
+            LOGE(ATM_DOMAIN, ATM_TAG,
+                "Get used permissions failed, permission=%{public}s has no mapping and no definition.",
+                requiredCliPermission.c_str());
+            return AccessTokenError::ERR_PERMISSION_NOT_EXIST;
+        }
+        usedPermissions.emplace_back(requiredCliPermission);
+        return RET_SUCCESS;
+    }
+    StableUnique(usedPermissions);
+    return RET_SUCCESS;
 }
 
 bool IsReturnedCliInfoMatched(
@@ -111,8 +86,7 @@ int32_t AppendGrantedPermissionsByCliPermission(
     std::vector<PermissionStatus>& permList)
 {
     std::vector<std::string> usedPermissions;
-    int32_t ret = ClawPermissionMetadataProvider::GetInstance().GetUsedPermissionsByCliPermission(
-        requiredCliPermission, usedPermissions);
+    int32_t ret = GetUsedPermissionsByCliPermission(requiredCliPermission, usedPermissions);
     if (ret != RET_SUCCESS) {
         return ret;
     }
@@ -145,11 +119,6 @@ std::string NormalizeLegacyChallenge(const std::string& challenge)
 }
 
 #ifdef SAF_AGENT_FENCE_ENABLE
-std::string WrapLegacyChallenge(const std::string& challenge)
-{
-    return std::string(LEGACY_CHALLENGE_PREFIX) + challenge;
-}
-
 bool IsLegacyChallengeStored(const std::string& challenge, const std::unordered_map<std::string, ClawTicket>& ticketMap)
 {
     return ticketMap.find(challenge) != ticketMap.end();
@@ -314,50 +283,6 @@ void ClawTicketAppManagerDeathCallback::NotifyAppManagerDeath()
     ClawTicketManager::GetInstance().OnAppMgrRemoteDiedHandle();
 }
 
-int32_t ClawTicketManager::GenerateCliTicket(AccessTokenID callerTokenId,
-    const std::vector<CliAuthInfo>& cliAuthInfos, std::vector<std::string>& authResults)
-{
-    if (callerTokenId == INVALID_TOKENID) {
-        return AccessTokenError::ERR_TOKEN_INVALID;
-    }
-
-    int32_t userId = GetUserIdByTokenId(callerTokenId);
-    if (userId < 0) {
-        return AccessTokenError::ERR_TOKENID_NOT_EXIST;
-    }
-
-    std::vector<std::string> messages;
-    for (const auto& cliAuth : cliAuthInfos) {
-        messages.emplace_back(SerializeCliAuthInfo(cliAuth));
-    }
-
-#ifdef SAF_AGENT_FENCE_ENABLE
-    SAF::SafAgentFence safAgentFence;
-    std::vector<SAF::VerifyTicketInfo> tickets;
-    int32_t ret = safAgentFence.BatchGenerateTicket(userId, std::to_string(callerTokenId), messages, tickets);
-    if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Generate cli ticket failed, ret=%{public}d", ret);
-        return TransferErrorCode(ret);
-    }
-
-    std::unique_lock<std::shared_mutex> lock(multiLock_);
-
-    for (size_t i = 0; i < tickets.size(); ++i) {
-        authResults.emplace_back(tickets[i].challenge.empty() ? "" : WrapLegacyChallenge(tickets[i].challenge));
-        if (tickets[i].challenge.empty()) {
-            continue;
-        }
-        ClawTicket ticket;
-        ticket.callerTokenId = callerTokenId;
-        ticket.message = tickets[i].message;
-        ticket.ticket = tickets[i].ticket;
-        ticketMap_[tickets[i].challenge] = ticket;
-    }
-#endif
-
-    return RET_SUCCESS;
-}
-
 int32_t ClawTicketManager::VerifyCliClawTicket(AccessTokenID hostTokenId, const std::string& challenge,
     const CliInfo& cliInfo, std::vector<PermissionStatus>& permList)
 {
@@ -423,8 +348,8 @@ int32_t ClawTicketManager::VerifyCliClawTicketLegacy(AccessTokenID hostTokenId, 
 int32_t ClawTicketManager::VerifyCliClawTicketByVerifyInfo(AccessTokenID hostTokenId,
     const std::string& challenge, const CliInfo& cliInfo, std::vector<PermissionStatus>& permList)
 {
-    int32_t userId = GetUserIdByTokenId(hostTokenId);
-    if (userId < 0) {
+    int32_t userId = -1;
+    if (AccessTokenInfoUtils::GetUserIdByTokenId(hostTokenId, userId) != RET_SUCCESS) {
         return AccessTokenError::ERR_TOKENID_NOT_EXIST;
     }
 
@@ -478,8 +403,8 @@ int32_t ClawTicketManager::PrepareVerifiedTicketInfo(AccessTokenID hostTokenId, 
     }
     ticket = it->second;
 
-    int32_t userId = GetUserIdByTokenId(hostTokenId);
-    if (userId < 0) {
+    int32_t userId = -1;
+    if (AccessTokenInfoUtils::GetUserIdByTokenId(hostTokenId, userId) != RET_SUCCESS) {
         return AccessTokenError::ERR_TOKENID_NOT_EXIST;
     }
 
@@ -536,6 +461,33 @@ void ClawTicketManager::DeleteClawTicketByCallerTokenId(AccessTokenID callerToke
 
     LOGI(ATM_DOMAIN, ATM_TAG, "Deleted %{public}zu tickets for callerTokenId=%{public}u", challengesToDelete.size(),
         callerTokenId);
+}
+
+int32_t TransferErrorCode(int32_t ret)
+{
+    switch (ret) {
+        case ERR_TICKET_NOT_LOGGED_IN:
+            return ERR_NOT_LOGGED_IN;
+        case ERR_TICKET_NETWORK_DISCONNECTED:
+            return ERR_NETWORK_DISCONNECTED;
+#ifdef SAF_AGENT_FENCE_ENABLE
+        case SAF_ERR_IPC_WRITE_DATA_FAIL:
+            return ERR_WRITE_PARCEL_FAILED;
+        case SAF_ERR_IPC_READ_DATA_FAIL:
+            return ERR_READ_PARCEL_FAILED;
+        case SAF_ERR_IPC_SEND_REQUEST_FAIL:
+        case SAF_ERR_IPC_PROXY_FAIL:
+        case SAF_ERR_IPC_ERROR:
+        case SAF_ERR_IPC_INVALID_IPC_CODE:
+            return ERROR_IPC_REQUEST_FAIL;
+        case SAF_ERR_SERVICE_UNAVAILABLE:
+        case SAF_ERR_SERVICE_IS_STOPPING:
+            return ERR_SERVICE_ABNORMAL;
+#endif
+        default:
+            break;
+    }
+    return ret;
 }
 } // namespace AccessToken
 } // namespace Security

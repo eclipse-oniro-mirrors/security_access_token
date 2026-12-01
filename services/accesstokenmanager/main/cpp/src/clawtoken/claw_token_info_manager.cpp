@@ -21,6 +21,7 @@
 #include "accesstoken_common_log.h"
 #include "accesstoken_id_manager.h"
 #include "accesstoken_info_manager.h"
+#include "accesstoken_info_utils.h"
 #include "callback_manager.h"
 #include "cli_token_info_inner.h"
 #include "claw_ticket_manager.h"
@@ -167,19 +168,6 @@ bool CheckToolInitCommonInput(AccessTokenID hostTokenId, const std::string& chal
     return true;
 }
 
-int32_t ToolTokenInfoManager::GetUserIdByHostTokenId(AccessTokenID hostTokenId, int32_t& userId) const
-{
-    HapTokenInfo hapTokenInfo;
-    int32_t ret = AccessTokenInfoManager::GetInstance().GetHapTokenInfo(hostTokenId, hapTokenInfo);
-    if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "GetHapTokenInfo failed, hostTokenId=%{public}u, ret=%{public}d.",
-            hostTokenId, ret);
-        return ret;
-    }
-    userId = hapTokenInfo.userID;
-    return RET_SUCCESS;
-}
-
 AccessTokenIDEx ToolTokenInfoManager::CreateToolTokenId(ToolTokenType type) const
 {
     AccessTokenIDEx tokenIdEx = {0};
@@ -321,10 +309,10 @@ int32_t ToolTokenInfoManager::BuildToolTokenBaseInfo(AccessTokenID hostTokenId, 
     const std::string& challenge, AccessTokenIDEx& tokenIdEx, ClawTokenBaseInfo& baseInfo) const
 {
     int32_t userId = 0;
-    int32_t ret = GetUserIdByHostTokenId(hostTokenId, userId);
+    int32_t ret = AccessTokenInfoUtils::GetUserIdByTokenId(hostTokenId, userId);
     if (ret != RET_SUCCESS) {
         LOGE(ATM_DOMAIN, ATM_TAG,
-            "GetUserIdByHostTokenId failed, hostTokenId=%{public}u, toolType=%{public}u, ret=%{public}d.",
+            "Get userId by hostTokenId failed, hostTokenId=%{public}u, toolType=%{public}u, ret=%{public}d.",
             hostTokenId, static_cast<uint32_t>(type), ret);
         return ret;
     }

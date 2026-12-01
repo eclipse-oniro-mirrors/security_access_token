@@ -48,6 +48,7 @@ const std::string MANAGE_TOOL_TOKENID = "ohos.permission.MANAGE_TOOL_TOKENID";
 const std::string MANAGE_TOOL_RUNTIME_PERMISSIONS = "ohos.permission.MANAGE_TOOL_RUNTIME_PERMISSIONS";
 const std::string DEFAULT_AGENT_ID = "1001";
 const std::string DEFAULT_CLI_NAME = "tooltokenstub";
+const std::string DEFAULT_STUB_CHALLENGE = "tooltokenstub-challenge";
 const std::string DEFAULT_SUB_CLI_NAME = "stubsubtool";
 const std::string DEFAULT_HOST_BUNDLE = "tooltokenstub.fuzzer.host";
 uint64_t g_hostFullTokenId = 0;
@@ -155,15 +156,6 @@ CliInfo BuildDefaultCliInfo()
     return info;
 }
 
-std::vector<CliAuthInfo> BuildDefaultCliAuthInfos()
-{
-    CliAuthInfo info;
-    info.cliInfo = BuildDefaultCliInfo();
-    info.permissionNames = { "ohos.permission.APPROXIMATELY_LOCATION", "ohos.permission.cli.POWER_MANAGER" };
-    info.authorizationResults = { true, true };
-    return { info };
-}
-
 std::string ConsumeValidOrDefault(FuzzedDataProvider& provider, const std::string& defaultValue)
 {
     std::string value = ConsumeClawString(provider);
@@ -181,46 +173,6 @@ CliInfo ConsumeStubCliInfo(FuzzedDataProvider& provider)
 bool ReadReplyErrCode(MessageParcel& reply, int32_t& errCode)
 {
     errCode = reply.ReadInt32();
-    return true;
-}
-
-bool GenerateCliChallengeByStub(AccessTokenID hostTokenId, std::string& challenge)
-{
-    CallingContextGuard guard;
-    MockToken caller({ MANAGE_TOOL_RUNTIME_PERMISSIONS }, true, true);
-    MessageParcel data;
-    if (!WriteCommonHeader(data) || !data.WriteUint32(hostTokenId) || !data.WriteString(DEFAULT_AGENT_ID)) {
-        return false;
-    }
-    const auto authInfos = BuildDefaultCliAuthInfos();
-    if (!data.WriteInt32(static_cast<int32_t>(authInfos.size()))) {
-        return false;
-    }
-    for (const auto& info : authInfos) {
-        CliAuthInfoIdl infoIdl;
-        infoIdl.cliInfo = {
-            .cliName = info.cliInfo.cliName,
-            .subCliName = info.cliInfo.subCliName,
-        };
-        infoIdl.permissionNames = info.permissionNames;
-        infoIdl.authorizationResults.assign(info.authorizationResults.begin(), info.authorizationResults.end());
-        if (CliAuthInfoIdlBlockMarshalling(data, infoIdl) != ERR_NONE) {
-            return false;
-        }
-    }
-    MessageParcel reply;
-    MessageOption option;
-    DelayedSingleton<AccessTokenManagerService>::GetInstance()->OnRemoteRequest(
-        static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_GENERATE_CLI_AUTH_RESULT), data, reply, option);
-    int32_t errCode = RET_FAILED;
-    if (!ReadReplyErrCode(reply, errCode) || errCode != RET_SUCCESS) {
-        return false;
-    }
-    std::vector<std::string> authResults;
-    if (!reply.ReadStringVector(&authResults) || authResults.empty()) {
-        return false;
-    }
-    challenge = authResults[0];
     return true;
 }
 
@@ -314,8 +266,7 @@ CliInitInfo BuildCliInitInfo(FuzzedDataProvider& provider, AccessTokenID hostTok
     CliInitInfo initInfo;
     initInfo.hostTokenId = provider.ConsumeBool() ? hostTokenId : ConsumeTokenId(provider);
     if (provider.ConsumeBool()) {
-        std::string challenge;
-        initInfo.challenge = GenerateCliChallengeByStub(hostTokenId, challenge) ? challenge : "";
+        initInfo.challenge = DEFAULT_STUB_CHALLENGE;
     } else if (provider.ConsumeBool()) {
         initInfo.challenge = "";
     } else {
@@ -405,8 +356,7 @@ void ExerciseSpecificStubCases(FuzzedDataProvider& provider, AccessTokenID hostT
     SetStableMockSafBehavior();
     CliInitInfo cliInitInfo;
     cliInitInfo.hostTokenId = hostTokenId;
-    std::string challenge;
-    cliInitInfo.challenge = GenerateCliChallengeByStub(hostTokenId, challenge) ? challenge : "";
+    cliInitInfo.challenge = DEFAULT_STUB_CHALLENGE;
     cliInitInfo.cliInfo = BuildDefaultCliInfo();
     SendInitCliToken(cliInitInfo, ROOT_UID);
     CleanupCurrentToolTokenByStub();

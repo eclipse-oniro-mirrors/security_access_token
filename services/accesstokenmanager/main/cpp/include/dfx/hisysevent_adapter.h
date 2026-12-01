@@ -78,18 +78,6 @@ struct PermDialogCapInfo {
 };
 
 /**
- * @brief Permission check event information
- * @details Used for reporting permission verification events with full details
- */
-struct PermissionCheckEventInfo {
-    int32_t code = 0;                       // Event code (from AccessTokenDfxCode)
-    AccessTokenID callerTokenId = 0;        // Caller's token ID
-    std::string permissionName;             // Permission name
-    uint32_t flag = 0;                      // Permission flag
-    int32_t changeType = 0;                 // Permission grant change type
-};
-
-/**
  * @brief Permission status update error information
  * @details Used when updating permission status fails
  */
@@ -212,13 +200,6 @@ void ReportSetPermDialogCapEvent(const PermDialogCapInfo& info);
 // ===========================================
 // Permission Check Events
 // ===========================================
-
-/**
- * @brief Report permission check event with detailed information
- * @details Reports PERMISSION_CHECK_EVENT for user grant permission tracking
- * @param info Permission check event information
- */
-void ReportPermissionCheckDetailEvent(const PermissionCheckEventInfo& info);
 
 /**
  * @brief Report permission check event

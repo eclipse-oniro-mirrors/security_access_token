@@ -46,63 +46,6 @@ CliInfo BuildCliInfo()
     };
 }
 
-std::vector<CliAuthInfo> BuildEmptyPermissionCliAuthInfos()
-{
-    return {CliAuthInfo {
-        .cliInfo = BuildCliInfo(),
-        .permissionNames = {},
-        .authorizationResults = {},
-    }};
-}
-
-class ScopedManageRuntimeCaller final {
-public:
-    explicit ScopedManageRuntimeCaller(const std::string& bundleName)
-    {
-        selfTokenId_ = GetSelfTokenID();
-        HapInfoParams info;
-        HapPolicyParams policy;
-        TestCommon::GetHapParams(info, policy);
-        info.bundleName = bundleName;
-        info.appIDDesc = bundleName;
-        info.isSystemApp = true;
-        policy.permStateList = {BuildGrantedPermissionState()};
-        tokenIdEx_ = TestCommon::AllocAndGrantHapTokenByTest(info, policy);
-        EXPECT_NE(INVALID_TOKENID, tokenIdEx_.tokenIdExStruct.tokenID);
-        EXPECT_EQ(0, SetSelfTokenID(tokenIdEx_.tokenIDEx));
-    }
-
-    ~ScopedManageRuntimeCaller()
-    {
-        EXPECT_EQ(0, SetSelfTokenID(selfTokenId_));
-        if (tokenIdEx_.tokenIdExStruct.tokenID != INVALID_TOKENID) {
-            EXPECT_EQ(RET_SUCCESS, TestCommon::DeleteTestHapToken(tokenIdEx_.tokenIdExStruct.tokenID));
-        }
-    }
-
-private:
-    static PermissionStateFull BuildGrantedPermissionState()
-    {
-        return {
-            .permissionName = "ohos.permission.MANAGE_TOOL_RUNTIME_PERMISSIONS",
-            .isGeneral = true,
-            .resDeviceID = {"local"},
-            .grantStatus = {PermissionState::PERMISSION_GRANTED},
-            .grantFlags = {PermissionFlag::PERMISSION_USER_SET},
-        };
-    }
-
-    uint64_t selfTokenId_ = 0;
-    AccessTokenIDEx tokenIdEx_ = {0};
-};
-
-int32_t GenerateEmptyPermissionCliAuthResult(AccessTokenID hostTokenId, ToolAuthResult& authResult)
-{
-    ScopedManageRuntimeCaller caller("tool_token_auth_caller");
-    return AccessTokenKit::GenerateCliAuthResult(
-        hostTokenId, DEFAULT_AGENT_ID, BuildEmptyPermissionCliAuthInfos(), authResult);
-}
-
 int32_t InitCliToolTokenWithChallenge(AccessTokenID hostTokenId, const std::string& challenge,
     const CliInfo& cliInfo, AccessTokenIDEx& tokenIdEx, std::vector<PermissionWithValue>& kernelPermList)
 {
@@ -124,12 +67,7 @@ int32_t InitCliToolTokenWithChallenge(AccessTokenID hostTokenId, const std::stri
 int32_t InitCliToolTokenWithEmptyPermissionAuth(AccessTokenID hostTokenId, AccessTokenIDEx& tokenIdEx,
     std::vector<PermissionWithValue>& kernelPermList, std::string& challenge)
 {
-    ToolAuthResult authResult;
-    int32_t ret = GenerateEmptyPermissionCliAuthResult(hostTokenId, authResult);
-    if ((ret != RET_SUCCESS) || authResult.authResults.empty() || authResult.authResults[0].empty()) {
-        return (ret == RET_SUCCESS) ? RET_FAILED : ret;
-    }
-    challenge = authResult.authResults[0];
+    challenge = "";
     return InitCliToolTokenWithChallenge(hostTokenId, challenge, BuildCliInfo(), tokenIdEx, kernelPermList);
 }
 
@@ -210,7 +148,7 @@ public:
 
 /**
  * @tc.name: InitCliToken001
- * @tc.desc: InitCliToken consumes non-empty challenge with empty permission list and creates no-permission token.
+ * @tc.desc: InitCliToken consumes empty challenge with empty permission list and creates no-permission token.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -225,7 +163,6 @@ HWTEST_F(ToolTokenTest, InitCliToken001, TestSize.Level4)
 
     ASSERT_EQ(RET_SUCCESS, InitCliToolTokenWithEmptyPermissionAuth(
         hostTokenId, tokenIdEx, kernelPermList, challenge));
-    ASSERT_FALSE(challenge.empty());
     ASSERT_NE(INVALID_TOKENID, tokenIdEx.tokenIdExStruct.tokenID);
     guard.Arm();
     VerifyNoPermissionToken(tokenIdEx.tokenIdExStruct.tokenID, kernelPermList);
@@ -275,10 +212,7 @@ HWTEST_F(ToolTokenTest, InitCliToken003, TestSize.Level4)
     ASSERT_EQ(RET_SUCCESS, InitCliToolTokenWithEmptyPermissionAuth(
         hostTokenId, firstTokenIdEx, kernelPermList, firstChallenge));
     guard.Arm();
-    ToolAuthResult authResult;
-    ASSERT_EQ(RET_SUCCESS, GenerateEmptyPermissionCliAuthResult(hostTokenId, authResult));
-    ASSERT_FALSE(authResult.authResults.empty());
-    secondChallenge = authResult.authResults[0];
+    secondChallenge = firstChallenge;
     EXPECT_EQ(AccessTokenError::ERR_TOOL_TOKEN_ALREADY_EXIST,
         InitCliToolTokenWithChallenge(
             hostTokenId, secondChallenge, BuildCliInfo(), secondTokenIdEx, kernelPermList));
@@ -317,97 +251,6 @@ HWTEST_F(ToolTokenTest, InitCliToken004, TestSize.Level4)
     ASSERT_NE(INVALID_TOKENID, secondTokenIdEx.tokenIdExStruct.tokenID);
     guard.Arm();
     VerifyNoPermissionToken(secondTokenIdEx.tokenIdExStruct.tokenID, kernelPermList);
-}
-
-/**
- * @tc.name: InitCliToken005
- * @tc.desc: InitCliToken fails on invalid challenge or mismatched cliInfo and keeps challenge for retry.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ToolTokenTest, InitCliToken005, TestSize.Level4)
-{
-    ToolTokenGuard guard;
-    AccessTokenIDEx tokenIdEx = {0};
-    std::vector<PermissionWithValue> kernelPermList;
-    ToolAuthResult authResult;
-    MockHapToken hostToken("InitCliToken005", {}, true, 100);
-    AccessTokenID hostTokenId = hostToken.GetTokenID();
-
-    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, InitCliToolTokenWithChallenge(
-        hostTokenId, "invalid_challenge", BuildCliInfo(), tokenIdEx, kernelPermList));
-    ASSERT_EQ(RET_SUCCESS, GenerateEmptyPermissionCliAuthResult(hostTokenId, authResult));
-    ASSERT_FALSE(authResult.authResults.empty());
-    CliInfo wrongCliInfo = {
-        .cliName = "wrong",
-        .subCliName = "capture",
-    };
-    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, InitCliToolTokenWithChallenge(
-        hostTokenId, authResult.authResults[0], wrongCliInfo, tokenIdEx, kernelPermList));
-    ASSERT_EQ(RET_SUCCESS, InitCliToolTokenWithChallenge(
-        hostTokenId, authResult.authResults[0], BuildCliInfo(), tokenIdEx, kernelPermList));
-    guard.Arm();
-    VerifyNoPermissionToken(tokenIdEx.tokenIdExStruct.tokenID, kernelPermList);
-}
-
-/**
- * @tc.name: InitCliToken006
- * @tc.desc: InitCliToken fails when cliName mismatches and original challenge can retry.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ToolTokenTest, InitCliToken006, TestSize.Level4)
-{
-    ToolTokenGuard guard;
-    AccessTokenIDEx tokenIdEx = {0};
-    std::vector<PermissionWithValue> kernelPermList;
-    ToolAuthResult authResult;
-    MockHapToken hostToken("InitCliToken006", {}, true, 100);
-    AccessTokenID hostTokenId = hostToken.GetTokenID();
-
-    ASSERT_EQ(RET_SUCCESS, GenerateEmptyPermissionCliAuthResult(hostTokenId, authResult));
-    ASSERT_FALSE(authResult.authResults.empty());
-    ASSERT_FALSE(authResult.authResults[0].empty());
-    CliInfo wrongCliInfo = {
-        .cliName = "wrong",
-        .subCliName = BuildCliInfo().subCliName,
-    };
-    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, InitCliToolTokenWithChallenge(
-        hostTokenId, authResult.authResults[0], wrongCliInfo, tokenIdEx, kernelPermList));
-    ASSERT_EQ(RET_SUCCESS, InitCliToolTokenWithChallenge(
-        hostTokenId, authResult.authResults[0], BuildCliInfo(), tokenIdEx, kernelPermList));
-    guard.Arm();
-    VerifyNoPermissionToken(tokenIdEx.tokenIdExStruct.tokenID, kernelPermList);
-}
-
-/**
- * @tc.name: InitCliToken007
- * @tc.desc: InitCliToken fails when subCliName mismatches and original challenge can retry.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ToolTokenTest, InitCliToken007, TestSize.Level4)
-{
-    ToolTokenGuard guard;
-    AccessTokenIDEx tokenIdEx = {0};
-    std::vector<PermissionWithValue> kernelPermList;
-    ToolAuthResult authResult;
-    MockHapToken hostToken("InitCliToken007", {}, true, 100);
-    AccessTokenID hostTokenId = hostToken.GetTokenID();
-
-    ASSERT_EQ(RET_SUCCESS, GenerateEmptyPermissionCliAuthResult(hostTokenId, authResult));
-    ASSERT_FALSE(authResult.authResults.empty());
-    ASSERT_FALSE(authResult.authResults[0].empty());
-    CliInfo wrongCliInfo = {
-        .cliName = BuildCliInfo().cliName,
-        .subCliName = "wrong",
-    };
-    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, InitCliToolTokenWithChallenge(
-        hostTokenId, authResult.authResults[0], wrongCliInfo, tokenIdEx, kernelPermList));
-    ASSERT_EQ(RET_SUCCESS, InitCliToolTokenWithChallenge(
-        hostTokenId, authResult.authResults[0], BuildCliInfo(), tokenIdEx, kernelPermList));
-    guard.Arm();
-    VerifyNoPermissionToken(tokenIdEx.tokenIdExStruct.tokenID, kernelPermList);
 }
 
 /**

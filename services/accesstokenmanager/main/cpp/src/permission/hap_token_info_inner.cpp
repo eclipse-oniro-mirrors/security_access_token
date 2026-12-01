@@ -195,57 +195,6 @@ void HapTokenInfoInner::TranslationIntoGenericValues(GenericValues& outGenericVa
 #endif
 }
 
-int HapTokenInfoInner::RestoreHapTokenBasicInfo(const GenericValues& inGenericValues)
-{
-    tokenInfoBasic_.userID = inGenericValues.GetInt(TokenFiledConst::FIELD_USER_ID);
-    tokenInfoBasic_.bundleName = inGenericValues.GetString(TokenFiledConst::FIELD_BUNDLE_NAME);
-    if (!DataValidator::IsBundleNameValid(tokenInfoBasic_.bundleName)) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Invalid bundle of id: 0x%{public}x.", tokenInfoBasic_.tokenID);
-        ReportPermissionCheckEvent(LOAD_DATABASE_ERROR, "bundleName error");
-        return AccessTokenError::ERR_PARAM_INVALID;
-    }
-
-    tokenInfoBasic_.apiVersion = GetApiVersion(inGenericValues.GetInt(TokenFiledConst::FIELD_API_VERSION));
-    tokenInfoBasic_.instIndex = inGenericValues.GetInt(TokenFiledConst::FIELD_INST_INDEX);
-    tokenInfoBasic_.dlpType = inGenericValues.GetInt(TokenFiledConst::FIELD_DLP_TYPE);
-
-    tokenInfoBasic_.ver = (char)inGenericValues.GetInt(TokenFiledConst::FIELD_TOKEN_VERSION);
-    if (tokenInfoBasic_.ver != DEFAULT_TOKEN_VERSION) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "TokenID: 0x%{public}x version is error, version %{public}d",
-            tokenInfoBasic_.tokenID, tokenInfoBasic_.ver);
-        ReportPermissionCheckEvent(LOAD_DATABASE_ERROR, "Invalid version.");
-        return AccessTokenError::ERR_PARAM_INVALID;
-    }
-    tokenInfoBasic_.tokenAttr = (uint32_t)inGenericValues.GetInt(TokenFiledConst::FIELD_TOKEN_ATTR);
-    isPermDialogForbidden_ = inGenericValues.GetInt(TokenFiledConst::FIELD_FORBID_PERM_DIALOG);
-    isSideloadApp_ = inGenericValues.GetInt(TokenFiledConst::FIELD_IS_SIDELOAD) != 0;
-#ifdef SPM_DATA_ENABLE
-    // The uid column persists the app-level identity: appUid loads it, while the runtime
-    // uid stays INVALID until a resolution flow (boot/install/verify) derives it.
-    tokenInfoBasic_.uid = inGenericValues.GetInt(TokenFiledConst::FIELD_UID);
-    isMigrated_ = inGenericValues.GetInt(TokenFiledConst::FIELD_MIGRATED) != 0;
-#endif
-    return RET_SUCCESS;
-}
-
-int HapTokenInfoInner::RestoreHapTokenInfo(AccessTokenID tokenId,
-    const GenericValues& tokenValue,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes)
-{
-    {
-        std::unique_lock<std::shared_mutex> infoGuard(this->policySetLock_);
-        tokenInfoBasic_.tokenID = tokenId;
-        int ret = RestoreHapTokenBasicInfo(tokenValue);
-        if (ret != RET_SUCCESS) {
-            return ret;
-        }
-    }
-
-    PermissionDataBrief::GetInstance().RestorePermissionBriefData(tokenId, permStateRes, extendedPermRes);
-    return RET_SUCCESS;
-}
-
 void HapTokenInfoInner::GenerateHapInfoValues(const std::string& appId, ATokenAplEnum apl,
     std::vector<GenericValues>& valueList) const
 {

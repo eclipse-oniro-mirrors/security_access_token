@@ -249,8 +249,6 @@ static AccessTokenID g_tokenIdH = 0;
 const static int32_t USER_ID_ENABLE = 100;
 #endif
 
-constexpr const char* TOOL_TOKEN_AGENT_ID = "1001";
-
 CliInfo BuildToolCliInfo()
 {
     return {
@@ -283,67 +281,19 @@ int32_t InitCliToolTokenWithEmptyChallengeForPrivacy(AccessTokenID hostTokenId,
     return ret;
 }
 
-int32_t GenerateEmptyPermissionCliAuthResultForPrivacy(AccessTokenID hostTokenId, ToolAuthResult& authResult)
-{
-    HapInfoParams info = {
-        .userID = 0,
-        .bundleName = "ohos.privacy.tool.auth",
-        .instIndex = 0,
-        .appIDDesc = "privacy_tool_auth",
-        .apiVersion = PrivacyTestCommon::DEFAULT_API_VERSION,
-        .isSystemApp = true,
-        .appDistributionType = "",
-    };
-    PermissionStateFull permState = {
-        .permissionName = "ohos.permission.MANAGE_TOOL_RUNTIME_PERMISSIONS",
-        .isGeneral = true,
-        .resDeviceID = {"local"},
-        .grantStatus = {PermissionState::PERMISSION_GRANTED},
-        .grantFlags = {PermissionFlag::PERMISSION_SYSTEM_FIXED}
-    };
-    HapPolicyParams policy = {
-        .apl = APL_NORMAL,
-        .domain = "privacy.tool.auth.domain",
-        .permList = {},
-        .permStateList = {permState}
-    };
-    AccessTokenIDEx authCallerTokenIdEx = PrivacyTestCommon::AllocTestHapToken(info, policy);
-    AccessTokenID authCallerTokenId = authCallerTokenIdEx.tokenIdExStruct.tokenID;
-    EXPECT_NE(INVALID_TOKENID, authCallerTokenId);
-
-    uint64_t callerTokenId = GetSelfTokenID();
-    EXPECT_EQ(0, SetSelfTokenID(authCallerTokenIdEx.tokenIDEx));
-    std::vector<CliAuthInfo> authInfoList = {
-        CliAuthInfo {
-            .cliInfo = BuildToolCliInfo(),
-            .permissionNames = {},
-            .authorizationResults = {},
-        }
-    };
-    int32_t ret = AccessTokenKit::GenerateCliAuthResult(hostTokenId, TOOL_TOKEN_AGENT_ID, authInfoList, authResult);
-    EXPECT_EQ(0, SetSelfTokenID(callerTokenId));
-    EXPECT_EQ(0, PrivacyTestCommon::DeleteTestHapToken(authCallerTokenId));
-    return ret;
-}
-
 int32_t InitCliToolTokenWithAuthResultForPrivacy(AccessTokenID hostTokenId, AccessTokenIDEx& tokenIdEx,
     std::vector<PermissionWithValue>& kernelPermList)
 {
-    ToolAuthResult authResult;
-    int32_t ret = GenerateEmptyPermissionCliAuthResultForPrivacy(hostTokenId, authResult);
-    if ((ret != RET_SUCCESS) || authResult.authResults.empty() || authResult.authResults[0].empty()) {
-        return (ret == RET_SUCCESS) ? RET_FAILED : ret;
-    }
     uint64_t callerTokenId = GetSelfTokenID();
     uint32_t callerUid = getuid();
     EXPECT_EQ(0, SetSelfTokenID(g_shellToken));
     EXPECT_EQ(0, setuid(0));
     CliInitInfo initInfo = {
         .hostTokenId = hostTokenId,
-        .challenge = authResult.authResults[0],
+        .challenge = "",
         .cliInfo = BuildToolCliInfo(),
     };
-    ret = AccessTokenKit::InitCliToken(initInfo, tokenIdEx, kernelPermList);
+    int32_t ret = AccessTokenKit::InitCliToken(initInfo, tokenIdEx, kernelPermList);
     EXPECT_EQ(0, setuid(callerUid));
     EXPECT_EQ(0, SetSelfTokenID(callerTokenId));
     return ret;
@@ -1512,7 +1462,6 @@ HWTEST_F(PrivacyKitTest, GetRemotePermissionUsedRecordTest001, TestSize.Level0)
     EXPECT_EQ(RET_NO_ERROR, PrivacyKit::AddRemotePermissionUsedRecord(info, permissionName, 1, 0));
     usleep(250000); // 250000us = 250ms
     EXPECT_EQ(RET_NO_ERROR, PrivacyKit::AddRemotePermissionUsedRecord(info, permissionName, 1, 0));
-
 
     PermissionUsedRequest request;
     request.isRemote = true;
@@ -2779,7 +2728,6 @@ HWTEST_F(PrivacyKitTest, IsAllowedUsingPermission003, TestSize.Level0)
     std::string permissionName = "ohos.permission.CAMERA";
     EXPECT_EQ(false, PrivacyKit::IsAllowedUsingPermission(g_tokenIdE, permissionName));
 }
-
 
 /**
  * @tc.name: IsAllowedUsingPermission004

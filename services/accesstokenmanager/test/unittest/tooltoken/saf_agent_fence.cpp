@@ -24,15 +24,11 @@
 namespace OHOS {
 namespace Security {
 namespace {
-int g_generateCounter = 0;
 int g_verifyCounter = 0;
 
 std::map<std::string, std::vector<std::string>> g_commandPermissions;
 bool g_commandPermissionsConfigured = false;
 
-std::vector<SAF::VerifyTicketInfo> g_generateTickets;
-int32_t g_generateRet = 0;
-bool g_generateConfigured = false;
 
 std::vector<int32_t> g_verifyRes;
 int32_t g_verifyRet = 0;
@@ -104,21 +100,10 @@ int32_t SafAgentFence::BatchQueryCommandPermission(
 int32_t SafAgentFence::BatchGenerateTicket(int32_t userId, const std::string& callerId,
     const std::vector<std::string>& messages, std::vector<VerifyTicketInfo>& tickets)
 {
+    (void)userId;
+    (void)callerId;
+    (void)messages;
     tickets.clear();
-    if (g_generateConfigured) {
-        tickets = g_generateTickets;
-        return g_generateRet;
-    }
-
-    for (size_t i = 0; i < messages.size(); ++i) {
-        ++g_generateCounter;
-        VerifyTicketInfo info;
-        info.message = messages[i];
-        info.challenge = "mock_challenge_" + std::to_string(g_generateCounter);
-        info.ticket = "mock_ticket_" + std::to_string(g_generateCounter);
-        tickets.emplace_back(info);
-    }
-
     return 0;
 }
 
@@ -185,20 +170,6 @@ void ClearMockCommandPermissionsForTest()
     g_commandPermissionsConfigured = false;
 }
 
-void SetMockGenerateTicketResult(const std::vector<SAF::VerifyTicketInfo>& tickets, int32_t ret)
-{
-    g_generateTickets = tickets;
-    g_generateRet = ret;
-    g_generateConfigured = true;
-}
-
-void ClearMockGenerateTicketResult()
-{
-    g_generateTickets.clear();
-    g_generateRet = 0;
-    g_generateConfigured = false;
-}
-
 void ClearMockVerifyTicketResult()
 {
     g_verifyRes.clear();
@@ -211,10 +182,8 @@ void ClearMockVerifyTicketResult()
 
 void ResetMockCounter()
 {
-    g_generateCounter = 0;
     g_verifyCounter = 0;
     ClearMockCommandPermissionsForTest();
-    ClearMockGenerateTicketResult();
     ClearMockVerifyTicketResult();
 }
 } // namespace AccessToken

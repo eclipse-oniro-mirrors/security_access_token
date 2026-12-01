@@ -25,10 +25,6 @@
 namespace OHOS {
 namespace Security {
 namespace AccessToken {
-constexpr size_t MAX_CLAW_AGENT_ID_LEN = 48;
-constexpr int32_t INVALID_TOOL_TOKEN_USER_ID = -1;
-constexpr size_t MAX_CLAW_CLI_INFO_LIST_SIZE = 99;
-constexpr size_t MAX_CLAW_CLI_NAME_LEN = 256;
 constexpr size_t MAX_CLAW_SUB_CLI_NAME_LEN = 256;
 
 enum class PermissionDecisionStatus : int32_t {
@@ -51,44 +47,15 @@ struct CliInitInfo final {
     CliInfo cliInfo;
 };
 
-struct PermissionDialogDetail final {
-    bool needPermissionDialog = false;
-    std::vector<std::string> permissionNameList;
-    std::vector<PermissionDecisionStatus> statusList;
-    std::string authResult;
-};
-
-struct PermissionDialogResult final {
-    std::vector<PermissionDialogDetail> detailList;
-};
-
-struct CliPermissionDetail final {
-    std::string requiredCliPermission;
-    PermissionDecisionStatus cliPermissionStatus = PermissionDecisionStatus::NO_DIALOG_NOT_DECLARED;
-    std::vector<std::string> usedPermissions;
-};
-
-struct CliCommandPermissionResult final {
-    std::vector<CliPermissionDetail> requiredCliPermissions;
-};
-
 struct CliPermissionQueryResult final {
     int32_t result = RET_FAILED;
     std::vector<std::string> usedPermissions;
-};
-
-struct CliPermissionsResult final {
-    std::vector<CliCommandPermissionResult> permList;
 };
 
 struct CliAuthInfo final {
     CliInfo cliInfo;
     std::vector<std::string> permissionNames;
     std::vector<bool> authorizationResults;
-};
-
-struct ToolAuthResult final {
-    std::vector<std::string> authResults;
 };
 } // namespace AccessToken
 } // namespace Security

@@ -39,13 +39,6 @@ struct ClawTokenBaseInfo {
     AccessTokenAttr tokenAttr = 0;
     std::string challenge;
 };
-
-struct CliMessage {
-    AccessTokenID hostTokenId = INVALID_TOKENID;
-    std::string cliName;
-    std::string subCliName;
-    std::vector<PermissionStatus> permStateList;
-};
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS
