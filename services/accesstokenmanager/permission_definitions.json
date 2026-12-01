@@ -13065,18 +13065,6 @@
             "deviceTypes": ["2in1", "tablet"]
         },
         {
-            "name": "ohos.permission.ALLOW_CROSS_APP_IPC",
-            "grantMode": "system_grant",
-            "availableLevel": "system_basic",
-            "availableType": "NORMAL",
-            "since": "26.0.1",
-            "deprecated": "",
-            "provisionEnable": true,
-            "distributedSceneEnable": false,
-            "deviceTypes": ["2in1"],
-            "hasValue": true
-        },
-        {
             "name": "ohos.permission.vehicle.AALE_LIGHTRES_SERVICE",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
