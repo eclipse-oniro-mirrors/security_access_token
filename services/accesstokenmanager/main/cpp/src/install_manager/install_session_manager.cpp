@@ -401,6 +401,22 @@ static void FillExtendedPerm(const HapPolicy& policy, std::vector<PermissionWith
     }
 }
 
+// Filter feature-unsupported permissions from policy.permStateList for
+// system apps, mirroring AccessTokenManagerService::FilterPermFeature.
+static void FilterPermByFeature(bool isSystemApp, HapPolicy& policy)
+{
+    if (!isSystemApp) {
+        return;
+    }
+    for (auto it = policy.permStateList.begin(); it != policy.permStateList.end();) {
+        if (PermissionFeatureManager::GetInstance().IsSupportFeature(*it)) {
+            ++it;
+            continue;
+        }
+        it = policy.permStateList.erase(it);
+    }
+}
+
 // Restore inherited permission states of the reserved token from db and merge them into
 // the new permission list according to inheritance rules. Admin fixed permissions are
 // kept even when debug/release switch skips inheritance.
@@ -739,6 +755,7 @@ int32_t InstallSessionManager::CheckHapPermissionInfo(
             AccessTokenError::ERR_CHECK_ACL_OR_EDM_FAILED, 0);
         return AccessTokenError::ERR_CHECK_ACL_OR_EDM_FAILED;
     }
+    FilterPermByFeature(cache.bundleParam.isSystem, cache.policy);
     cache.hasPermChecked = true;
     return RET_SUCCESS;
 }
@@ -801,6 +818,7 @@ int32_t InstallSessionManager::FillInstallPolicy(
         LOGE(ATM_DOMAIN, ATM_TAG, "BuildHapPolicy failed ret=%{public}d", ret);
         return ERR_BUILD_POLICY_FAILED;
     }
+    FilterPermByFeature(cache.bundleParam.isSystem, cache.policy);
 
     return RET_SUCCESS;
 }
