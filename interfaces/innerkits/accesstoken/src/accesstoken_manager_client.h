@@ -200,13 +200,6 @@ public:
         std::vector<AutomationControlAccessDecision>& decisionResults);
 #endif
 
-    int32_t GetCliPermissionRequestInfo(
-        const std::string& agentID, const std::vector<CliInfo>& cliInfoList, PermissionDialogResult& result);
-    int32_t GetCliPermissions(AccessTokenID hostTokenID, const std::string& agentID,
-        const std::vector<CliInfo>& cliInfoList, CliPermissionsResult& result);
-    int32_t GenerateCliAuthResult(AccessTokenID hostTokenID, const std::string& agentID,
-        const std::vector<CliAuthInfo>& authInfoList, ToolAuthResult& result);
-
 private:
     AccessTokenManagerClient();
     int32_t CreatePermStateChangeCallback(

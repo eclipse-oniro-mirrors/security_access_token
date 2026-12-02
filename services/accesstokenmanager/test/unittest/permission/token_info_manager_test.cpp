@@ -2862,49 +2862,6 @@ HWTEST_F(TokenInfoManagerTest, AddHapTokenObservation001, TestSize.Level0)
 #endif
 
 /**
- * @tc.name: RestoreHapTokenInfo001
- * @tc.desc: HapTokenInfoInner::RestoreHapTokenInfo function test
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(TokenInfoManagerTest, RestoreHapTokenInfo001, TestSize.Level0)
-{
-    std::shared_ptr<HapTokenInfoInner> hap = std::make_shared<HapTokenInfoInner>();
-    ASSERT_NE(nullptr, hap);
-
-    AccessTokenID tokenId = 0;
-    GenericValues tokenValue;
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>> permStateRes;
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>> extendedPermRes;
-    std::string bundleName;
-    std::string appIDDesc;
-    std::string deviceID;
-    int version = 10; // 10 is random input which only need not equal 1
-    HapPolicy policy;
-    UpdateHapInfoParams hapInfo;
-    hapInfo.apiVersion = DEFAULT_API_VERSION;
-    hapInfo.isSystemApp = false;
-    hap->Update(hapInfo, policy.permStateList, policy); // permPolicySet_ is null
-
-    std::vector<GenericValues> hapInfoValues;
-    std::vector<GenericValues> permStateValues;
-    hap->GenerateHapInfoValues("test", APL_NORMAL, hapInfoValues);
-    hap->GeneratePermStateValues({}, permStateValues); // permPolicySet_ is null
-
-
-    tokenValue.Put(TokenFiledConst::FIELD_BUNDLE_NAME, bundleName);
-    // bundleName invalid
-    ASSERT_EQ(ERR_PARAM_INVALID, hap->RestoreHapTokenInfo(tokenId, tokenValue, permStateRes, extendedPermRes));
-    tokenValue.Remove(TokenFiledConst::FIELD_BUNDLE_NAME);
-
-    bundleName = "com.ohos.permissionmanger";
-    tokenValue.Put(TokenFiledConst::FIELD_BUNDLE_NAME, bundleName);
-    tokenValue.Put(TokenFiledConst::FIELD_TOKEN_VERSION, version);
-    // version invalid
-    ASSERT_EQ(ERR_PARAM_INVALID, hap->RestoreHapTokenInfo(tokenId, tokenValue, permStateRes, extendedPermRes));
-}
-
-/**
  * @tc.name: RegisterTokenId001
  * @tc.desc: AccessTokenIDManager::RegisterTokenId function test
  * @tc.type: FUNC

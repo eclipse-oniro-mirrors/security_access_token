@@ -73,8 +73,6 @@ namespace AccessToken {
 void SetMockCommandPermissionsForTest(
     const std::map<std::string, std::vector<std::string>>& commandPermissions);
 void ClearMockCommandPermissionsForTest();
-void SetMockGenerateTicketResult(const std::vector<SAF::VerifyTicketInfo>& tickets, int32_t ret);
-void ClearMockGenerateTicketResult();
 void SetMockVerifyTicketResult(std::vector<int32_t> verifyRes, int32_t ret);
 void SetMockVerifyTicketV2Result(const std::vector<SAF::CliInfo>& cliInfos, int32_t ret);
 void ClearMockVerifyTicketResult();

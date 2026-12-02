@@ -57,16 +57,6 @@ class AccessTokenDmInitCallback final : public DistributedHardware::DmInitCallba
 };
 #endif
 
-/**
- * @brief Apl and isSystemApp info about tokenId
- */
-typedef struct {
-    /** apl for tokenId */
-    int32_t apl;
-    /** is system app */
-    bool isSystemApp;
-} TokenIdInfo;
-
 class AccessTokenMigrationManager;
 class AccessTokenInfoManager final {
     friend class AccessTokenMigrationManager;
@@ -191,17 +181,8 @@ private:
     AccessTokenInfoManager();
     DISALLOW_COPY_AND_MOVE(AccessTokenInfoManager);
 
-    int32_t AddHapInfoToCache(const GenericValues& tokenValue,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes);
-    void InitHapTokenInfos(uint32_t& hapSize, std::map<int32_t, TokenIdInfo>& tokenIdAplMap);
-    void CheckHapDataEmpty(uint32_t hapSize, const std::vector<std::string>& bmsDbPathList) const;
     void ReportAddHapIdChange(const std::shared_ptr<HapTokenInfoInner>& hapInfo, AccessTokenID oriTokenId);
     int AddHapTokenInfo(const std::shared_ptr<HapTokenInfoInner>& info, AccessTokenID& oriTokenId);
-    int32_t RestoreReservedHapTokenToCache(const GenericValues& tokenValue);
-    int32_t RestoreActiveHapTokenToCache(const GenericValues& tokenValue,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes);
     int32_t RegisterTokenId(const HapInfoParams& info, AccessTokenID& tokenId);
     void GenerateAddInfoToVec(AtmDataType type, const std::vector<GenericValues>& addValues,
         std::vector<AddInfo>& addInfoVec);

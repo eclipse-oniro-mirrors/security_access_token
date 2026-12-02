@@ -44,6 +44,8 @@ struct ClawTicket {
     std::string ticket;
 };
 
+int32_t TransferErrorCode(int32_t ret);
+
 class ClawTicketAppStateObserver : public ApplicationStateObserverStub {
 public:
     ClawTicketAppStateObserver() = default;
@@ -67,9 +69,6 @@ public:
 class ClawTicketManager {
 public:
     static ClawTicketManager& GetInstance();
-
-    int32_t GenerateCliTicket(AccessTokenID callerTokenId,
-        const std::vector<CliAuthInfo>& cliAuthInfos, std::vector<std::string>& authResults);
 
     int32_t VerifyCliClawTicket(AccessTokenID hostTokenId, const std::string& challenge,
         const CliInfo& cliInfo, std::vector<PermissionStatus>& permList);

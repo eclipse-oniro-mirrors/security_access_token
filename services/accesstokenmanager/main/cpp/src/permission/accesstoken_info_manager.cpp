@@ -91,9 +91,6 @@ static const char* ACCESS_TOKEN_PACKAGE_NAME = "ohos.security.distributed_token_
 static constexpr uint32_t TOKEN_ID_LOWMASK = 0xffffffff;
 static constexpr int32_t DEFAULT_MAX_QUERY_RESULT_SIZE = ACCESS_TOKEN_DEFAULT_MAX_QUERY_RESULT_SIZE;
 static constexpr int32_t DEFAULT_SUBPROFILE_INDEX = -1;
-const std::string BMS_DB_DIR_PATH = "/data/service/el1/public/bms/bundle_manager_service/";
-const std::string BMS_DB_FILE_NAME = "bmsdb.db";
-const std::string BMS_SLAVE_DB_FILE_NAME = "bmsdb_slave.db";
 
 void ClearNonPersistedUserPolicyFlags(std::vector<GenericValues>& permStateValues)
 {
@@ -260,33 +257,6 @@ void AddGrantedHapPermsToKernel(AccessTokenID tokenId)
     (void)PermissionKernelUtils::AddHapPermToKernel(tokenId, opCodeList);
 }
 
-void ReportRestoredHapToken(const std::shared_ptr<HapTokenInfoInner>& hap, AccessTokenID tokenId,
-    AccessTokenID oriTokenId)
-{
-    AccessTokenIDEx tokenIdEx = {0};
-    tokenIdEx.tokenIdExStruct.tokenID = tokenId;
-    tokenIdEx.tokenIdExStruct.tokenAttr = hap->GetAttr();
-
-    HapDfxInfo dfxInfo;
-    dfxInfo.sceneCode = AddHapSceneCode::INIT;
-    dfxInfo.tokenId = tokenId;
-    dfxInfo.oriTokenId = oriTokenId;
-    dfxInfo.tokenIdEx = tokenIdEx;
-    dfxInfo.userID = hap->GetUserID();
-    dfxInfo.bundleName = hap->GetBundleName();
-    dfxInfo.instIndex = hap->GetInstIndex();
-    ReportSysEventAddHap(RET_SUCCESS, dfxInfo, false);
-}
-
-void GroupValuesByTokenId(std::vector<GenericValues>& values,
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>>& groupedMap)
-{
-    for (GenericValues& value : values) {
-        AccessTokenID tokenId = static_cast<AccessTokenID>(value.GetInt(TokenFiledConst::FIELD_TOKEN_ID));
-        groupedMap[tokenId].emplace_back(std::move(value));
-    }
-    values.clear();
-}
 }
 
 int32_t AccessTokenInfoManager::FindPermissionByNameFromDb(const std::vector<uint32_t>& permCodeList,
@@ -573,132 +543,6 @@ void AccessTokenInfoManager::InitDmCallback(void)
     initThread.detach();
 }
 #endif
-
-int32_t AccessTokenInfoManager::AddHapInfoToCache(const GenericValues& tokenValue,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes)
-{
-    if (AccessTokenInfoUtils::CheckSpecifiedFlag(
-        tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ATTR), TOKEN_RESERVED_FLAG)) {
-        return RestoreReservedHapTokenToCache(tokenValue);
-    }
-
-    return RestoreActiveHapTokenToCache(tokenValue, permStateRes, extendedPermRes);
-}
-
-int32_t AccessTokenInfoManager::RestoreReservedHapTokenToCache(const GenericValues& tokenValue)
-{
-    AccessTokenID tokenId = static_cast<AccessTokenID>(tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ID));
-    int32_t instIndex = tokenValue.GetInt(TokenFiledConst::FIELD_INST_INDEX);
-    int32_t userId = tokenValue.GetInt(TokenFiledConst::FIELD_USER_ID);
-    std::string bundle = tokenValue.GetString(TokenFiledConst::FIELD_BUNDLE_NAME);
-    AddReservedHapTokenId(userId, bundle, instIndex, tokenId);
-    LOGI(ATM_DOMAIN, ATM_TAG, "Restore reserved hap token %{public}u bundle name %{public}s user %{public}d,"
-        "inst %{public}d ok!", tokenId, bundle.c_str(), userId, instIndex);
-    return RET_SUCCESS;
-}
-
-int32_t AccessTokenInfoManager::RestoreActiveHapTokenToCache(const GenericValues& tokenValue,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes)
-{
-    AccessTokenID tokenId = static_cast<AccessTokenID>(tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ID));
-    std::string bundle = tokenValue.GetString(TokenFiledConst::FIELD_BUNDLE_NAME);
-    int32_t result = AccessTokenIDManager::GetInstance().RegisterTokenId(tokenId, TOKEN_HAP);
-    if (result != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "TokenId %{public}u add id failed, error=%{public}d.", tokenId, result);
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR,
-            "RegisterTokenId fail, " + bundle + std::to_string(tokenId), result);
-        return result;
-    }
-    std::shared_ptr<HapTokenInfoInner> hap = std::make_shared<HapTokenInfoInner>();
-    result = hap->RestoreHapTokenInfo(tokenId, tokenValue, permStateRes, extendedPermRes);
-    if (result != RET_SUCCESS) {
-        AccessTokenIDManager::GetInstance().ReleaseTokenId(tokenId);
-        LOGE(ATM_DOMAIN, ATM_TAG, "TokenId %{public}u restore failed.", tokenId);
-        return result;
-    }
-
-    AccessTokenID oriTokenId = 0;
-    if ((result = AddHapTokenInfo(hap, oriTokenId)) != RET_SUCCESS) {
-        AccessTokenIDManager::GetInstance().ReleaseTokenId(tokenId);
-        LOGE(ATM_DOMAIN, ATM_TAG, "TokenId %{public}u add failed.", tokenId);
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR,
-            "AddHapTokenInfo fail, " + bundle + std::to_string(tokenId), result);
-        return result;
-    }
-
-    ReportRestoredHapToken(hap, tokenId, oriTokenId);
-    LOGI(ATM_DOMAIN, ATM_TAG, "Restore hap token %{public}u bundle name %{public}s user %{public}d,"
-        " permSize %{public}d, inst %{public}d ok!",
-        tokenId, hap->GetBundleName().c_str(), hap->GetUserID(), hap->GetReqPermissionSize(), hap->GetInstIndex());
-
-    return RET_SUCCESS;
-}
-
-void AccessTokenInfoManager::InitHapTokenInfos(uint32_t& hapSize, std::map<int32_t, TokenIdInfo>& tokenIdAplMap)
-{
-    GenericValues conditionValue;
-    std::vector<GenericValues> hapTokenRes;
-    std::vector<GenericValues> permStateRes;
-    std::vector<GenericValues> extendedPermRes;
-    int32_t ret = AccessTokenDbOperator::Find(AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, conditionValue, hapTokenRes);
-    if (ret != RET_SUCCESS) {
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR, "Load hap from db fail.", ret);
-        return;
-    }
-    ret = AccessTokenDbOperator::Find(AtmDataType::ACCESSTOKEN_PERMISSION_STATE, conditionValue, permStateRes);
-    if (ret != RET_SUCCESS) {
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR, "Load perm state from db fail.", ret);
-        return;
-    }
-    ret = AccessTokenDbOperator::Find(AtmDataType::ACCESSTOKEN_PERMISSION_EXTEND_VALUE, conditionValue,
-        extendedPermRes);
-    if (ret != RET_SUCCESS) {
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR, "Load exetended value from db fail.", ret);
-        return;
-    }
-    // group perm state and extended values by token id once, avoid full table scan for each token
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>> permStateMap;
-    GroupValuesByTokenId(permStateRes, permStateMap);
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>> extendedPermMap;
-    GroupValuesByTokenId(extendedPermRes, extendedPermMap);
-    for (const GenericValues& tokenValue : hapTokenRes) {
-        int32_t tokenId = tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ID);
-        TokenIdInfo tokenIdInfo;
-        tokenIdInfo.apl = tokenValue.GetInt(TokenFiledConst::FIELD_APL);
-        tokenIdInfo.isSystemApp = AccessTokenInfoUtils::CheckSpecifiedFlag(
-            tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ATTR), SYSTEM_APP_FLAG);
-        ret = AddHapInfoToCache(tokenValue, permStateMap, extendedPermMap);
-        if (ret != RET_SUCCESS) {
-            continue;
-        }
-        hapSize++;
-        tokenIdAplMap[tokenId] = tokenIdInfo;
-    }
-    CheckHapDataEmpty(hapSize, {BMS_DB_DIR_PATH + BMS_DB_FILE_NAME, BMS_DB_DIR_PATH + BMS_SLAVE_DB_FILE_NAME});
-}
-
-void AccessTokenInfoManager::CheckHapDataEmpty(
-    uint32_t hapSize, const std::vector<std::string>& bmsDbPathList) const
-{
-    if (hapSize != 0) {
-        return;
-    }
-    bool isBmsDbExisted = false;
-    for (const auto& dbPath : bmsDbPathList) {
-        if (access(dbPath.c_str(), F_OK) == 0) {
-            isBmsDbExisted = true;
-            break;
-        }
-    }
-    if (!isBmsDbExisted) {
-        return;
-    }
-    LOGE(ATM_DOMAIN, ATM_TAG, "Access token database is empty and BMS database exists.");
-    ReportSysEventDbException(AccessTokenDbSceneCode::AT_DB_HAP_DATA_EMPTY, EIO,
-        "hap_token_info_table: empty");
-}
 
 int AccessTokenInfoManager::AddHapTokenInfo(const std::shared_ptr<HapTokenInfoInner>& info, AccessTokenID& oriTokenId)
 {

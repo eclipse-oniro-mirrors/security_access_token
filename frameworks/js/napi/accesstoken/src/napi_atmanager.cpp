@@ -18,7 +18,6 @@
 #include "data_validator.h"
 #include "hisysevent.h"
 #include "napi_automation_control.h"
-#include "napi_claw_permission.h"
 #include "napi_hisysevent_adapter.h"
 #include "napi_open_permission_on_setting.h"
 #include "napi_query_permission_status.h"
@@ -227,26 +226,6 @@ void NapiAtManager::SetNamedProperty(napi_env env, napi_value dstObj, const int3
     napi_value prop = nullptr;
     napi_create_int32(env, objValue, &prop);
     napi_set_named_property(env, dstObj, propName, prop);
-}
-
-napi_value NapiAtManager::CreatePermissionDecisionStatus(napi_env env)
-{
-    napi_value permissionDecisionStatus = nullptr;
-    napi_create_object(env, &permissionDecisionStatus);
-    SetNamedProperty(env, permissionDecisionStatus,
-        static_cast<int32_t>(PermissionDecisionStatus::NEED_PERMISSION_DIALOG), "NEED_PERMISSION_DIALOG");
-    SetNamedProperty(env, permissionDecisionStatus,
-        static_cast<int32_t>(PermissionDecisionStatus::NO_DIALOG_DENIED), "NO_DIALOG_DENIED");
-    SetNamedProperty(env, permissionDecisionStatus,
-        static_cast<int32_t>(PermissionDecisionStatus::NO_DIALOG_RESTRICTED), "NO_DIALOG_RESTRICTED");
-    SetNamedProperty(env, permissionDecisionStatus,
-        static_cast<int32_t>(PermissionDecisionStatus::NO_DIALOG_GRANTED), "NO_DIALOG_GRANTED");
-    SetNamedProperty(env, permissionDecisionStatus,
-        static_cast<int32_t>(PermissionDecisionStatus::NO_DIALOG_NOT_DECLARED), "NO_DIALOG_NOT_DECLARED");
-    SetNamedProperty(env, permissionDecisionStatus,
-        static_cast<int32_t>(PermissionDecisionStatus::NO_DIALOG_CLI_PERMISSION_RESOLVED),
-        "NO_DIALOG_CLI_PERMISSION_RESOLVED");
-    return permissionDecisionStatus;
 }
 
 napi_value NapiAtManager::Init(napi_env env, napi_value exports)

@@ -201,15 +201,8 @@ public:
         const std::vector<uint32_t>& targetList, std::vector<int32_t>& decisionResults) override;
 #endif
 
-    int32_t GetCliPermissionRequestInfo(
-        const std::string& agentID, const std::vector<CliInfoIdl>& cliInfoList,
-        PermissionDialogResultIdl& resultIdl) override;
     int32_t GetPermissionStatusDetails(AccessTokenID tokenID, const std::vector<std::string>& permissionList,
         std::vector<PermissionStatusDetailIdl>& resultList) override;
-    int32_t GetCliPermissions(AccessTokenID hostTokenID, const std::string& agentID,
-        const std::vector<CliInfoIdl>& cliInfoList, CliPermissionsResultIdl& resultIdl) override;
-    int32_t GenerateCliAuthResult(AccessTokenID hostTokenID, const std::string& agentID,
-        const std::vector<CliAuthInfoIdl>& authInfoList, ToolAuthResultIdl& resultIdl) override;
 
     int32_t CallbackEnter(uint32_t code) override;
     int32_t CallbackExit(uint32_t code, int32_t result) override;
@@ -228,10 +221,6 @@ private:
     int VerifyAccessToken(AccessTokenID tokenID, const std::string& permissionName);
     int32_t CheckHapManagerPermission();
     PermissionOper GetPermissionsState(AccessTokenID tokenID, std::vector<PermissionListStateParcel>& reqPermList);
-    void ReportAddHap(AccessTokenIDEx fullTokenId, const HapInfoParams& hapInfo,
-        const HapPolicy& policy, int64_t beginTime, int32_t errorCode);
-    void ReportUpdateHap(AccessTokenIDEx fullTokenId, const HapTokenInfo& info,
-        const HapPolicy& policy, int64_t beginTime, int32_t errorCode);
     int32_t PreVerifyHapTokenIfNeeded(AccessTokenID tokenID);
     int32_t PreVerifyHapTokenByAppUidIfNeeded(int32_t appUid);
     int32_t PreVerifyBundleIfNeeded(const std::string& bundleName);
@@ -268,11 +257,6 @@ private:
     bool IsSystemAppCalling() const;
     bool IsShellCallingForDebugHap(AccessTokenID tokenID);
     bool IsDebugHapToken(AccessTokenID tokenID);
-    int32_t ValidateGetCliPermissionRequestInfoCaller(
-        AccessTokenID callingTokenId, const std::string& agentID, const std::vector<CliInfoIdl>& cliInfoList);
-    int32_t ValidateGetCliPermissionsCaller(
-        AccessTokenID callingTokenId, AccessTokenID hostTokenID,
-        const std::string& agentID, const std::vector<CliInfoIdl>& cliInfoList);
     bool IsShellProcessCalling();
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
     bool IsSecCompServiceCalling();

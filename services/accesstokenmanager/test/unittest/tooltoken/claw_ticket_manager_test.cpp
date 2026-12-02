@@ -21,7 +21,6 @@
 #include "access_token_error.h"
 #include "accesstoken_common_log.h"
 #include "accesstoken_info_manager.h"
-#include "claw_permission_status_helper.h"
 #include "cjson_utils.h"
 #include "permission_map_fence.h"
 #include "saf_agent_fence.h"
@@ -38,7 +37,6 @@ using namespace testing::ext;
 namespace {
 static constexpr int32_t TEST_USER_ID = 100;
 static constexpr int32_t TEST_INST_INDEX = 0;
-static constexpr size_t LONG_STRING_SIZE = 4096;
 
 class CliRuntimePermissionsGuard final {
 public:
@@ -47,11 +45,6 @@ public:
         ClearMockCliRuntimePermissionsForTest();
     }
 };
-
-std::string GenerateLongString(size_t len)
-{
-    return std::string(len, 'a');
-}
 
 CliAuthInfo CreateTestCliAuth(const std::string& cliName,
     const std::vector<std::string>& perms, const std::vector<bool>& states)
@@ -175,227 +168,6 @@ void ClawTicketManagerTest::DeleteTestHapToken(AccessTokenID tokenId)
     if (tokenId != INVALID_TOKENID) {
         AccessTokenInfoManager::GetInstance().RemoveHapTokenInfo(tokenId);
     }
-}
-
-// ==================== GenerateCliTicket Test Cases ====================
-
-/**
- * @tc.name: GenerateCliTicketTest001
- * @tc.desc: Test GenerateCliTicket with valid input
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ClawTicketManagerTest, GenerateCliTicketTest001, TestSize.Level0)
-{
-    AccessTokenID tokenId = CreateTestHapToken();
-    ASSERT_NE(INVALID_TOKENID, tokenId);
-
-    std::vector<CliAuthInfo> cliAuthInfos;
-    cliAuthInfos.push_back(CreateTestCliAuth("test_cli",
-        {"ohos.permission.CAMERA", "ohos.permission.MICROPHONE"},
-        {true, false}));
-
-    std::vector<std::string> authResults;
-    int32_t ret = ClawTicketManager::GetInstance().GenerateCliTicket(tokenId, cliAuthInfos, authResults);
-
-    ASSERT_EQ(RET_SUCCESS, ret);
-    ASSERT_EQ(1u, authResults.size());
-    EXPECT_EQ("legacy:mock_challenge_1", authResults[0]);
-
-    DeleteTestHapToken(tokenId);
-}
-
-/**
- * @tc.name: GenerateCliTicketTest002
- * @tc.desc: Test GenerateCliTicket with multiple CliAuthInfo
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ClawTicketManagerTest, GenerateCliTicketTest002, TestSize.Level0)
-{
-    AccessTokenID tokenId = CreateTestHapToken();
-    ASSERT_NE(INVALID_TOKENID, tokenId);
-
-    std::vector<CliAuthInfo> cliAuthInfos;
-    cliAuthInfos.push_back(CreateTestCliAuth("test_cli1",
-        {"ohos.permission.CAMERA"}, {true}));
-    cliAuthInfos.push_back(CreateTestCliAuth("test_cli2",
-        {"ohos.permission.MICROPHONE"}, {false}));
-    cliAuthInfos.push_back(CreateTestCliAuth("test_cli3",
-        {"ohos.permission.READ_CONTACTS"}, {true}));
-
-    std::vector<std::string> authResults;
-    int32_t ret = ClawTicketManager::GetInstance().GenerateCliTicket(tokenId, cliAuthInfos, authResults);
-
-    ASSERT_EQ(RET_SUCCESS, ret);
-    ASSERT_EQ(3u, authResults.size());
-    EXPECT_EQ("legacy:mock_challenge_1", authResults[0]);
-    EXPECT_EQ("legacy:mock_challenge_2", authResults[1]);
-    EXPECT_EQ("legacy:mock_challenge_3", authResults[2]);
-
-    DeleteTestHapToken(tokenId);
-}
-
-/**
- * @tc.name: GenerateCliTicketTest003
- * @tc.desc: Test GenerateCliTicket with invalid tokenId
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ClawTicketManagerTest, GenerateCliTicketTest003, TestSize.Level0)
-{
-    std::vector<CliAuthInfo> cliAuthInfos;
-    cliAuthInfos.push_back(CreateTestCliAuth("test_cli",
-        {"ohos.permission.CAMERA"}, {true}));
-
-    std::vector<std::string> authResults;
-    int32_t ret = ClawTicketManager::GetInstance().GenerateCliTicket(INVALID_TOKENID, cliAuthInfos, authResults);
-
-    EXPECT_EQ(AccessTokenError::ERR_TOKEN_INVALID, ret);
-    EXPECT_TRUE(authResults.empty());
-}
-
-/**
- * @tc.name: GenerateCliTicketTest004
- * @tc.desc: Test GenerateCliTicket with oversized strings
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ClawTicketManagerTest, GenerateCliTicketTest004, TestSize.Level0)
-{
-    AccessTokenID tokenId = CreateTestHapToken();
-    ASSERT_NE(INVALID_TOKENID, tokenId);
-
-    std::string longCliName = GenerateLongString(LONG_STRING_SIZE);
-    std::vector<CliAuthInfo> cliAuthInfos;
-    cliAuthInfos.push_back(CreateTestCliAuth(longCliName,
-        {"ohos.permission.CAMERA"}, {true}));
-
-    std::vector<std::string> authResults;
-    int32_t ret = ClawTicketManager::GetInstance().GenerateCliTicket(tokenId, cliAuthInfos, authResults);
-
-    ASSERT_EQ(RET_SUCCESS, ret);
-    ASSERT_EQ(1u, authResults.size());
-    EXPECT_EQ("legacy:mock_challenge_1", authResults[0]);
-
-    DeleteTestHapToken(tokenId);
-}
-
-/**
- * @tc.name: GenerateCliTicketTest005
- * @tc.desc: Test GenerateCliTicket with empty permissionNames
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ClawTicketManagerTest, GenerateCliTicketTest005, TestSize.Level0)
-{
-    AccessTokenID tokenId = CreateTestHapToken();
-    ASSERT_NE(INVALID_TOKENID, tokenId);
-
-    std::vector<CliAuthInfo> cliAuthInfos;
-    cliAuthInfos.push_back(CreateTestCliAuth("test_cli", {}, {}));
-
-    std::vector<std::string> authResults;
-    int32_t ret = ClawTicketManager::GetInstance().GenerateCliTicket(tokenId, cliAuthInfos, authResults);
-
-    EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_FALSE(authResults.empty());
-
-    DeleteTestHapToken(tokenId);
-}
-
-/**
- * @tc.name: GenerateCliTicketTest006
- * @tc.desc: Test GenerateCliTicket keeps empty legacy challenge unchanged
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ClawTicketManagerTest, GenerateCliTicketTest006, TestSize.Level0)
-{
-    AccessTokenID tokenId = CreateTestHapToken();
-    ASSERT_NE(INVALID_TOKENID, tokenId);
-
-    std::vector<CliAuthInfo> cliAuthInfos;
-    cliAuthInfos.push_back(CreateTestCliAuth("test_cli", {}, {}));
-    SetMockGenerateTicketResult({ {
-        .message = "",
-        .challenge = "",
-        .ticket = "",
-    } }, RET_SUCCESS);
-
-    std::vector<std::string> authResults;
-    int32_t ret = ClawTicketManager::GetInstance().GenerateCliTicket(tokenId, cliAuthInfos, authResults);
-
-    EXPECT_EQ(RET_SUCCESS, ret);
-    ASSERT_EQ(1u, authResults.size());
-    EXPECT_TRUE(authResults[0].empty());
-    EXPECT_EQ(ClawTicketManager::GetInstance().ticketMap_.end(),
-        ClawTicketManager::GetInstance().ticketMap_.find(""));
-
-    ClearMockGenerateTicketResult();
-    DeleteTestHapToken(tokenId);
-}
-
-/**
- * @tc.name: GenerateCliTicketTest007
- * @tc.desc: Test GenerateCliTicket with empty permissionStatus
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ClawTicketManagerTest, GenerateCliTicketTest007, TestSize.Level0)
-{
-    AccessTokenID tokenId = CreateTestHapToken();
-    ASSERT_NE(INVALID_TOKENID, tokenId);
-
-    std::vector<CliAuthInfo> cliAuthInfos;
-    cliAuthInfos.push_back(CreateTestCliAuth("test_cli",
-        {"ohos.permission.CAMERA", "ohos.permission.MICROPHONE"}, {}));
-
-    std::vector<std::string> authResults;
-    int32_t ret = ClawTicketManager::GetInstance().GenerateCliTicket(tokenId, cliAuthInfos, authResults);
-
-    EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_FALSE(authResults.empty());
-
-    DeleteTestHapToken(tokenId);
-}
-
-/**
- * @tc.name: GenerateCliTicketTest008
- * @tc.desc: Test GenerateCliTicket concurrent safety
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(ClawTicketManagerTest, GenerateCliTicketTest008, TestSize.Level0)
-{
-    AccessTokenID tokenId = CreateTestHapToken();
-    ASSERT_NE(INVALID_TOKENID, tokenId);
-
-    std::vector<CliAuthInfo> cliAuthInfos;
-    cliAuthInfos.push_back(CreateTestCliAuth("test_cli",
-        {"ohos.permission.CAMERA"}, {true}));
-
-    constexpr int32_t threadCount = 10;
-    std::vector<std::thread> threads;
-    std::vector<int32_t> results(threadCount, -1);
-    std::vector<std::vector<std::string>> allAuthResults(threadCount);
-
-    for (int32_t i = 0; i < threadCount; ++i) {
-        threads.emplace_back([tokenId, &cliAuthInfos, &results, &allAuthResults, i]() {
-            results[i] = ClawTicketManager::GetInstance().GenerateCliTicket(tokenId, cliAuthInfos, allAuthResults[i]);
-        });
-    }
-
-    for (auto& thread : threads) {
-        thread.join();
-    }
-
-    for (int32_t i = 0; i < threadCount; ++i) {
-        EXPECT_EQ(RET_SUCCESS, results[i]);
-        EXPECT_EQ(1, allAuthResults[i].size());
-    }
-
-    DeleteTestHapToken(tokenId);
 }
 
 // ==================== VerifyCliClawTicket Test Cases ====================
@@ -949,7 +721,6 @@ HWTEST_F(ClawTicketManagerTest, VerifyCliClawTicketByVerifyInfoTest006, TestSize
     DeleteTestHapToken(tokenId);
 }
 #endif
-
 
 // ==================== DeleteClawTicket Test Cases ====================
 
