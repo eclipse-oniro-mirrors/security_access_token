@@ -1212,6 +1212,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
+            "provisionBypassForSideload": true,
             "isKernelEffect": true,
             "deviceTypes": ["2in1"]
         },
@@ -12302,6 +12303,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
+            "provisionBypassForSideload": true,
             "deviceTypes": ["2in1", "tablet"]
         },
         {
