@@ -11087,6 +11087,39 @@
           "deviceTypes": ["phone", "2in1", "tablet"]
         },
         {
+            "name": "ohos.permission.cli.MANAGE_WIFI_TOGGLE",
+            "grantMode": "user_grant",
+            "availableLevel": "system_core",
+            "availableType": "SYSTEM",
+            "since": "26.0.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone", "wearable", "tv", "2in1", "tablet", "car"]
+        },
+        {
+            "name": "ohos.permission.cli.MANAGE_WIFI_SCAN",
+            "grantMode": "user_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.0.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone", "wearable", "tv", "2in1", "tablet", "car"]
+        },
+        {
+            "name": "ohos.permission.cli.MANAGE_WIFI_CONNECT",
+            "grantMode": "user_grant",
+            "availableLevel": "system_core",
+            "availableType": "SYSTEM",
+            "since": "26.0.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone", "wearable", "tv", "2in1", "tablet", "car"]
+        },
+        {
             "name": "ohos.permission.SUPPORT_NP_PLUGIN_FOR_WEB",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",

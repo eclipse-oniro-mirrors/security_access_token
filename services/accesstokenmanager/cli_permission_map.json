@@ -83,6 +83,29 @@
             ]
         },
         {
+            "cliPermission": "ohos.permission.cli.MANAGE_WIFI_TOGGLE",
+            "usedPermissions": [
+                "ohos.permission.SET_WIFI_INFO",
+                "ohos.permission.MANAGE_WIFI_CONNECTION"
+            ]
+        },
+        {
+            "cliPermission": "ohos.permission.cli.MANAGE_WIFI_SCAN",
+            "usedPermissions": [
+                "ohos.permission.SET_WIFI_INFO",
+                "ohos.permission.GET_WIFI_INFO",
+                "ohos.permission.GET_WIFI_PEERS_MAC"
+            ]
+        },
+        {
+            "cliPermission": "ohos.permission.cli.MANAGE_WIFI_CONNECT",
+            "usedPermissions": [
+                "ohos.permission.SET_WIFI_INFO",
+                "ohos.permission.SET_WIFI_CONFIG",
+                "ohos.permission.MANAGE_WIFI_CONNECTION"
+            ]
+        },
+        {
             "cliPermission": "ohos.permission.cli.START_ABILITY",
             "usedPermissions": [
                 "ohos.permission.START_ABILITIES_FROM_BACKGROUND"
