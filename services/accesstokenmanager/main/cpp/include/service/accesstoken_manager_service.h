@@ -58,6 +58,7 @@ public:
     void OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId) override;
     void OnRemoveSystemAbility(int32_t systemAbilityId, const std::string& deviceId) override;
     bool RetryPublishInner();
+    void NotifyOnStartFailed(int32_t errCode);
 
     int32_t AllocHapToken(const HapInfoParcel& info, const HapPolicyParcel& policy, uint64_t& fullTokenId) override;
     int32_t GetPermissionUsedType(

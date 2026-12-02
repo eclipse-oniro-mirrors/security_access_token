@@ -2033,6 +2033,19 @@ HWTEST_F(PrivacyManagerServiceTest, SetDisablePolicy_PermissionDenied001, TestSi
         privacyManagerService_->SetDisablePolicy("ohos.permission.CAMERA", true, 100));
 }
 
+/*
+ * @tc.name: RetryPublishInner001
+ * @tc.desc: RetryPublishInner returns true without publish when already running
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(PrivacyManagerServiceTest, RetryPublishInner001, TestSize.Level1)
+{
+    privacyManagerService_->state_ = ServiceRunningState::STATE_RUNNING;
+    EXPECT_TRUE(privacyManagerService_->RetryPublishInner());
+    privacyManagerService_->state_ = ServiceRunningState::STATE_NOT_START;
+}
+
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

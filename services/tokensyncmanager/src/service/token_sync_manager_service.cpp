@@ -38,6 +38,10 @@ static constexpr int32_t SA_START = 1;
 static constexpr int32_t SA_STOP = 0;
 }
 #endif
+namespace {
+constexpr int32_t SA_INIT_ERROR = -1;
+constexpr int32_t SA_PUBLISH_ERROR = -2;
+}
 
 const bool REGISTER_RESULT =
     SystemAbility::MakeAndRegisterAbility(DelayedSingleton<TokenSyncManagerService>::GetInstance().get());
@@ -63,12 +67,15 @@ void TokenSyncManagerService::OnStart()
     LOGI(ATM_DOMAIN, ATM_TAG, "TokenSyncManagerService is starting");
     if (!Initialize()) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Failed to initialize");
+        NotifyOnStartFailed(SA_INIT_ERROR);
         return;
     }
     state_ = ServiceRunningState::STATE_RUNNING;
     bool ret = Publish(DelayedSingleton<TokenSyncManagerService>::GetInstance().get());
     if (!ret) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Failed to publish service!");
+        state_ = ServiceRunningState::STATE_NOT_START;
+        NotifyOnStartFailed(SA_PUBLISH_ERROR);
         return;
     }
     (void)AddSystemAbilityListener(DISTRIBUTED_HARDWARE_DEVICEMANAGER_SA_ID);
@@ -90,6 +97,13 @@ void TokenSyncManagerService::OnStop()
     Memory::MemMgrClient::GetInstance().NotifyProcessStatus(
         getpid(), SA_TYPE, SA_STOP, SA_ID_TOKENSYNC_MANAGER_SERVICE);
 #endif
+}
+
+void TokenSyncManagerService::NotifyOnStartFailed(int32_t errCode)
+{
+    if (!OnStartFail(errCode)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Failed to notify samgr of OnStart failure, errCode: %{public}d", errCode);
+    }
 }
 
 void TokenSyncManagerService::OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId)
@@ -199,19 +213,21 @@ int TokenSyncManagerService::UpdateRemoteHapTokenInfo(const HapTokenInfoForSync&
 bool TokenSyncManagerService::Initialize()
 {
 #ifdef EVENTHANDLER_ENABLE
-    sendRunner_ = AppExecFwk::EventRunner::Create(true, AppExecFwk::ThreadMode::FFRT);
-    if (!sendRunner_) {
+    auto sendRunner = AppExecFwk::EventRunner::Create(true, AppExecFwk::ThreadMode::FFRT);
+    if (!sendRunner) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Failed to create a sendRunner.");
         return false;
     }
 
-    sendHandler_ = std::make_shared<AccessEventHandler>(sendRunner_);
-    recvRunner_ = AppExecFwk::EventRunner::Create(true, AppExecFwk::ThreadMode::FFRT);
-    if (!recvRunner_) {
+    auto recvRunner = AppExecFwk::EventRunner::Create(true, AppExecFwk::ThreadMode::FFRT);
+    if (!recvRunner) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Failed to create a recvRunner.");
         return false;
     }
 
+    sendRunner_ = sendRunner;
+    recvRunner_ = recvRunner;
+    sendHandler_ = std::make_shared<AccessEventHandler>(sendRunner_);
     recvHandler_ = std::make_shared<AccessEventHandler>(recvRunner_);
 #endif
     return true;
