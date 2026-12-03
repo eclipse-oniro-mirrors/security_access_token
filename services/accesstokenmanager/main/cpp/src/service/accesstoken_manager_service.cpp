@@ -2983,14 +2983,15 @@ int32_t AccessTokenManagerService::UpdateSecCompEnhance(int32_t pid, uint32_t se
     return SecCompEnhanceAgent::GetInstance().UpdateSecCompEnhance(pid, seqNum);
 }
 
-int32_t AccessTokenManagerService::GetSecCompEnhance(int32_t pid, SecCompEnhanceDataParcel& enhanceParcel)
+int32_t AccessTokenManagerService::GetSecCompEnhance(
+    int32_t pid, uint32_t tokenId, SecCompEnhanceDataParcel& enhanceParcel)
 {
     if (!IsSecCompServiceCalling()) {
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
 
     SecCompEnhanceData enhanceData;
-    int32_t res = SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(pid, enhanceData);
+    int32_t res = SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(pid, tokenId, enhanceData);
     if (res != RET_SUCCESS) {
         LOGW(ATM_DOMAIN, ATM_TAG, "Pid %{public}d get enhance failed.", pid);
         return res;

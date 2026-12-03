@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Huawei Device Co., Ltd.
+ * Copyright (c) 2023-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -19,6 +19,7 @@
 #include "accesstoken_callbacks.h"
 #include "accesstoken_kit.h"
 #include "access_token_error.h"
+#include "ipc_skeleton.h"
 #include "permission_grant_info.h"
 #include "nativetoken_kit.h"
 #include "test_common.h"
@@ -657,12 +658,13 @@ HWTEST_F(SecurityComponentGrantTest, RegisterSecCompEnhance001, TestSize.Level0)
     scopeInfo9.tokenIDs = {};
     auto callbackPtr = std::make_shared<CbCustomizeTest>(scopeInfo9);
     data.callback = new (std::nothrow) PermissionStateChangeCallback(callbackPtr);
+    const uint32_t tokenId = OHOS::IPCSkeleton::GetCallingTokenID();
     EXPECT_EQ(RET_SUCCESS, AccessTokenKit::RegisterSecCompEnhance(data));
 
     MockNativeToken mock("security_component_service");
     SecCompEnhanceData data1;
-    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetSecCompEnhance(getpid(), data1));
-    EXPECT_NE(RET_SUCCESS, AccessTokenKit::GetSecCompEnhance(0, data1));
+    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetSecCompEnhance(getpid(), tokenId, data1));
+    EXPECT_NE(RET_SUCCESS, AccessTokenKit::GetSecCompEnhance(0, tokenId, data1));
     EXPECT_EQ(RET_SUCCESS, AccessTokenKit::UpdateSecCompEnhance(getpid(), 1));
     EXPECT_NE(RET_SUCCESS, AccessTokenKit::UpdateSecCompEnhance(0, 1));
 }

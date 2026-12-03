@@ -123,7 +123,7 @@ interface OHOS.Security.AccessToken.IAccessTokenManager{
 
     [ipccode 101, macrodef SECURITY_COMPONENT_ENHANCE_ENABLE, oneway, customMsgOption flags=MessageOption::TF_IMAGE] void RegisterSecCompEnhance([in] SecCompEnhanceDataParcel enhanceParcel);
     [ipccode 102, macrodef SECURITY_COMPONENT_ENHANCE_ENABLE] void UpdateSecCompEnhance([in] int pid, [in] unsigned int seqNum);
-    [ipccode 103, macrodef SECURITY_COMPONENT_ENHANCE_ENABLE] void GetSecCompEnhance([in] int pid, [out] SecCompEnhanceDataParcel enhanceParcel);
+    [ipccode 103, macrodef SECURITY_COMPONENT_ENHANCE_ENABLE] void GetSecCompEnhance([in] int pid, [in] unsigned int tokenId, [out] SecCompEnhanceDataParcel enhanceParcel);
     [ipccode 104, macrodef SECURITY_COMPONENT_ENHANCE_ENABLE] void StoreSecCompEnhanceKey([in] SecCompEnhanceKeyIdl enhanceKey);
     [ipccode 105] void SetPermissionStatusWithPolicy([in] unsigned int tokenID, [in] List<String> permissionList, [in] int status, [in] unsigned int flag);
     [ipccode 107, macrodef SECURITY_COMPONENT_ENHANCE_ENABLE] void GetSecCompEnhanceKey([out] SecCompEnhanceKeyIdl enhanceKey);

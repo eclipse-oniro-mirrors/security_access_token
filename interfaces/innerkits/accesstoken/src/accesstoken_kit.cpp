@@ -1099,9 +1099,9 @@ int32_t AccessTokenKit::UpdateSecCompEnhance(int32_t pid, uint32_t seqNum)
     return AccessTokenManagerClient::GetInstance().UpdateSecCompEnhance(pid, seqNum);
 }
 
-int32_t AccessTokenKit::GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhance)
+int32_t AccessTokenKit::GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhance)
 {
-    return AccessTokenManagerClient::GetInstance().GetSecCompEnhance(pid, enhance);
+    return AccessTokenManagerClient::GetInstance().GetSecCompEnhance(pid, tokenId, enhance);
 }
 
 int32_t AccessTokenKit::StoreSecCompEnhanceKey(const SecCompEnhanceKey& enhanceKey)
