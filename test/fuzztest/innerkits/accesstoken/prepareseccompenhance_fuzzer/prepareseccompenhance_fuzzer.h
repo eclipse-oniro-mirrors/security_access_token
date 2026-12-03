@@ -13,9 +13,9 @@
  * limitations under the License.
  */
 
-#ifndef SET_SEC_COMP_ENHANCE_STATUS_FUZZER_H
-#define SET_SEC_COMP_ENHANCE_STATUS_FUZZER_H
+#ifndef PREPARE_SEC_COMP_ENHANCE_FUZZER_H
+#define PREPARE_SEC_COMP_ENHANCE_FUZZER_H
 
-#define FUZZ_PROJECT_NAME "setseccompenhancestatus_fuzzer"
+#define FUZZ_PROJECT_NAME "prepareseccompenhance_fuzzer"
 
-#endif // SET_SEC_COMP_ENHANCE_STATUS_FUZZER_H
+#endif // PREPARE_SEC_COMP_ENHANCE_FUZZER_H

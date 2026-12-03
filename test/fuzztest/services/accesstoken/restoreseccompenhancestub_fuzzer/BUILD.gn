@@ -15,11 +15,11 @@ import("//build/config/features.gni")
 import("//build/test.gni")
 import("../access_token_service_fuzz.gni")
 
-ohos_fuzztest("SetSecCompEnhanceStatusStubFuzzTest") {
+ohos_fuzztest("RestoreSecCompEnhanceStubFuzzTest") {
   module_out_path = module_output_path_service_access_token
   fuzz_config_file = "."
 
-  sources = [ "setseccompenhancestatusstub_fuzzer.cpp" ]
+  sources = [ "restoreseccompenhancestub_fuzzer.cpp" ]
   sources += access_token_stub_fuzz_sources
   include_dirs = access_token_stub_fuzz_include_dirs
   deps = access_token_stub_fuzz_deps

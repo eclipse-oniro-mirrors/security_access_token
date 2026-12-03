@@ -1114,9 +1114,14 @@ int32_t AccessTokenKit::GetSecCompEnhanceKey(SecCompEnhanceKey& enhanceKey)
 }
 #endif
 
-int32_t AccessTokenKit::SetSecCompEnhanceStatus(bool isEnable)
+int32_t AccessTokenKit::PrepareSecCompEnhance()
 {
-    return AccessTokenManagerClient::GetInstance().SetSecCompEnhanceStatus(isEnable);
+    return AccessTokenManagerClient::GetInstance().PrepareSecCompEnhance();
+}
+
+int32_t AccessTokenKit::RestoreSecCompEnhance()
+{
+    return AccessTokenManagerClient::GetInstance().RestoreSecCompEnhance();
 }
 
 bool AccessTokenKit::IsAtomicServiceByFullTokenID(uint64_t tokenId)

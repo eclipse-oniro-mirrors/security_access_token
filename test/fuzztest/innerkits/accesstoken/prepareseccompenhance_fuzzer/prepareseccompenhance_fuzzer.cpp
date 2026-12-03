@@ -13,13 +13,10 @@
  * limitations under the License.
  */
 
-#include <thread>
-#include "setseccompenhancestatusstub_fuzzer.h"
+#include "prepareseccompenhance_fuzzer.h"
 
 #include "accesstoken_kit.h"
 #include "fuzzer/FuzzedDataProvider.h"
-#include "fuzz_service_context_helper.h"
-#include "iaccess_token_manager.h"
 #include "mock_permission.h"
 #include "token_setproc.h"
 
@@ -27,65 +24,34 @@ using namespace OHOS::Security::AccessToken;
 
 namespace {
 AccessTokenID g_secCompTokenId = INVALID_TOKENID;
-AccessTokenID g_hdcdTokenId = INVALID_TOKENID;
 
 bool SetSecCompToken()
 {
     if (g_secCompTokenId == INVALID_TOKENID) {
         MockToken mock({}, false);
         g_secCompTokenId = AccessTokenKit::GetNativeTokenId("security_component_service");
-        g_hdcdTokenId = AccessTokenKit::GetNativeTokenId("hdcd");
     }
     return (g_secCompTokenId != INVALID_TOKENID) && (SetSelfTokenID(g_secCompTokenId) == 0);
 }
 }
 
 namespace OHOS {
-bool SetSecCompEnhanceStatusStubFuzzTest(const uint8_t* data, size_t size)
+bool PrepareSecCompEnhanceFuzzTest(const uint8_t* data, size_t size)
 {
     if ((data == nullptr) || (size == 0) || !SetSecCompToken()) {
         return false;
     }
 
     FuzzedDataProvider provider(data, size);
-    MessageParcel sendData;
-    sendData.WriteInterfaceToken(IAccessTokenManager::GetDescriptor());
     if (provider.ConsumeBool()) {
-        (void)sendData.WriteBool(provider.ConsumeBool());
-    }
-
-    MessageParcel reply;
-    MessageOption option;
-    uint32_t code = static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_SET_SEC_COMP_ENHANCE_STATUS);
-    DelayedSingleton<AccessTokenManagerService>::GetInstance()->OnRemoteRequest(code, sendData, reply, option);
-    if (g_hdcdTokenId != INVALID_TOKENID) {
-        (void)SetSelfTokenID(g_hdcdTokenId);
+        return AccessTokenKit::PrepareSecCompEnhance() == RET_SUCCESS;
     }
     return true;
 }
-
-void Initialize()
-{
-    DelayedSingleton<AccessTokenManagerService>::GetInstance()->Initialize();
-}
 }
 
-static constexpr int32_t SLEEP_TIME = 5;
-
-void BeforeExit()
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, const size_t size)
 {
-    std::this_thread::sleep_for(std::chrono::seconds(SLEEP_TIME));
-}
-
-extern "C" int LLVMFuzzerInitialize(int *argc, char ***argv)
-{
-    OHOS::Initialize();
-    (void)atexit(BeforeExit);
-    return 0;
-}
-
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
-{
-    OHOS::SetSecCompEnhanceStatusStubFuzzTest(data, size);
+    OHOS::PrepareSecCompEnhanceFuzzTest(data, size);
     return 0;
 }
