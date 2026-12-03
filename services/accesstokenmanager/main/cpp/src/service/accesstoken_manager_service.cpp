@@ -149,6 +149,8 @@ static const int32_t RETRY_TIMES_MS = 100; // 0.1s
 static const int32_t RETRY_COUNT = 50;
 static const int32_t ASYNC_RETRY_INTERVAL_MS = 1000; // 1s
 static const int32_t ASYNC_RETRY_COUNT = 300; // 5min / 1s
+constexpr int32_t SA_INIT_ERROR = -1;
+constexpr int32_t SA_PUBLISH_ERROR = -2;
 
 int32_t ResolveRequestToggleUserId(int32_t userID)
 {
@@ -160,6 +162,23 @@ int32_t ResolveRequestToggleUserId(int32_t userID)
 #ifdef HICOLLIE_ENABLE
 constexpr uint32_t TIMEOUT = 60; // 60s
 thread_local std::stack<int32_t> g_timerIdStack;
+
+class XCollieRecoveryTimerGuard {
+public:
+    explicit XCollieRecoveryTimerGuard(const std::string& name, uint32_t timeout)
+    {
+        timerId_ = HiviewDFX::XCollie::GetInstance().SetTimer(name, timeout, nullptr, nullptr,
+            HiviewDFX::XCOLLIE_FLAG_RECOVERY);
+    }
+
+    ~XCollieRecoveryTimerGuard()
+    {
+        (void)HiviewDFX::XCollie::GetInstance().CancelTimer(timerId_);
+    }
+
+private:
+    int32_t timerId_ = -1;
+};
 #endif // HICOLLIE_ENABLE
 
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
@@ -368,6 +387,7 @@ void AccessTokenManagerService::OnStart()
         LOGI(ATM_DOMAIN, ATM_TAG, "AccessTokenManagerService is starting.");
         if (!Initialize()) {
             LOGE(ATM_DOMAIN, ATM_TAG, "Failed to initialize.");
+            NotifyOnStartFailed(SA_INIT_ERROR);
             return;
         }
 
@@ -408,6 +428,13 @@ bool AccessTokenManagerService::RetryPublishInner()
     return true;
 }
 
+void AccessTokenManagerService::NotifyOnStartFailed(int32_t errCode)
+{
+    if (!OnStartFail(errCode)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Failed to notify samgr of OnStart failure, errCode: %{public}d", errCode);
+    }
+}
+
 static void RetryPublish()
 {
     for (int32_t i = 0; i < ASYNC_RETRY_COUNT; i++) {
@@ -418,6 +445,7 @@ static void RetryPublish()
         std::this_thread::sleep_for(std::chrono::milliseconds(ASYNC_RETRY_INTERVAL_MS));
     }
     ReportSysEventServiceStartError(SA_PUBLISH_FAILED, "Publish accesstoken_service fail.", ERROR);
+    DelayedSingleton<AccessTokenManagerService>::GetInstance()->NotifyOnStartFailed(SA_PUBLISH_ERROR);
 }
 
 void AccessTokenManagerService::RetryPublishLoop()
@@ -2267,9 +2295,7 @@ void AccessTokenManagerService::CheckAccessTokenDbDir(const char* dbDirPath) con
 bool AccessTokenManagerService::Initialize()
 {
 #ifdef HICOLLIE_ENABLE
-    std::string name = "AtmInitTimer";
-    int32_t timerId = HiviewDFX::XCollie::GetInstance().SetTimer(name, TIMEOUT, nullptr, nullptr,
-        HiviewDFX::XCOLLIE_FLAG_RECOVERY);
+    XCollieRecoveryTimerGuard initTimerGuard("AtmInitTimer", TIMEOUT);
 #endif // HICOLLIE_ENABLE
     MemoryGuard guard;
     ReportSysEventPerformance();
@@ -2299,9 +2325,6 @@ bool AccessTokenManagerService::Initialize()
 #endif
     DoAsyncInitializingTasks(dfxInfo);
     LOGI(ATM_DOMAIN, ATM_TAG, "Initialize success.");
-#ifdef HICOLLIE_ENABLE
-    HiviewDFX::XCollie::GetInstance().CancelTimer(timerId);
-#endif // HICOLLIE_ENABLE
     return true;
 }
 

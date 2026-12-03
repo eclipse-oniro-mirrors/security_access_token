@@ -28,7 +28,12 @@
 namespace OHOS {
 namespace Security {
 namespace AccessToken {
-enum class ServiceRunningState { STATE_NOT_START, STATE_INITIALIZED, STATE_RUNNING };
+enum class ServiceRunningState {
+    STATE_NOT_START,
+    STATE_INITIALIZED,
+    STATE_PUBLISH_FAILED,
+    STATE_RUNNING
+};
 class PrivacyManagerService final : public SystemAbility, public PrivacyManagerStub {
     DECLARE_DELAYED_SINGLETON(PrivacyManagerService);
     DECLEAR_SYSTEM_ABILITY(PrivacyManagerService);
@@ -87,6 +92,7 @@ public:
         const sptr<IRemoteObject>& callback) override;
     int32_t UnRegisterPermDisablePolicyCallback(const sptr<IRemoteObject>& callback) override;
     bool RetryPublishInner();
+    void NotifyOnStartFailed(int32_t errCode);
     int32_t CallbackEnter(uint32_t code) override;
     int32_t CallbackExit(uint32_t code, int32_t result) override;
 private:
