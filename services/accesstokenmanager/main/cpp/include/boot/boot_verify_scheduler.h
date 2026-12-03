@@ -96,6 +96,7 @@ private:
     // Boot-time database recovery: rebuild from the bms db when the hap token table is
     // empty; reloads the verify context from the rebuild results.
     void TryRebuildDatabaseIfNeeded();
+    void LoadVerifyPriorityBundles();
     void InitBundleVerifyContext(const std::vector<GenericValues>& hapTokenRes,
         const std::vector<GenericValues>& permStateRes, const std::vector<GenericValues>& extendedPermRes);
     void ClearBundleVerifyContext();
@@ -168,6 +169,9 @@ private:
 #endif
     std::vector<std::string> highPrivilegeBundleList_;
     std::vector<std::string> normalBundleList_;
+    // Configured priority bundles expanded to mode keys (bundleName + mode), built
+    // once in LoadVerifyPriorityBundles; the sort comparator ranks them first.
+    std::set<std::string> verifyPriorityBundles_;
     // The staged pre-auth entries are read in place by ReconcilePermData, cleared with the
     // verify context or overwritten by a newer stage for the same key.
         std::atomic_bool isAllHapBundlesVerified_ = false;

@@ -44,6 +44,7 @@ ohos_unittest("libinstall_session_manager_mock_test") {
   sources += [ "dlp_dual_mode_permission_test.cpp" ]
   sources += accesstoken_manager_base_config.sources
   sources -= [
+    "${access_token_path}/services/accesstokenmanager/main/cpp/src/utils/rd_device_checker.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/sign/hap_sign_verify_manager.cpp",
   ]
 
