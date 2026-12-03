@@ -1200,6 +1200,10 @@ int AccessTokenInfoManager::CreateHapTokenInfo(const HapInfoParams& info, const 
         tokenId, info.userID, policyNew.permStateList);
     std::shared_ptr<HapTokenInfoInner> tokenInfo = std::make_shared<HapTokenInfoInner>(tokenId, info, policyNew);
     HapTokenDbContext context(info.appIDDesc, policyNew, undefValues);
+    // Query before the db write: AddHapTokenInfoToDb deletes the reserved row in the
+    // same transaction, so a post-write lookup can no longer find it and the rollback
+    // below would lose the reserved identity or write a row with TOKEN_ID 0.
+    AccessTokenID reservedTokenId = GetReservedHapTokenId(info.userID, info.bundleName, info.instIndex);
     ret = AddHapTokenInfoToDb(tokenInfo, context);
     if (ret != RET_SUCCESS) {
         LOGC(ATM_DOMAIN, ATM_TAG, "AddHapTokenInfoToDb failed, errCode is %{public}d.", ret);
@@ -1212,8 +1216,7 @@ int AccessTokenInfoManager::CreateHapTokenInfo(const HapInfoParams& info, const 
     if (ret != RET_SUCCESS) {
         LOGC(ATM_DOMAIN, ATM_TAG, "%{public}s add token info failed", info.bundleName.c_str());
         AccessTokenIDManager::GetInstance().ReleaseTokenId(tokenId);
-        AccessTokenID reservedTokenId = GetReservedHapTokenId(info.userID, info.bundleName, info.instIndex);
-        (void)RemoveHapTokenInfoFromDb(tokenInfo, true, reservedTokenId);
+        (void)RemoveHapTokenInfoFromDb(tokenInfo, reservedTokenId != INVALID_TOKENID, reservedTokenId);
         return ret;
     }
     RemoveReservedHapTokenId(info.userID, info.bundleName, info.instIndex);
@@ -2282,7 +2285,9 @@ int32_t AccessTokenInfoManager::VerifyAccessToken(AccessTokenID tokenID, const s
     ATokenTypeEnum tokenType = AccessTokenIDManager::GetInstance().GetTokenIdType(tokenID);
     if (isCallerNormalApp && tokenID != callertokenID) {
         std::shared_lock<std::shared_mutex> monitorLock(this->monitorLock_);
-        tokenMonitor_->ReportExceptionalAccessTokenUsage();
+        if (tokenMonitor_ != nullptr) {
+            tokenMonitor_->ReportExceptionalAccessTokenUsage();
+        }
         if (tokenType == ATokenTypeEnum::TOKEN_INVALID) {
             // record
             std::shared_ptr<HapTokenInfoInner> hap = GetHapTokenInfoInner(callertokenID);
@@ -2290,10 +2295,12 @@ int32_t AccessTokenInfoManager::VerifyAccessToken(AccessTokenID tokenID, const s
                 LOGE(ATM_DOMAIN, ATM_TAG, "TokenID(%{public}u) not exist!", callertokenID);
                 return PERMISSION_DENIED;
             }
-            tokenMonitor_->RecordExceptionalBehavior(hap->GetHapInfoBasic(), tokenID, permissionName);
+            if (tokenMonitor_ != nullptr) {
+                tokenMonitor_->RecordExceptionalBehavior(hap->GetHapInfoBasic(), tokenID, permissionName);
+            }
             return PERMISSION_DENIED;
         }
-        if (tokenMonitor_->IsInPunishingTime(callertokenID)) {
+        if (tokenMonitor_ != nullptr && tokenMonitor_->IsInPunishingTime(callertokenID)) {
             LOGE(ATM_DOMAIN, ATM_TAG, "TokenID(%{public}u) is in punishing time!", callertokenID);
             return PERMISSION_DENIED;
         }

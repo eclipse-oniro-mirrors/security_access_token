@@ -1719,6 +1719,52 @@ HWTEST_F(PermissionManagerTempPermissionTest, RegisterFormVisibleCallback002, Te
 }
 
 /**
+ * @tc.name: RegisterFormVisibleCallback003
+ * @tc.desc: Test RegisterFormVisibleCallback is idempotent when both callbacks are already registered
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(PermissionManagerTempPermissionTest, RegisterFormVisibleCallback003, TestSize.Level0)
+{
+    accessTokenService_->state_ = ServiceRunningState::STATE_RUNNING;
+    TempPermissionObserver::GetInstance().formVisibleCallback_ = new PermissionFormStateObserver();
+    TempPermissionObserver::GetInstance().formInvisibleCallback_ = new PermissionFormStateObserver();
+
+    TempPermissionObserver::GetInstance().RegisterFormVisibleCallback();
+
+    EXPECT_NE(nullptr, TempPermissionObserver::GetInstance().formVisibleCallback_.GetRefPtr());
+    EXPECT_NE(nullptr, TempPermissionObserver::GetInstance().formInvisibleCallback_.GetRefPtr());
+
+    TempPermissionObserver::GetInstance().UnRegisterCallback();
+    EXPECT_EQ(nullptr, TempPermissionObserver::GetInstance().formVisibleCallback_.GetRefPtr());
+    EXPECT_EQ(nullptr, TempPermissionObserver::GetInstance().formInvisibleCallback_.GetRefPtr());
+}
+
+/**
+ * @tc.name: RegisterFormVisibleCallback004
+ * @tc.desc: Test RegisterFormVisibleCallback keeps observers in a consistent pair state on partial failure
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(PermissionManagerTempPermissionTest, RegisterFormVisibleCallback004, TestSize.Level0)
+{
+    accessTokenService_->state_ = ServiceRunningState::STATE_RUNNING;
+    TempPermissionObserver::GetInstance().formVisibleCallback_ = new PermissionFormStateObserver();
+
+    TempPermissionObserver::GetInstance().RegisterFormVisibleCallback();
+
+    bool bothRegistered = (TempPermissionObserver::GetInstance().formVisibleCallback_.GetRefPtr() != nullptr) &&
+        (TempPermissionObserver::GetInstance().formInvisibleCallback_.GetRefPtr() != nullptr);
+    bool bothEmpty = (TempPermissionObserver::GetInstance().formVisibleCallback_.GetRefPtr() == nullptr) &&
+        (TempPermissionObserver::GetInstance().formInvisibleCallback_.GetRefPtr() == nullptr);
+    EXPECT_TRUE(bothRegistered || bothEmpty);
+
+    TempPermissionObserver::GetInstance().UnRegisterCallback();
+    EXPECT_EQ(nullptr, TempPermissionObserver::GetInstance().formVisibleCallback_.GetRefPtr());
+    EXPECT_EQ(nullptr, TempPermissionObserver::GetInstance().formInvisibleCallback_.GetRefPtr());
+}
+
+/**
  * @tc.name: TempPermissionObserverRegisterCallback001
  * @tc.desc: Test RegisterCallback calls all registration functions
  * @tc.type: FUNC

@@ -185,6 +185,9 @@ private:
     std::map<AccessTokenID, std::vector<bool>> tempPermTokenMap_;
     std::map<AccessTokenID, std::set<std::string>> tempPermPermissionMap_;
 
+#ifdef BGTASKMGR_CONTINUOUS_TASK_ENABLE
+    std::mutex continuousTaskEventMutex_;
+#endif
     std::mutex continuousTaskMutex_;
     std::map<AccessTokenID, std::map<int32_t, std::vector<uint32_t>>> continuousTaskIdMap_;
 
