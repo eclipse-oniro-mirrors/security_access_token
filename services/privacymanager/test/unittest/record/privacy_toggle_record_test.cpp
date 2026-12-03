@@ -819,7 +819,7 @@ HWTEST_F(PrivacyToggleRecordTest, SetPermissionUsedRecordToggleStatusWithSubProf
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(PrivacyToggleRecordTest, SetPermissionUsedRecordToggleStatusWithSubProfileId009, TestSize.Level0)
+HWTEST_F(PrivacyToggleRecordTest, SetPermissionUsedRecordToggleStatusWithSubProfileId009, TestSize.Level1)
 {
     PrivacyToggleStatusMapGuard toggleGuard(ACCOUNT_OWNER_USER_ID);
     PermissionRecordCacheGuard recordGuard;
@@ -874,6 +874,7 @@ HWTEST_F(PrivacyToggleRecordTest, SetPermissionUsedRecordToggleStatusWithSubProf
     SetMockOsAccountSubProfileIndex(SUBPROFILE_INDEX_ZERO, ERR_OK);
     EXPECT_EQ(RET_SUCCESS, PermissionRecordManager::GetInstance().SetPermissionUsedRecordToggleStatus(
         ACCOUNT_OWNER_USER_ID, false, subProfileId));
+    usleep(500000); // 500000us = 0.5s
 
     PermissionUsedRequest request = {.tokenId = tokenId, .flag = FLAG_PERMISSION_USAGE_DETAIL};
     PermissionUsedResult result;

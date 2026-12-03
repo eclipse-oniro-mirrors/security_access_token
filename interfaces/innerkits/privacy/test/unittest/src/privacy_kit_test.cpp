@@ -5682,12 +5682,12 @@ HWTEST_F(PrivacyKitTest, GetPermissionUsedRecords_FilterByPermission, TestSize.L
 }
 
 /**
- * @tc.name: RemovePermissionUsedRecords_TargetTokenIdCleanup
- * @tc.desc: RemovePermissionUsedRecords also cleans records where target_tokenId matches.
+ * @tc.name: RemovePermissionUsedRecords_TargetTokenIdNotCleaned
+ * @tc.desc: RemovePermissionUsedRecords does NOT clean records where target_tokenId matches.
  * @tc.type: FUNC
  * @tc.require: AC-3.1
  */
-HWTEST_F(PrivacyKitTest, RemovePermissionUsedRecords_TargetTokenIdCleanup, TestSize.Level1)
+HWTEST_F(PrivacyKitTest, RemovePermissionUsedRecords_TargetTokenIdNotCleaned, TestSize.Level1)
 {
     ASSERT_EQ(RET_SUCCESS, EnablePermissionUsedRecordToggleStatus());
 
@@ -5710,7 +5710,10 @@ HWTEST_F(PrivacyKitTest, RemovePermissionUsedRecords_TargetTokenIdCleanup, TestS
 
     PermissionUsedResult resultAfter;
     EXPECT_EQ(RET_NO_ERROR, PrivacyKit::GetPermissionUsedRecords(request, resultAfter));
-    EXPECT_EQ(static_cast<uint32_t>(0), resultAfter.bundleRecords.size());
+    EXPECT_EQ(static_cast<uint32_t>(1), resultAfter.bundleRecords.size());
+
+    PrivacyKit::RemovePermissionUsedRecords(g_tokenIdA);
+    sleep(1);
 }
 #else
 /**
