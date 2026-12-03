@@ -361,7 +361,6 @@ int32_t ToolTokenInfoManager::FinalizeToolTokenInit(const std::shared_ptr<ClawTo
         AccessTokenIDManager::GetInstance().ReleaseTokenId(baseInfo.tokenId);
         return ret;
     }
-    (void)ClawTicketManager::GetInstance().DeleteClawTicket(baseInfo.challenge);
     LOGI(ATM_DOMAIN, ATM_TAG, "TokenId=%{public}u, hostTokenId=%{public}u.",
         baseInfo.tokenId, baseInfo.hostTokenId);
     for (size_t i = 0; i < permStateList.size(); ++i) {
