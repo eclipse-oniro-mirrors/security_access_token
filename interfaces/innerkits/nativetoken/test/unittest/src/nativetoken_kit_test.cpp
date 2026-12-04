@@ -3336,3 +3336,41 @@ HWTEST_F(TokenLibKitTest, GetAccessTokenIdKernPerm028, TestSize.Level1)
 
     DeleteAccessTokenId(processName);
 }
+
+/**
+ * @tc.name: GetAccessTokenIdKernPerm029
+ * @tc.desc: AC-29 repeat call with DENIED kernPerm (same name), IsPermsInfoSame returns false, update triggered
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(TokenLibKitTest, GetAccessTokenIdKernPerm029, TestSize.Level1)
+{
+    const char *processName = "KernPerm029";
+    PermNameWithValue *kernEntry1 = CreateKernPermEntry(KERN_PERM_VALID, KERN_PERM_TYPE_BOOL, KERN_PERM_GRANTED);
+    NativeTokenInfoParams infoGranted = {
+        .permsNum = 0, .aclsNum = 0, .dcaps = nullptr, .perms = nullptr, .acls = nullptr,
+        .aplStr = "system_core", .processName = processName,
+        .kernPerms = { .permsNum = 1, .perms = kernEntry1 },
+    };
+    uint64_t tokenId1 = GetAccessTokenId(&infoGranted);
+    ASSERT_NE(tokenId1, 0);
+    FreeKernPermEntry(kernEntry1);
+
+    PermNameWithValue *kernEntry2 = CreateKernPermEntry(KERN_PERM_VALID, KERN_PERM_TYPE_BOOL, KERN_PERM_DENIED);
+    NativeTokenInfoParams infoDenied = {
+        .permsNum = 0, .aclsNum = 0, .dcaps = nullptr, .perms = nullptr, .acls = nullptr,
+        .aplStr = "system_core", .processName = processName,
+        .kernPerms = { .permsNum = 1, .perms = kernEntry2 },
+    };
+    uint64_t tokenId2 = GetAccessTokenId(&infoDenied);
+    EXPECT_EQ(tokenId2, tokenId1);
+
+    char *fileBuff = nullptr;
+    ASSERT_EQ(GetFileBuff(TOKEN_ID_CFG_FILE_PATH, &fileBuff), ATRET_SUCCESS);
+    ASSERT_NE(fileBuff, nullptr);
+    std::string content(fileBuff);
+    free(fileBuff);
+    EXPECT_TRUE(content.find(KERN_PERM_VALID) == std::string::npos);
+    FreeKernPermEntry(kernEntry2);
+    DeleteAccessTokenId(processName);
+}
