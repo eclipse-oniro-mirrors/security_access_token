@@ -133,7 +133,15 @@ public:
     char ver;
     int userID = 0;
     std::string bundleName;
-    /** which version of the SDK is used to develop this hap */
+    /**
+     * Major version of the target API version of the hap.
+     * Only the major version is kept by ATM (for example, 26 for "26.0.0");
+     * minor and patch versions are neither stored nor distinguished.
+     * Do NOT use this field to derive the full API version. When the full
+     * version info is needed (minor/patch version, compileSdkVersion, etc.),
+     * query the bundle manager (BundleManagerKit for apps, IBundleMgr for
+     * native system callers) instead.
+     */
     int32_t apiVersion;
     /** instance index */
     int instIndex = 0;
