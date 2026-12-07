@@ -411,9 +411,7 @@ int32_t PermissionManager::UpdateMultiTokenPermissionState(
         isUpdateSuccess = true;
     }
 
-    ReportSysCommonEventError(static_cast<int32_t>(isGranted ?
-        IAccessTokenManagerIpcCode::COMMAND_GRANT_PERMISSION :
-        IAccessTokenManagerIpcCode::COMMAND_REVOKE_PERMISSION), ret);
+    ClearThreadErrorMsg();
 
     if (isUpdateSuccess) {
         PermissionChangeNotifier::GetInstance().ParamFlagUpdate();
@@ -652,8 +650,7 @@ int32_t PermissionManager::CheckAndUpdatePermissionInner(AccessTokenID tokenID, 
 
     ret = CheckAndUpdatePermission(tokenID, permissionName, isGranted, flag, killProcess);
 
-    ReportSysCommonEventError(static_cast<int32_t>(isGranted ? IAccessTokenManagerIpcCode::COMMAND_GRANT_PERMISSION :
-        IAccessTokenManagerIpcCode::COMMAND_REVOKE_PERMISSION), ret);
+    ClearThreadErrorMsg();
     return ret;
 }
 
