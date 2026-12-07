@@ -1212,6 +1212,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
+            "provisionBypassForSideload": true,
             "isKernelEffect": true,
             "deviceTypes": ["2in1"]
         },
@@ -10629,7 +10630,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["phone", "2in1", "tablet"]
+            "deviceTypes": ["phone", "2in1", "tablet", "car"]
         },
         {
             "name": "ohos.permission.QUERY_PUBLIC_CLI_TOOL",
@@ -10651,7 +10652,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["phone", "2in1", "tablet"]
+            "deviceTypes": ["phone", "2in1", "tablet", "car"]
         },
         {
             "name": "ohos.permission.EXEC_PUBLIC_CLI_TOOL",
@@ -10673,7 +10674,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["phone", "2in1", "tablet"]
+            "deviceTypes": ["phone", "2in1", "tablet", "car"]
         },
         {
             "name": "ohos.permission.MODIFY_AGENT_CARD",
@@ -10728,7 +10729,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": true,
-            "deviceTypes": ["phone"]
+            "deviceTypes": ["phone", "tablet"]
         },
         {
             "name": "ohos.permission.EXEMPT_MOTION_SENSORS_RESTRICTION",
@@ -11541,7 +11542,7 @@
             "name": "ohos.permission.vehicle.CAR_CONTROL",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
-            "availableType": "NORMAL",
+            "availableType": "SYSTEM",
             "since": "26.0.1",
             "deprecated": "",
             "provisionEnable": true,
@@ -12302,6 +12303,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
+            "provisionBypassForSideload": true,
             "deviceTypes": ["2in1", "tablet"]
         },
         {
@@ -13065,18 +13067,6 @@
             "deviceTypes": ["2in1", "tablet"]
         },
         {
-            "name": "ohos.permission.ALLOW_CROSS_APP_IPC",
-            "grantMode": "system_grant",
-            "availableLevel": "system_basic",
-            "availableType": "NORMAL",
-            "since": "26.0.1",
-            "deprecated": "",
-            "provisionEnable": true,
-            "distributedSceneEnable": false,
-            "deviceTypes": ["2in1"],
-            "hasValue": true
-        },
-        {
             "name": "ohos.permission.vehicle.AALE_LIGHTRES_SERVICE",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
@@ -13211,6 +13201,17 @@
             "deviceTypes": ["2in1"]
         },
         {
+            "name": "ohos.permission.ACCESS_SECURE_AIGATEWAY",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.1.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1", "tablet"]
+        },
+        {
             "name": "ohos.permission.ANCO_VIRUS_PROTECTION",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
@@ -13275,6 +13276,28 @@
             "provisionEnable": true,
             "distributedSceneEnable": false,
             "deviceTypes": ["2in1", "car", "phone", "tablet", "tv", "wearable"]
+        },
+        {
+            "name": "ohos.permission.MOUNT_SANDBOX_SETTINGS",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.1.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1", "phone", "tablet"]
+        },
+        {
+            "name": "ohos.permission.vehicle.FCM_P2P_ADMISSION",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.1.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["car"]
         },
         {
             "name": "ohos.permission.KEEP_BACKGROUND_RUNNING_WHEN_IDLE",
