@@ -1145,9 +1145,7 @@ int32_t AccessTokenManagerClient::GetHapBaseInfoByUid(int32_t appUid, HapBaseInf
     HapBaseInfoParcel infoParcel;
     int32_t errCode = proxy->GetHapBaseInfoByUid(appUid, infoParcel);
     if (errCode != RET_SUCCESS) {
-        errCode = ConvertResult(errCode);
-        LOGE(ATM_DOMAIN, ATM_TAG, "Request fail, result: %{public}d", errCode);
-        return errCode;
+        return ConvertResult(errCode);
     }
     info = infoParcel.hapBaseInfo;
     return RET_SUCCESS;

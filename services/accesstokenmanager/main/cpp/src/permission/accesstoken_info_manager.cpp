@@ -1321,7 +1321,6 @@ int32_t AccessTokenInfoManager::GetHapBaseInfoByUid(int32_t appUid, HapBaseInfo&
         info.instIndex = hapInfo.instIndex;
         return RET_SUCCESS;
     }
-    LOGE(ATM_DOMAIN, ATM_TAG, "AppUid %{public}d does not exist.", appUid);
     return AccessTokenError::ERR_UID_NOT_EXIST;
 }
 
