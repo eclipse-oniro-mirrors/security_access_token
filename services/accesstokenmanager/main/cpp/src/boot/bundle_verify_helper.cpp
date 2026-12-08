@@ -464,9 +464,9 @@ void BundleVerifyHelper::ReconcileUndefPerm(VerifyContext& ctx, AccessTokenID to
 // ======== BundleVerifyHelper: AddSpmDataAndCommitCache pipeline ========
 
 int32_t BundleVerifyHelper::AddSpmDataAndCommitCache(VerifyContext& ctx, const std::string& key,
-    const VerifiedBundleState& state)
+    const VerifiedBundleState& state, bool checkAppVerifyGate)
 {
-    int32_t ret = AddSpmDataForBundle(ctx, key);
+    int32_t ret = AddSpmDataForBundle(ctx, key, checkAppVerifyGate);
     if (ret != RET_SUCCESS) {
         return ret;
     }
@@ -519,9 +519,13 @@ void BundleVerifyHelper::HandleVerifyBundleFailure(VerifyContext& ctx, const std
     }
 }
 
-int32_t BundleVerifyHelper::AddSpmDataForBundle(VerifyContext& ctx, const std::string& key)
+int32_t BundleVerifyHelper::AddSpmDataForBundle(VerifyContext& ctx, const std::string& key,
+    bool checkAppVerifyGate)
 {
-    if (!PermissionKernelUtils::IsKernelSupportSpm() || AccessTokenInfoUtils::IsSystemAppVerified()) {
+    // checkAppVerifyGate: the boot side skips the push once the param is set; the
+    // reconcile restore always pushes.
+    if (!PermissionKernelUtils::IsKernelSupportSpm() ||
+        (checkAppVerifyGate && AccessTokenInfoUtils::IsSystemAppVerified())) {
         return RET_SUCCESS;
     }
 
@@ -537,8 +541,7 @@ int32_t BundleVerifyHelper::AddSpmDataForBundle(VerifyContext& ctx, const std::s
 #ifdef SPM_DATA_ENABLE
     KernelAndDBWriteTransaction txn;
     ret = txn.StageKernelUpdate(result.params);
-    // A kernel conflict is tolerated (idempotent boot: the entry is already loaded) —
-    // only a real update failure fails the commit.
+    // A kernel conflict is tolerated (the entry is already loaded).
     if (ret != RET_SUCCESS && ret != ERR_DATA_CONFLICT_WITH_KERNEL) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Update spm data failed, bundleName=%{public}s, ret=%{public}d.",
             key.c_str(), ret);

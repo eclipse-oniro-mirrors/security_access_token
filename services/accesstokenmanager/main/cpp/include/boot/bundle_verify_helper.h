@@ -63,8 +63,10 @@ public:
     static int32_t VerifySingleBundle(VerifyContext& ctx, const std::string& key,
         BundleSignInfo& updatedInfo, VerifiedBundleState& state);
     // Commit the verified bundle: kernel SPM + DB persist + cache commit + finish.
+    // checkAppVerifyGate: true (boot) skips the kernel push once the app-verify param is
+    // set; false (reconcile) always pushes.
     static int32_t AddSpmDataAndCommitCache(VerifyContext& ctx, const std::string& key,
-        const VerifiedBundleState& state);
+        const VerifiedBundleState& state, bool checkAppVerifyGate = true);
     // Failed-verify handling shared by the verify pipelines: enforcing → mark the
     // bundle's tokens untrusted; non-enforcing → cache-only commit. Either way the failed
     // bundle never reaches the kernel SPM push or the db persist.
@@ -84,7 +86,8 @@ public:
         const std::vector<GenericValues>& undefValues, VerifiedBundleState& state);
 
     // --- AddSpmDataAndCommitCache sub-pipeline (internal, exposed for testing/reuse) ---
-    static int32_t AddSpmDataForBundle(VerifyContext& ctx, const std::string& key);
+    static int32_t AddSpmDataForBundle(VerifyContext& ctx, const std::string& key,
+        bool checkAppVerifyGate = true);
     static int32_t BuildSpmParams(VerifyContext& ctx, const std::string& key, SpmBuildResult& result);
     static int32_t PersistVerifiedBundleState(VerifyContext& ctx, const std::string& key,
         const VerifiedBundleState& state);

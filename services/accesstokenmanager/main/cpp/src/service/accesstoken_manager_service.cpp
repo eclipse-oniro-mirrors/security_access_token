@@ -1437,10 +1437,9 @@ int32_t AccessTokenManagerService::PreVerifyBundleIfNeeded(const std::string& bu
         return RET_SUCCESS;
     }
 #ifdef IS_SUPPORT_HAP_RUNNING
-    return ReconcileVerifyWorker::GetInstance().PreVerifyBundle(bundleName);
-#else
-    return RET_SUCCESS;
+    (void)ReconcileVerifyWorker::GetInstance().PreVerifyBundle(bundleName);
 #endif
+    return BootVerifyScheduler::GetInstance().PreVerifyBundle(bundleName);
 }
 
 int32_t AccessTokenManagerService::PreVerifyBundleIfNeeded(const std::string& bundleName, int32_t instIndex)
@@ -2353,13 +2352,18 @@ bool AccessTokenManagerService::Initialize()
 
 void AccessTokenManagerService::HandleVerifyFinished()
 {
-    // Invoked on every verify-thread exit: set the app-verify param only when both the
-    // boot and reconcile async verifies have ended.
+    // Set the app-verify param only when both verifies ended.
     if (!BootVerifyScheduler::GetInstance().IsVerifyFinished()) {
         return;
     }
 #ifdef IS_SUPPORT_HAP_RUNNING
     if (!ReconcileVerifyWorker::GetInstance().IsVerifyFinished()) {
+        // Wait for the reconcile: if no worker starts within 60s, the timer clears
+        // pending and re-runs this judge.
+        constexpr int32_t RECONCILE_START_TIMEOUT_SECONDS = 60;
+        ReconcileVerifyWorker::GetInstance().StartTimeoutTimer(RECONCILE_START_TIMEOUT_SECONDS, []() {
+            DelayedSingleton<AccessTokenManagerService>::GetInstance()->HandleVerifyFinished();
+        });
         return;
     }
 #endif
@@ -3161,6 +3165,8 @@ int32_t AccessTokenManagerService::ReconcileHapPathInfoList(const std::vector<Ha
     if (ret != RET_SUCCESS) {
         return ret;
     }
+    // The request is accepted: keep the reconcile side pending until its batch is enqueued.
+    ReconcileVerifyWorker::GetInstance().MarkVerifyPending();
     // Synchronous preparation first: compare with hap_info_table and build a task per
     // differing bundle (read-only, nothing is persisted yet).
     std::vector<ReconcileVerifyWorker::ReconcileTask> tasks;
@@ -3168,6 +3174,8 @@ int32_t AccessTokenManagerService::ReconcileHapPathInfoList(const std::vector<Ha
     if (!tasks.empty()) {
         ret = ClaimAndPersistReconcileTasks(tasks);
         if (ret != RET_SUCCESS) {
+            // No batch will run: clear the pending marker.
+            ReconcileVerifyWorker::GetInstance().ClearVerifyPending();
             return ret;
         }
     }

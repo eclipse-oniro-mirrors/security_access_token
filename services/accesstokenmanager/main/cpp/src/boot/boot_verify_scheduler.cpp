@@ -372,6 +372,25 @@ void BootVerifyScheduler::DeferDuplicateAppUidToken(const std::string& bundleNam
     pendingReassignTokens_.emplace_back(pending);
 }
 
+void BootVerifyScheduler::PersistReassignedTokenUid(AccessTokenID tokenId, const GenericValues& tokenValue)
+{
+    GenericValues condition;
+    condition.Put(TokenFiledConst::FIELD_TOKEN_ID, static_cast<int32_t>(tokenId));
+    std::vector<DelInfo> delInfoVec;
+    delInfoVec.emplace_back(DelInfo { AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, condition });
+    std::vector<GenericValues> addValues;
+    addValues.emplace_back(tokenValue);
+    std::vector<AddInfo> addInfoVec;
+    addInfoVec.emplace_back(AddInfo { AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, addValues });
+    if (AccessTokenDbOperator::DeleteAndInsertValues(delInfoVec, addInfoVec) == RET_SUCCESS) {
+        return;
+    }
+    // Keep the in-memory reassign for this boot; the old row makes the conflict
+    // reappear on the next boot.
+    LOGC(ATM_DOMAIN, ATM_TAG, "Persist reassigned uid failed, tokenId=%{public}u.", tokenId);
+    ReportSysCommonEventError(AccessTokenServiceStartSceneCode::PERSIST_BUNDLE_DATA, RET_FAILED);
+}
+
 void BootVerifyScheduler::CompletePendingAppUidReassign()
 {
     for (const auto& pending : pendingReassignTokens_) {
@@ -384,12 +403,16 @@ void BootVerifyScheduler::CompletePendingAppUidReassign()
         }
         LOGI(ATM_DOMAIN, ATM_TAG, "Duplicate appUid reassigned, tokenId=%{public}u, appUid=%{public}d.",
             pending.tokenId, newAppUid);
+        GenericValues tokenValue = pending.tokenValue;
+        tokenValue.Remove(TokenFiledConst::FIELD_UID);
+        tokenValue.Put(TokenFiledConst::FIELD_UID, newAppUid);
+        // Persist-first: a uid-only change never sets needPersistHapInfo in the verify
+        // pipeline, so the row is durable here (Kernel→DB→Cache order).
+        PersistReassignedTokenUid(pending.tokenId, tokenValue);
         if (pending.isReservedToken) {
-            // Reserved tokens are not initialized into the verify context; only the uid slot matters.
+            // Reserved tokens stay out of the verify context; only the uid slot matters.
             continue;
         }
-        GenericValues tokenValue = pending.tokenValue;
-        tokenValue.Put(TokenFiledConst::FIELD_UID, newAppUid);
         HapTokenInfoItem hapTokenInfoItem;
         if (!BuildHapTokenInfoItemFromDb(pending.tokenId, tokenValue, hapTokenInfoItem)) {
             LOGE(ATM_DOMAIN, ATM_TAG, "Build hap token info failed, tokenId=%{public}u.", pending.tokenId);

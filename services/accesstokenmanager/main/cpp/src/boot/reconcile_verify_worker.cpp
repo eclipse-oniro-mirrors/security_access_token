@@ -186,7 +186,7 @@ bool ShouldReconcilePaths(const std::string& key, const ReconcileVerifyWorker::R
         CollectPaths(existingItems.front().moduleInfoItems, existingPaths);
     }
     if (IsSamePathSet(existingPaths, param.hapPaths)) {
-        LOGI(ATM_DOMAIN, ATM_TAG, "Reconcile paths consistent, skip, bundleName=%{public}s.", key.c_str());
+        LOGD(ATM_DOMAIN, ATM_TAG, "Reconcile paths consistent, skip, bundleName=%{public}s.", key.c_str());
         return false;
     }
     return true;
@@ -195,7 +195,7 @@ bool ShouldReconcilePaths(const std::string& key, const ReconcileVerifyWorker::R
 
 bool ReconcileVerifyWorker::BuildReconcileTask(const ReconcileParam& param, ReconcileTask& task)
 {
-    LOGI(ATM_DOMAIN, ATM_TAG,
+    LOGD(ATM_DOMAIN, ATM_TAG,
         "Reconcile bundle start, bundleName=%{public}s, mode=%{public}d, hapNum=%{public}zu, preAuthNum=%{public}zu.",
         param.bundleName.c_str(), param.mode, param.hapPaths.size(), param.preAuthInfo.size());
     if (param.hapPaths.empty()) {
@@ -223,7 +223,8 @@ ReconcileVerifyWorker& ReconcileVerifyWorker::GetInstance()
 }
 
 ReconcileVerifyWorker::ReconcileVerifyWorker()
-    : executor_(std::make_unique<AsyncVerifyExecutor>("reconcile"))
+    // The restore flow always pushes the kernel update.
+    : executor_(std::make_unique<AsyncVerifyExecutor>("reconcile", false))
 {}
 
 void ReconcileVerifyWorker::PrepareReconcileTasks(const std::vector<ReconcileParam>& params,
@@ -308,15 +309,23 @@ int32_t ReconcileVerifyWorker::PreVerifyBundle(int32_t appUid)
 void ReconcileVerifyWorker::StartAsyncVerify(const std::vector<ReconcileTask>& tasks)
 {
     if (tasks.empty()) {
+        // No verify batch will run: the request ends here.
+        ClearVerifyPending();
         return;
     }
-    // Enqueue keys into the executor (single lazy worker, 30s idle exit).
     std::vector<std::string> keys;
     keys.reserve(tasks.size());
     for (const auto& task : tasks) {
         keys.emplace_back(MultipleModeUtils::GetBundleModeKey(task.param.bundleName, task.param.mode));
     }
     executor_->Enqueue(keys);
+    // The worker is spawned: this cancels the timeout timer.
+    workerStarted_.store(true);
+    {
+        std::lock_guard<std::mutex> lock(timerMutex_);
+    }
+    timerCv_.notify_all();
+    ClearVerifyPending();
 }
 
 void ReconcileVerifyWorker::SetVerifyFinishedFunc(std::function<void()> func)
@@ -326,7 +335,42 @@ void ReconcileVerifyWorker::SetVerifyFinishedFunc(std::function<void()> func)
 
 bool ReconcileVerifyWorker::IsVerifyFinished()
 {
-    return executor_->IsThreadFinished();
+    return !verifyPending_.load() && executor_->IsThreadFinished();
+}
+
+void ReconcileVerifyWorker::MarkVerifyPending()
+{
+    verifyPending_.store(true);
+}
+
+void ReconcileVerifyWorker::ClearVerifyPending()
+{
+    verifyPending_.store(false);
+}
+
+void ReconcileVerifyWorker::StartTimeoutTimer(int32_t timeoutSeconds, std::function<void()> onTimeout)
+{
+    bool expected = false;
+    if (!timerStarted_.compare_exchange_strong(expected, true)) {
+        return; // already started
+    }
+    // Reset the start flag: only a worker started after this point cancels the wait —
+    // a previously started round must not.
+    workerStarted_.store(false);
+    std::thread([this, timeoutSeconds, onTimeout = std::move(onTimeout)]() {
+        std::unique_lock<std::mutex> lock(timerMutex_);
+        bool started = timerCv_.wait_for(lock, std::chrono::seconds(timeoutSeconds),
+            [this]() { return workerStarted_.load(); });
+        if (started) {
+            return; // the worker exit path will notify the judge
+        }
+        // No worker started in time: clear pending and run the finished logic.
+        verifyPending_.store(false);
+        if (onTimeout) {
+            lock.unlock();
+            onTimeout();
+        }
+    }).detach();
 }
 
 #endif

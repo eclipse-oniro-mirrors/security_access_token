@@ -44,8 +44,8 @@ void VerifyContext::ReleaseData()
     isVerifyingMap.clear();
 }
 
-AsyncVerifyExecutor::AsyncVerifyExecutor(const std::string& name)
-    : name_(name) {}
+AsyncVerifyExecutor::AsyncVerifyExecutor(const std::string& name, bool checkAppVerifyGate)
+    : name_(name), checkAppVerifyGate_(checkAppVerifyGate) {}
 
 AsyncVerifyExecutor::~AsyncVerifyExecutor() = default;
 
@@ -335,14 +335,12 @@ void AsyncVerifyExecutor::RunVerifyPipeline(const std::string& key)
         int32_t ret = BundleVerifyHelper::VerifySingleBundle(context_, key, updatedInfo, state);
         if (ret != RET_SUCCESS) {
             LOGC(ATM_DOMAIN, ATM_TAG, "Verify failed, bundleName=%{public}s, ret=%{public}d.", key.c_str(), ret);
-            // Fail-closed: a failed signature check never reaches the kernel SPM push or
-            // the db persist — enforce the untrusted/cache-only split, then mark the key
-            // done so this batch does not re-verify it.
+            // Fail-closed: no kernel push or db persist for a failed check.
             BundleVerifyHelper::HandleVerifyBundleFailure(context_, key, ret);
             MarkVerifyDoneAndNotify(key);
             return;
         }
-        ret = BundleVerifyHelper::AddSpmDataAndCommitCache(context_, key, state);
+        ret = BundleVerifyHelper::AddSpmDataAndCommitCache(context_, key, state, checkAppVerifyGate_);
         if (ret != RET_SUCCESS) {
             LOGC(ATM_DOMAIN, ATM_TAG, "Commit failed, bundleName=%{public}s, ret=%{public}d.", key.c_str(), ret);
             break;
@@ -354,6 +352,7 @@ void AsyncVerifyExecutor::RunVerifyPipeline(const std::string& key)
     MarkVerifyDoneAndNotify(key);
 #else
     (void)key;
+    (void)checkAppVerifyGate_;
     LOGW(ATM_DOMAIN, ATM_TAG, "Verify capability not enabled, skip, bundleName=%{public}s.", key.c_str());
 #endif
 }
