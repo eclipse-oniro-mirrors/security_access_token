@@ -13,10 +13,10 @@
  * limitations under the License.
  */
 
-#ifndef TEST_FUZZTEST_ISSUPPORTPERMISSIONSERVICE_FUZZER_H
-#define TEST_FUZZTEST_ISSUPPORTPERMISSIONSERVICE_FUZZER_H
+#ifndef TEST_FUZZTEST_GETPERMISSIONDEFINITIONEXTSERVICE_FUZZER_H
+#define TEST_FUZZTEST_GETPERMISSIONDEFINITIONEXTSERVICE_FUZZER_H
 
-#define FUZZ_PROJECT_NAME "issupportpermissionservice_fuzzer"
+#define FUZZ_PROJECT_NAME "getpermissiondefinitionextservice_fuzzer"
 
 #include <climits>
 #include <cstdlib>
@@ -25,4 +25,4 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-#endif // TEST_FUZZTEST_ISSUPPORTPERMISSIONSERVICE_FUZZER_H
+#endif // TEST_FUZZTEST_GETPERMISSIONDEFINITIONEXTSERVICE_FUZZER_H

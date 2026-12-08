@@ -1186,7 +1186,15 @@ int32_t AccessTokenKit::IsSupportedPermission(const std::string& permissionName,
         result = true;
         return RET_SUCCESS;
     }
-    return AccessTokenManagerClient::GetInstance().IsSupportedPermission(permissionName, result);
+    int32_t ret = AccessTokenManagerClient::GetInstance().SyncExtPermissionDefinitionOnce();
+    if (ret != RET_SUCCESS) {
+        return ret;
+    }
+    if (AccessToken::GetPermissionBriefDef(permissionName, permissionBriefDef, permCode)
+        && permissionBriefDef.isEnable) {
+        result = true;
+    }
+    return RET_SUCCESS;
 }
  	 
 

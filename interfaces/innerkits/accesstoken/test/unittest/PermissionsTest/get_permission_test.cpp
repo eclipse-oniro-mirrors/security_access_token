@@ -639,10 +639,10 @@ HWTEST_F(GetPermissionTest, TransferOpcodeToPermission002, TestSize.Level0)
 
 /*
 * @tc.name: TransferPermissionToOpcode001
-* @tc.desc: The set operation is irrelevant to TransferPermissionToOpcode.
+* @tc.desc: TransferPermissionToOpcode follows the local permission definition cache after sync.
 * @tc.type: FUNC
 * @tc.require:
- */
+*/
 HWTEST_F(GetPermissionTest, TransferPermissionToOpcode001, TestSize.Level0)
 {
     std::string permissionName = "ohos.permission.ANSWER_CALL";
@@ -651,14 +651,14 @@ HWTEST_F(GetPermissionTest, TransferPermissionToOpcode001, TestSize.Level0)
     EXPECT_TRUE(SetPermissionBriefEnabled(permissionName, true));
     EXPECT_TRUE(AccessTokenKit::TransferPermissionToOpcode(permissionName, opCode));
     EXPECT_TRUE(SetPermissionBriefEnabled(permissionName, false));
-    EXPECT_TRUE(AccessTokenKit::TransferPermissionToOpcode(permissionName, opCode));
+    EXPECT_FALSE(AccessTokenKit::TransferPermissionToOpcode(permissionName, opCode));
  
     EXPECT_TRUE(SetPermissionBriefEnabled(permissionName, true));
 }
  
 /*
  * @tc.name: TransferPermissionToOpcode002
- * @tc.desc: The set command does not affect the server and it does not affect the IsSupport result.
+ * @tc.desc: IsSupportPermission result follows the local permission definition cache after sync.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -669,7 +669,7 @@ HWTEST_F(GetPermissionTest, TransferPermissionToOpcode002, TestSize.Level0)
     EXPECT_TRUE(SetPermissionBriefEnabled(permissionName, true));
     EXPECT_TRUE(AccessTokenKit::IsSupportPermission(permissionName));
     EXPECT_TRUE(SetPermissionBriefEnabled(permissionName, false));
-    EXPECT_TRUE(AccessTokenKit::IsSupportPermission(permissionName));
+    EXPECT_FALSE(AccessTokenKit::IsSupportPermission(permissionName));
  
     EXPECT_TRUE(SetPermissionBriefEnabled(permissionName, true));
 }
@@ -753,7 +753,7 @@ HWTEST_F(GetPermissionTest, IsSupportedPermission003, TestSize.Level0)
 
 /*
  * @tc.name: IsSupportedPermission004
- * @tc.desc: IsSupportedPermission returns correct result when isEnable is toggled
+ * @tc.desc: IsSupportedPermission result follows the local permission definition cache after sync
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -768,10 +768,10 @@ HWTEST_F(GetPermissionTest, IsSupportedPermission004, TestSize.Level0)
     EXPECT_TRUE(result);
 
     EXPECT_TRUE(SetPermissionBriefEnabled(permissionName, false));
-    result = false;
+    result = true;
     ret = AccessTokenKit::IsSupportedPermission(permissionName, result);
     EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_TRUE(result);
+    EXPECT_FALSE(result);
 
     EXPECT_TRUE(SetPermissionBriefEnabled(permissionName, true));
 }

@@ -58,6 +58,8 @@ bool IsPermissionValidForHap(const std::string& permissionName);
 size_t GetDefPermissionsSize();
 const char* GetPermDefVersion();
 bool SetPermissionBriefEnabled(const std::string& permissionName, bool isEnable);
+// Updates all valid permission codes and returns false if any code is out of range.
+bool SetPermissionBriefEnabled(const std::vector<uint32_t>& permCodes, bool isEnable);
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

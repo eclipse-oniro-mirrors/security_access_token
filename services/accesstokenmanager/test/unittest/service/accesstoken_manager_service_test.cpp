@@ -3183,52 +3183,170 @@ HWTEST_F(AccessTokenManagerServiceTest, PolicyWhiteListServicePermissionTest002,
 #endif
 
 /**
- * @tc.name: IsSupportPermissionService001
- * @tc.desc: Test IsSupportPermission service with abnormal string permissionName.
+ * @tc.name: GetPermissionDefinitionExtService001
+ * @tc.desc: Test GetPermissionDefinitionExt service returns permCodeList successfully.
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenManagerServiceTest, IsSupportPermissionService001, TestSize.Level0)
+HWTEST_F(AccessTokenManagerServiceTest, GetPermissionDefinitionExtService001, TestSize.Level0)
 {
-    bool isSupported = false;
-    // Test with empty string
-    int32_t ret = atManagerService_->IsSupportPermission(" ", isSupported);
+    std::vector<uint16_t> expectPermCodeList;
+    AccessTokenInfoManager::GetInstance().GetExtPermCodeList(expectPermCodeList);
+    std::vector<uint16_t> permCodeList;
+    permCodeList.push_back(0);
+    int32_t ret = atManagerService_->GetPermissionDefinitionExt(permCodeList);
     EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_FALSE(isSupported);
- 
-    // Test with invalid string name.
-    ret = atManagerService_->IsSupportPermission("invalid.name", isSupported);
-    EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_FALSE(isSupported);
+    EXPECT_EQ(expectPermCodeList.size(), permCodeList.size());
 }
 
 /**
- * @tc.name: IsSupportPermissionService002
- * @tc.desc: Test IsSupportPermission service with valid and invalid permissions.
+ * @tc.name: GetPermissionDefinitionExtService002
+ * @tc.desc: Test GetPermissionDefinitionExt service returns the ext permCodeList from info manager.
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenManagerServiceTest, IsSupportPermissionService002, TestSize.Level0)
+HWTEST_F(AccessTokenManagerServiceTest, GetPermissionDefinitionExtService002, TestSize.Level0)
 {
-    bool isSupported = false;
-    
-    // Test with valid permission
-    int32_t ret = atManagerService_->IsSupportPermission("ohos.permission.CAMERA", isSupported);
+    uint32_t opCode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.CAMERA", opCode));
+    std::vector<uint16_t> expectPermCodeList;
+    expectPermCodeList.push_back(static_cast<uint16_t>(opCode));
+
+    auto& infoManager = AccessTokenInfoManager::GetInstance();
+    std::unique_lock<std::shared_mutex> lock(infoManager.extPermCodeListLock_);
+    std::vector<uint16_t> oriPermCodeList = infoManager.extPermCodeList_;
+    infoManager.extPermCodeList_ = expectPermCodeList;
+    lock.unlock();
+
+    std::vector<uint16_t> permCodeList;
+    int32_t ret = atManagerService_->GetPermissionDefinitionExt(permCodeList);
     EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_TRUE(isSupported);
-    
-    // Test with invalid permission
-    ret = atManagerService_->IsSupportPermission("ohos.permission.INVALID_PERM", isSupported);
-    EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_FALSE(isSupported);
-    
-    // Test with disabled permission
-    constexpr const char* permissionName = "ohos.permission.MICROPHONE";
-    ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, false));
-    ret = atManagerService_->IsSupportPermission(permissionName, isSupported);
-    EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_FALSE(isSupported);
-    ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, true));
+    ASSERT_EQ(1U, permCodeList.size());
+    EXPECT_EQ(static_cast<uint16_t>(opCode), permCodeList[0]);
+
+    lock.lock();
+    infoManager.extPermCodeList_ = oriPermCodeList;
+}
+
+class FakeExtPolicyLoader : public ConfigPolicyLoaderInterface {
+public:
+    int32_t loadRet = RET_SUCCESS;
+    std::vector<std::string> permissions;
+
+    bool GetConfigValue(const ConfigType& type, AccessTokenConfigValue& config) override
+    {
+        (void)type;
+        (void)config;
+        return false;
+    }
+
+    int32_t GetAllNativeTokenInfo(std::vector<NativeTokenInfoBase>& tokenInfos) override
+    {
+        (void)tokenInfos;
+        return RET_SUCCESS;
+    }
+
+    int32_t GetDlpPermissions(std::vector<PermissionDlpMode>& dlpPerms) override
+    {
+        (void)dlpPerms;
+        return RET_SUCCESS;
+    }
+
+    int32_t GetPermissionDefinitionExt(std::vector<std::string>& perms) override
+    {
+        perms = permissions;
+        return loadRet;
+    }
+
+    std::string DumpNativeTokenInfo(const NativeTokenInfoBase& native) override
+    {
+        (void)native;
+        return "";
+    }
+
+    std::string DumpHapTokenInfo(const HapTokenInfo& info, bool isRemote, bool isPermDialogForbidden,
+        const std::vector<PermissionStatus>& permStateList) override
+    {
+        (void)info;
+        (void)isRemote;
+        (void)isPermDialogForbidden;
+        (void)permStateList;
+        return "";
+    }
+
+    int32_t GetReservedBundleIdList(const std::string& value, std::set<int32_t>& bundleList) override
+    {
+        (void)value;
+        (void)bundleList;
+        return RET_SUCCESS;
+    }
+
+    std::string BuildReservedBundleIdList(const std::set<int32_t>& bundleList) override
+    {
+        (void)bundleList;
+        return "";
+    }
+
+    bool ParseInstallListPermissions(const std::string& fileContent,
+        std::vector<PreAuthBundleInfo>& bundleInfos) override
+    {
+        (void)fileContent;
+        (void)bundleInfos;
+        return false;
+    }
+};
+
+/**
+ * @tc.name: LoadPermissionDefinitionExt001
+ * @tc.desc: LoadPermissionDefinitionExt returns early when config loader fails
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, LoadPermissionDefinitionExt001, TestSize.Level0)
+{
+    auto& infoManager = AccessTokenInfoManager::GetInstance();
+    std::vector<uint16_t> oriList;
+    infoManager.GetExtPermCodeList(oriList);
+
+    FakeExtPolicyLoader fakeLoader;
+    fakeLoader.loadRet = AccessTokenError::ERR_FILE_OPERATE_FAILED;
+    fakeLoader.permissions = { "ohos.permission.CAMERA" };
+    infoManager.LoadPermissionDefinitionExt(fakeLoader);
+
+    std::vector<uint16_t> newList;
+    infoManager.GetExtPermCodeList(newList);
+    EXPECT_EQ(oriList.size(), newList.size());
+}
+
+/**
+ * @tc.name: LoadPermissionDefinitionExt002
+ * @tc.desc: LoadPermissionDefinitionExt skips invalid permission and caches valid opcode
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceTest, LoadPermissionDefinitionExt002, TestSize.Level0)
+{
+    auto& infoManager = AccessTokenInfoManager::GetInstance();
+    std::vector<uint16_t> oriList;
+    infoManager.GetExtPermCodeList(oriList);
+    std::unique_lock<std::shared_mutex> lock(infoManager.extPermCodeListLock_);
+    infoManager.extPermCodeList_.clear();
+    lock.unlock();
+
+    FakeExtPolicyLoader fakeLoader;
+    fakeLoader.permissions = { "ohos.permission.NOT_EXIST", "ohos.permission.CAMERA" };
+    infoManager.LoadPermissionDefinitionExt(fakeLoader);
+
+    std::vector<uint16_t> newList;
+    infoManager.GetExtPermCodeList(newList);
+    uint32_t opCode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.CAMERA", opCode));
+    ASSERT_EQ(1U, newList.size());
+    EXPECT_EQ(static_cast<uint16_t>(opCode), newList[0]);
+
+    // restore the original ext list
+    lock.lock();
+    infoManager.extPermCodeList_ = oriList;
 }
 
 /**

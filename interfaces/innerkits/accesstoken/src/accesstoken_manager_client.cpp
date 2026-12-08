@@ -1778,20 +1778,42 @@ int32_t AccessTokenManagerClient::GetVersion(uint32_t& version)
     return errCode;
 }
 
-int32_t AccessTokenManagerClient::IsSupportedPermission(const std::string& permissionName, bool& result)
+int32_t AccessTokenManagerClient::GetPermissionDefinitionExt(std::vector<uint16_t>& permCodeList)
 {
+    permCodeList.clear();
     auto proxy = GetProxy();
     if (proxy == nullptr) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
         return AccessTokenError::ERR_SERVICE_ABNORMAL;
     }
 
-    int32_t errCode = proxy->IsSupportPermission(permissionName, result);
+    int32_t errCode = proxy->GetPermissionDefinitionExt(permCodeList);
     if (errCode != RET_SUCCESS) {
         errCode = ConvertResult(errCode);
         LOGE(ATM_DOMAIN, ATM_TAG, "Request fail, errcode: %{public}d", errCode);
         return errCode;
     }
+    return RET_SUCCESS;
+}
+
+int32_t AccessTokenManagerClient::SyncExtPermissionDefinitionOnce()
+{
+    if (extPermDefSynced_.load()) {
+        return RET_SUCCESS;
+    }
+    std::vector<uint16_t> permCodeList;
+    int32_t errCode = GetPermissionDefinitionExt(permCodeList);
+    if (errCode != RET_SUCCESS) {
+        return errCode;
+    }
+    std::lock_guard<std::mutex> lock(permMapSyncMutex_);
+    if (extPermDefSynced_.load()) {
+        return RET_SUCCESS;
+    }
+    std::vector<uint32_t> permCodes(permCodeList.begin(), permCodeList.end());
+    (void)SetPermissionBriefEnabled(permCodes, true);
+    extPermDefSynced_.store(true);
+    LOGI(ATM_DOMAIN, ATM_TAG, "Sync ext permission definition size: %{public}zu", permCodeList.size());
     return RET_SUCCESS;
 }
 

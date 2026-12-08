@@ -153,7 +153,7 @@ interface OHOS.Security.AccessToken.IAccessTokenManager{
     [ipccode 202, ipcoutcapacity 122880] void QueryStatusByPermission([in] List<unsigned int> permCodeList, [out] List<PermissionStatusIdl> permissionInfoList, [in] boolean onlyHap);
     [ipccode 203, ipcoutcapacity 122880] void QueryStatusByTokenID([in] List<unsigned int> tokenIDList, [out] List<PermissionStatusIdl> permissionInfoList, [in] boolean needTimestamp);
     [ipccode 205, ipcoutcapacity 122880] void GetPermissionStatusDetails([in] unsigned int tokenID, [in] List<String> permissionList, [out] List<PermissionStatusDetailIdl> resultList);
-    [ipccode 210] void IsSupportPermission([in] String permission, [out] boolean isSupported);
+    [ipccode 210] void GetPermissionDefinitionExt([out] List<unsigned short> permCodeList);
     [ipccode 212] void PrepareSecCompEnhance();
     [ipccode 213] void RestoreSecCompEnhance();
 

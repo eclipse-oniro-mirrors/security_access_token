@@ -504,12 +504,26 @@ void AccessTokenInfoManager::LoadPermissionDefinitionExt(ConfigPolicyLoaderInter
             "Failed to get permission definition extension");
         return;
     }
+    std::vector<uint16_t> extPermCodeList;
     for (const auto& permissionName : permissions) {
         if (!SetPermissionBriefEnabled(permissionName, true)) {
             LOGW(ATM_DOMAIN, ATM_TAG,
                 "Permission in ext file is invalid %{public}s.", permissionName.c_str());
+            continue;
+        }
+        uint32_t permCode = 0;
+        if (TransferPermissionToOpcode(permissionName, permCode)) {
+            extPermCodeList.emplace_back(static_cast<uint16_t>(permCode));
         }
     }
+    std::unique_lock<std::shared_mutex> lock(extPermCodeListLock_);
+    extPermCodeList_ = std::move(extPermCodeList);
+}
+
+void AccessTokenInfoManager::GetExtPermCodeList(std::vector<uint16_t>& permCodeList)
+{
+    std::shared_lock<std::shared_mutex> lock(extPermCodeListLock_);
+    permCodeList = extPermCodeList_;
 }
 
 void AccessTokenInfoManager::AddReservedHapInfoFromDbValues(const GenericValues& tokenValue, bool& isReservedToken)

@@ -493,6 +493,41 @@ HWTEST_F(CommonTest, SetPermissionBriefEnabled003, TestSize.Level1)
 }
 
 /*
+ * @tc.name: SetPermissionBriefEnabled004
+ * @tc.desc: SetPermissionBriefEnabled should support batch opcodes and skip out-of-range opcode
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(CommonTest, SetPermissionBriefEnabled004, TestSize.Level1)
+{
+    const std::string permissionName = "ohos.permission.ANSWER_CALL";
+    const std::string cameraPermission = "ohos.permission.CAMERA";
+    uint32_t opCode = 0;
+    uint32_t cameraOpCode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode(permissionName, opCode));
+    ASSERT_TRUE(TransferPermissionToOpcode(cameraPermission, cameraOpCode));
+    const std::vector<uint32_t> permCodes = {opCode, cameraOpCode};
+
+    ASSERT_TRUE(SetPermissionBriefEnabled(permCodes, false));
+    PermissionBriefDef permDef;
+    ASSERT_TRUE(GetPermissionBriefDef(permissionName, permDef));
+    EXPECT_FALSE(permDef.isEnable);
+    ASSERT_TRUE(GetPermissionBriefDef(cameraPermission, permDef));
+    EXPECT_FALSE(permDef.isEnable);
+
+    EXPECT_FALSE(SetPermissionBriefEnabled(std::vector<uint32_t>{opCode, MAX_PERM_SIZE}, true));
+    ASSERT_TRUE(GetPermissionBriefDef(permissionName, permDef));
+    EXPECT_TRUE(permDef.isEnable);
+    ASSERT_TRUE(GetPermissionBriefDef(cameraPermission, permDef));
+    EXPECT_FALSE(permDef.isEnable);
+    ASSERT_TRUE(SetPermissionBriefEnabled(permCodes, true));
+    ASSERT_TRUE(GetPermissionBriefDef(permissionName, permDef));
+    EXPECT_TRUE(permDef.isEnable);
+    ASSERT_TRUE(GetPermissionBriefDef(cameraPermission, permDef));
+    EXPECT_TRUE(permDef.isEnable);
+}
+
+/*
  * @tc.name: IsUserGrantPermission002
  * @tc.desc: IsUserGrantPermission should return false for disabled permission
  * @tc.type: FUNC

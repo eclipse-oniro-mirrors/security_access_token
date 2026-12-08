@@ -15,11 +15,11 @@ import("//build/config/features.gni")
 import("//build/test.gni")
 import("../access_token_service_fuzz.gni")
 
-ohos_fuzztest("IsSupportPermissionServiceFuzzTest") {
+ohos_fuzztest("GetPermissionDefinitionExtServiceFuzzTest") {
   module_out_path = module_output_path_service_access_token
   fuzz_config_file = "."
 
-  sources = [ "issupportpermissionservice_fuzzer.cpp" ]
+  sources = [ "getpermissiondefinitionextservice_fuzzer.cpp" ]
   sources += access_token_service_fuzz_sources
 
   include_dirs = access_token_service_fuzz_include_dirs

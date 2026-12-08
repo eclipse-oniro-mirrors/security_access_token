@@ -159,39 +159,43 @@ sptr<NativeTokenInfoRemoteObject> InstallNativeTokenInfoRemoteObject()
     return remote;
 }
 
-class IsSupportPermissionRemoteObject final : public IPCObjectStub {
+class PermissionDefinitionExtRemoteObject final : public IPCObjectStub {
 public:
-    IsSupportPermissionRemoteObject() : IPCObjectStub(u"IsSupportPermissionRemoteObject") {}
+    PermissionDefinitionExtRemoteObject() : IPCObjectStub(u"PermissionDefinitionExtRemoteObject") {}
 
     int OnRemoteRequest(uint32_t code, MessageParcel& data, MessageParcel& reply, MessageOption& option) override
     {
         (void)option;
         (void)data.ReadInterfaceToken();
-        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_IS_SUPPORT_PERMISSION)) {
+        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_GET_PERMISSION_DEFINITION_EXT)) {
             return ERR_INVALID_DATA;
         }
-        (void)data.ReadString16();
+        ++callCount_;
         if (!reply.WriteInt32(errCode_)) {
             return ERR_INVALID_DATA;
         }
         if (errCode_ == RET_SUCCESS) {
-            if (!reply.WriteInt32(isSupported_ ? 1 : 0)) {
+            if (!reply.WriteInt32(static_cast<int32_t>(permCodeList_.size()))) {
                 return ERR_INVALID_DATA;
             }
+            for (const auto& permCode : permCodeList_) {
+                if (!reply.WriteUint16(permCode)) {
+                    return ERR_INVALID_DATA;
+                }
+            }
         }
-        ++callCount_;
         return ERR_NONE;
     }
 
     int32_t errCode_ = RET_SUCCESS;
-    bool isSupported_ = true;
+    std::vector<uint16_t> permCodeList_;
     uint32_t callCount_ = 0;
 };
 
-sptr<IsSupportPermissionRemoteObject> InstallIsSupportPermissionRemoteObject()
+sptr<PermissionDefinitionExtRemoteObject> InstallPermissionDefinitionExtRemoteObject()
 {
     AccessTokenManagerClient::GetInstance().ReleaseProxy();
-    sptr<IsSupportPermissionRemoteObject> remote = new (std::nothrow) IsSupportPermissionRemoteObject();
+    sptr<PermissionDefinitionExtRemoteObject> remote = new (std::nothrow) PermissionDefinitionExtRemoteObject();
     if (remote == nullptr) {
         return nullptr;
     }
@@ -999,92 +1003,136 @@ HWTEST_F(AccessTokenMockTest, TransferPermissionToOpcode001, TestSize.Level4)
 }
 
 /**
- * @tc.name: IsSupportedPermissionClient001
- * @tc.desc: IsSupportedPermission returns ERR_SERVICE_ABNORMAL when proxy is null
+ * @tc.name: GetPermissionDefinitionExtClient001
+ * @tc.desc: GetPermissionDefinitionExt returns ERR_SERVICE_ABNORMAL when proxy is null
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, IsSupportedPermissionClient001, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, GetPermissionDefinitionExtClient001, TestSize.Level4)
 {
     auto& client = AccessTokenManagerClient::GetInstance();
     client.ReleaseProxy();
     client.proxy_ = nullptr;
 
-    bool result = true;
-    int32_t ret = client.IsSupportedPermission("ohos.permission.CAMERA", result);
+    std::vector<uint16_t> permCodeList;
+    int32_t ret = client.GetPermissionDefinitionExt(permCodeList);
     EXPECT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, ret);
+    EXPECT_TRUE(permCodeList.empty());
 }
 
 /**
- * @tc.name: IsSupportedPermissionClient002
- * @tc.desc: IsSupportedPermission returns RET_SUCCESS with result=true when IPC succeeds and permission is supported
+ * @tc.name: GetPermissionDefinitionExtClient002
+ * @tc.desc: GetPermissionDefinitionExt returns permCodeList from service
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, IsSupportedPermissionClient002, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, GetPermissionDefinitionExtClient002, TestSize.Level4)
 {
-    auto remote = InstallIsSupportPermissionRemoteObject();
+    auto remote = InstallPermissionDefinitionExtRemoteObject();
     ASSERT_NE(nullptr, remote);
 
-    remote->errCode_ = RET_SUCCESS;
-    remote->isSupported_ = true;
+    uint32_t opCode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.CAMERA", opCode));
+    remote->permCodeList_ = {static_cast<uint16_t>(opCode)};
 
-    bool result = false;
-    int32_t ret = AccessTokenManagerClient::GetInstance().IsSupportedPermission(
-        "ohos.permission.CAMERA", result);
+    std::vector<uint16_t> permCodeList;
+    int32_t ret = AccessTokenManagerClient::GetInstance().GetPermissionDefinitionExt(permCodeList);
     EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_TRUE(result);
+    ASSERT_EQ(1U, permCodeList.size());
+    EXPECT_EQ(static_cast<uint16_t>(opCode), permCodeList[0]);
     EXPECT_EQ(1U, remote->callCount_);
 
     AccessTokenManagerClient::GetInstance().ReleaseProxy();
 }
 
 /**
- * @tc.name: IsSupportedPermissionClient003
- * @tc.desc: IsSupportedPermission returns RET_SUCCESS with result=false
- *     when IPC succeeds and permission is not supported
+ * @tc.name: IsSupportedPermissionSync001
+ * @tc.desc: IsSupportedPermission syncs ext permission definition once, then reads local cache
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, IsSupportedPermissionClient003, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, IsSupportedPermissionSync001, TestSize.Level4)
 {
-    auto remote = InstallIsSupportPermissionRemoteObject();
+    auto remote = InstallPermissionDefinitionExtRemoteObject();
     ASSERT_NE(nullptr, remote);
 
-    remote->errCode_ = RET_SUCCESS;
-    remote->isSupported_ = false;
+    const std::string permissionName = "ohos.permission.GET_ALL_BUNDLE_INFO";
+    uint32_t opCode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode(permissionName, opCode));
+    ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, false));
+    remote->permCodeList_ = {static_cast<uint16_t>(opCode)};
+
+    bool result = false;
+    int32_t ret = AccessTokenKit::IsSupportedPermission(permissionName, result);
+    EXPECT_EQ(RET_SUCCESS, ret);
+    EXPECT_TRUE(result);
+    EXPECT_EQ(1U, remote->callCount_);
+
+    result = false;
+    ret = AccessTokenKit::IsSupportedPermission(permissionName, result);
+    EXPECT_EQ(RET_SUCCESS, ret);
+    EXPECT_TRUE(result);
+    EXPECT_EQ(1U, remote->callCount_);
+
+    SetPermissionBriefEnabled(permissionName, false);
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+}
+
+/**
+ * @tc.name: GetPermissionDefinitionExtClient003
+ * @tc.desc: GetPermissionDefinitionExt returns error code when IPC returns error
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetPermissionDefinitionExtClient003, TestSize.Level4)
+{
+    auto remote = InstallPermissionDefinitionExtRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->errCode_ = AccessTokenError::ERR_PERMISSION_NOT_EXIST;
+
+    std::vector<uint16_t> permCodeList = { 1 }; // 1: any value, should be cleared
+    int32_t ret = AccessTokenManagerClient::GetInstance().GetPermissionDefinitionExt(permCodeList);
+    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, ret);
+    EXPECT_TRUE(permCodeList.empty());
+    EXPECT_EQ(1U, remote->callCount_);
+
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+}
+
+/**
+ * @tc.name: IsSupportedPermissionSync002
+ * @tc.desc: IsSupportedPermission skips invalid opcode during sync, and does not re-sync once synced
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, IsSupportedPermissionSync002, TestSize.Level4)
+{
+    auto remote = InstallPermissionDefinitionExtRemoteObject();
+    ASSERT_NE(nullptr, remote);
+
+    auto& client = AccessTokenManagerClient::GetInstance();
+    client.extPermDefSynced_ = false; // reset sync state so this case syncs independently
+
+    const std::string permissionName = "ohos.permission.GET_ALL_BUNDLE_INFO";
+    uint32_t opCode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode(permissionName, opCode));
+    ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, false));
+    remote->permCodeList_ = { static_cast<uint16_t>(65535) }; // 65535: invalid opcode, skipped during sync
 
     bool result = true;
-    int32_t ret = AccessTokenManagerClient::GetInstance().IsSupportedPermission(
-        "ohos.permission.INVALID", result);
+    int32_t ret = AccessTokenKit::IsSupportedPermission(permissionName, result);
+    EXPECT_EQ(RET_SUCCESS, ret);
+    EXPECT_FALSE(result); // invalid opcode is not applied, permission stays unsupported
+    EXPECT_EQ(1U, remote->callCount_);
+
+    // already synced: the second query hits the early return without new IPC
+    ret = AccessTokenKit::IsSupportedPermission(permissionName, result);
     EXPECT_EQ(RET_SUCCESS, ret);
     EXPECT_FALSE(result);
     EXPECT_EQ(1U, remote->callCount_);
 
-    AccessTokenManagerClient::GetInstance().ReleaseProxy();
-}
-
-/**
- * @tc.name: IsSupportedPermissionClient004
- * @tc.desc: IsSupportedPermission returns error code when IPC returns error
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenMockTest, IsSupportedPermissionClient004, TestSize.Level4)
-{
-    auto remote = InstallIsSupportPermissionRemoteObject();
-    ASSERT_NE(nullptr, remote);
-
-    remote->errCode_ = AccessTokenError::ERR_PERMISSION_NOT_EXIST;
-
-    bool result = true;
-    int32_t ret = AccessTokenManagerClient::GetInstance().IsSupportedPermission(
-        "ohos.permission.CAMERA", result);
-    EXPECT_NE(RET_SUCCESS, ret);
-    EXPECT_TRUE(result);
-    EXPECT_EQ(1U, remote->callCount_);
-
-    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    SetPermissionBriefEnabled(permissionName, false);
+    client.ReleaseProxy();
 }
 
 /**

@@ -16,16 +16,19 @@
 #include "cli_permisison_map.h"
 #include "permission_map_constant.h"
 
+#include <atomic>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 
 namespace OHOS {
 namespace Security {
 namespace AccessToken {
-static bool g_initedPermMap = false;
+static std::atomic<bool> g_initedPermMap {false};
 static std::mutex g_lockPermMap;
+static std::shared_mutex g_permListRwLock;
 
 class CharArrayCompare {
 public:
@@ -48,6 +51,7 @@ static void InitMap()
     if (g_initedPermMap) {
         return;
     }
+    std::shared_lock<std::shared_mutex> readLock(g_permListRwLock);
     for (uint32_t i = 0; i < MAX_PERM_SIZE; i++) {
         g_permMap[g_permList[i].permissionName] = i;
     }
@@ -72,6 +76,7 @@ std::string TransferOpcodeToPermission(uint32_t opCode)
     if (opCode >= MAX_PERM_SIZE) {
         return "";
     }
+    std::shared_lock<std::shared_mutex> readLock(g_permListRwLock);
     return std::string(g_permList[opCode].permissionName);
 }
 
@@ -104,6 +109,7 @@ bool IsUserGrantPermission(const std::string& permission)
     if (!TransferPermissionToOpcode(permission, opCode)) {
         return false; // default is false
     }
+    std::shared_lock<std::shared_mutex> readLock(g_permListRwLock);
     return g_permList[opCode].isEnable && g_permList[opCode].grantMode == USER_GRANT;
 }
 
@@ -113,6 +119,7 @@ bool IsOperablePermission(const std::string& permission)
     if (!TransferPermissionToOpcode(permission, opCode)) {
         return false; // default is false
     }
+    std::shared_lock<std::shared_mutex> readLock(g_permListRwLock);
     return g_permList[opCode].isEnable &&
         (g_permList[opCode].grantMode == USER_GRANT || g_permList[opCode].grantMode == MANUAL_SETTINGS);
 }
@@ -126,6 +133,7 @@ bool IsDefinedPermissionInner(const std::string& permission)
     if (it == g_permMap.end()) {
         return false;
     }
+    std::shared_lock<std::shared_mutex> readLock(g_permListRwLock);
     return g_permList[it->second].isEnable;
 }
 
@@ -135,6 +143,7 @@ bool GetPermissionBriefDef(const std::string& permission, PermissionBriefDef& pe
     if (!TransferPermissionToOpcode(permission, opCode)) {
         return false; // default is false
     }
+    std::shared_lock<std::shared_mutex> readLock(g_permListRwLock);
     permissionBriefDef = g_permList[opCode];
     return true;
 }
@@ -144,6 +153,7 @@ bool GetPermissionBriefDef(const std::string& permission, PermissionBriefDef& pe
     if (!TransferPermissionToOpcode(permission, opCode)) {
         return false; // default is false
     }
+    std::shared_lock<std::shared_mutex> readLock(g_permListRwLock);
     permissionBriefDef = g_permList[opCode];
     return true;
 }
@@ -153,6 +163,7 @@ void GetPermissionBriefDef(uint32_t opCode, PermissionBriefDef& permissionBriefD
     if (!g_initedPermMap) {
         InitMap();
     }
+    std::shared_lock<std::shared_mutex> readLock(g_permListRwLock);
     permissionBriefDef = g_permList[opCode];
 }
 
@@ -176,6 +187,7 @@ bool IsPermissionValidForHap(const std::string& permissionName)
         return false;
     }
 
+    std::shared_lock<std::shared_mutex> readLock(g_permListRwLock);
     return g_permList[opCode].isEnable && g_permList[opCode].availableType != ATokenAvailableTypeEnum::SERVICE;
 }
 
@@ -198,8 +210,23 @@ bool SetPermissionBriefEnabled(const std::string& permissionName, bool isEnable)
     if (it == g_permMap.end()) {
         return false;
     }
+    std::unique_lock<std::shared_mutex> writeLock(g_permListRwLock);
     g_permList[it->second].isEnable = isEnable;
     return true;
+}
+
+bool SetPermissionBriefEnabled(const std::vector<uint32_t>& permCodes, bool isEnable)
+{
+    bool isValid = true;
+    std::unique_lock<std::shared_mutex> writeLock(g_permListRwLock);
+    for (const auto& permCode : permCodes) {
+        if (permCode >= MAX_PERM_SIZE) {
+            isValid = false;
+            continue;
+        }
+        g_permList[permCode].isEnable = isEnable;
+    }
+    return isValid;
 }
 } // namespace AccessToken
 } // namespace Security
