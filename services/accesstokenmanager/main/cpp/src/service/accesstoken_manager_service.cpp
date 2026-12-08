@@ -74,6 +74,7 @@
 #endif
 #include "permission_status_parcel.h"
 #include "permission_validator.h"
+#include "pre_authorization_list_rawdata_helper.h"
 #include "random.h"
 #ifdef SPM_DATA_ENABLE
 #include "delete_bundle_manager.h"
@@ -126,6 +127,7 @@ const std::string MANAGE_HAP_TOKENID_PERMISSION = "ohos.permission.MANAGE_HAP_TO
 const std::string GET_TRUSTED_BUNDLE_INFO = "ohos.permission.GET_TRUSTED_BUNDLE_INFO";
 static constexpr int MAX_PERMISSION_SIZE = 1024;
 static constexpr size_t MAX_VERIFY_PERMISSION_LIST_SIZE = 2048;
+static constexpr size_t MAX_UPDATE_PRE_AUTHORIZATION_LIST_SIZE = 2048;
 static constexpr int32_t BASE_USER_RANGE = 200000;
 #ifdef IS_SUPPORT_HAP_RUNNING
 #ifdef ATM_TEST_ENABLE
@@ -3194,6 +3196,40 @@ int32_t AccessTokenManagerService::CheckHapManagerPermission()
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
     return RET_SUCCESS;
+}
+
+int32_t AccessTokenManagerService::UpdatePreAuthorizationList(
+    const PreAuthorizationListRawdata& preAuthorizationListRawdata)
+{
+    AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
+    LOGI(ATM_DOMAIN, ATM_TAG, "UpdatePreAuthorizationList called, callerPid %{public}d.",
+        IPCSkeleton::GetCallingPid());
+    if (VerifyAccessToken(callingTokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
+        return AccessTokenError::ERR_PERMISSION_DENIED;
+    }
+
+    std::vector<BundlePreAuthorization> preAuthList;
+    if (!PreAuthorizationListRawdataHelper::ReadFromRawData(preAuthorizationListRawdata, preAuthList) ||
+        preAuthList.empty() || (preAuthList.size() > MAX_UPDATE_PRE_AUTHORIZATION_LIST_SIZE)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "ReadFromRawData failed or size is invalid.");
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
+    for (const auto& bundlePreAuth : preAuthList) {
+        if (!DataValidator::IsBundleNameValid(bundlePreAuth.bundleName) ||
+            bundlePreAuth.preAuthorizationInfo.empty() ||
+            bundlePreAuth.preAuthorizationInfo.size() > static_cast<size_t>(MAX_PERMISSION_SIZE)) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Bundle %{public}s preAuthorizationInfo is invalid.",
+                bundlePreAuth.bundleName.c_str());
+            return AccessTokenError::ERR_PARAM_INVALID;
+        }
+        for (const auto& info : bundlePreAuth.preAuthorizationInfo) {
+            if (!DataValidator::IsPermissionNameValid(info.permissionName)) {
+                return AccessTokenError::ERR_PARAM_INVALID;
+            }
+        }
+    }
+    return AccessTokenInfoManager::GetInstance().UpdatePreAuthorizationList(preAuthList);
 }
 
 } // namespace AccessToken

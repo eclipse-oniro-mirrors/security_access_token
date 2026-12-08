@@ -362,6 +362,57 @@ void PermissionDataBrief::UpdatePermStatus(const BriefPermData& permOld, BriefPe
     permNew.flag |= userPolicyFlag;
 }
 
+namespace {
+bool IsPermPreAuthorized(const std::vector<PreAuthorizationInfo>& list,
+    const char* permissionName, bool& userCancelable)
+{
+    auto iter = std::find_if(list.begin(), list.end(), [permissionName](const auto& info) {
+        return info.permissionName == permissionName;
+    });
+    if (iter == list.end()) {
+        return false;
+    }
+    userCancelable = iter->userCancelable;
+    return true;
+}
+} // namespace
+
+bool PermissionDataBrief::MergePreAuthorizationIntoBriefData(
+    const std::vector<PreAuthorizationInfo>& preAuthorizationList,
+    std::vector<BriefPermData>& briefData)
+{
+    bool isFixed = false;
+    for (auto& brief : briefData) {
+        // the code-based overload below indexes the permission map without a bounds check
+        if (TransferOpcodeToPermission(brief.permCode).empty()) {
+            continue;
+        }
+        PermissionBriefDef briefDef;
+        GetPermissionBriefDef(brief.permCode, briefDef);
+        if (!briefDef.isEnable || briefDef.grantMode != GrantMode::USER_GRANT) {
+            continue;
+        }
+        bool userCancelable = true;
+        if (!IsPermPreAuthorized(preAuthorizationList, briefDef.permissionName, userCancelable)) {
+            continue;
+        }
+        // restricted is an admin overlay: merge on the base and re-attach the flag
+        uint32_t restrictedFlag = brief.flag & PERMISSION_RESTRICTED_BY_ADMIN;
+        BriefPermData permOld = brief;
+        permOld.flag &= ~PERMISSION_RESTRICTED_BY_ADMIN;
+        BriefPermData newPerm = permOld;
+        newPerm.status = static_cast<int8_t>(PERMISSION_GRANTED);
+        newPerm.flag = userCancelable ? PERMISSION_PRE_AUTHORIZED_CANCELABLE : PERMISSION_SYSTEM_FIXED;
+        GetInstance().UpdatePermStatus(permOld, newPerm);
+        newPerm.flag |= restrictedFlag;
+        if (brief.status != newPerm.status || brief.flag != newPerm.flag) {
+            brief = newPerm;
+            isFixed = true;
+        }
+    }
+    return isFixed;
+}
+
 void PermissionDataBrief::Update(
     AccessTokenID tokenId, const std::vector<PermissionStatus>& permStateList,
     const std::map<std::string, std::string>& aclExtendedMap, bool needUpdatePermByProvision)
@@ -423,7 +474,14 @@ int32_t PermissionDataBrief::BuildPermissionStateValues(AccessTokenID tokenId,
             return ret;
         }
     }
+    return BuildPermissionStateValuesFromBriefData(tokenId, permBriefDatalist, oldPermStateValues,
+        permStateValueList);
+}
 
+int32_t PermissionDataBrief::BuildPermissionStateValuesFromBriefData(AccessTokenID tokenId,
+    const std::vector<BriefPermData>& permBriefDatalist,
+    const std::vector<GenericValues>& oldPermStateValues, std::vector<GenericValues>& permStateValueList)
+{
     std::unordered_map<std::string, GenericValues> oldPermStateMap;
     oldPermStateMap.reserve(oldPermStateValues.size());
     for (const auto& oldPermStateValue : oldPermStateValues) {

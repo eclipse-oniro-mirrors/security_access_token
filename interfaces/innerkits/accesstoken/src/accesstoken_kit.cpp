@@ -1542,6 +1542,25 @@ int32_t AccessTokenKit::ReconcileHapPathInfoList(const std::vector<HapReconcileI
 #endif
 }
 
+int32_t AccessTokenKit::UpdatePreAuthorizationList(const std::vector<BundlePreAuthorization>& preAuthorizationList)
+{
+    constexpr size_t MAX_PRE_AUTH_BUNDLE_COUNT = 2048;
+    LOGI(ATM_DOMAIN, ATM_TAG, "UpdatePreAuthorizationList size=%{public}zu.", preAuthorizationList.size());
+    if (preAuthorizationList.size() > MAX_PRE_AUTH_BUNDLE_COUNT) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Pre-authorization bundle count is over limitation.");
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
+
+    for (const auto& bundle : preAuthorizationList) {
+        if (bundle.bundleName.empty() || bundle.preAuthorizationInfo.empty()) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Invalid pre-authorization bundle.");
+            return AccessTokenError::ERR_PARAM_INVALID;
+        }
+    }
+
+    return AccessTokenManagerClient::GetInstance().UpdatePreAuthorizationList(preAuthorizationList);
+}
+
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

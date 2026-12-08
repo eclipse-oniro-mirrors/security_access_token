@@ -26,6 +26,7 @@
 #include "accesstoken_kit.h"
 #include "hap_token_info.h"
 #include "mock_permission.h"
+#include "pre_authorization_list_rawdata_helper.h"
 
 using namespace std;
 using namespace OHOS::Security::AccessToken;
@@ -100,6 +101,7 @@ enum SpmApiSelector {
     SPM_API_IS_MIGRATION_DONE,
     SPM_API_GET_HAP_TOKEN_IDENTITY_LIST,
     SPM_API_RECONCILE_HAP_PATH_INFO_LIST,
+    SPM_API_UPDATE_PRE_AUTHORIZATION_LIST,
     SPM_API_BUTT,
 };
 
@@ -263,6 +265,27 @@ static void DispatchSpmInterface(FuzzedDataProvider& provider, uint32_t spmSelec
                 infoList.push_back(info);
             }
             AccessTokenKit::ReconcileHapPathInfoList(infoList);
+            break;
+        }
+        case SPM_API_UPDATE_PRE_AUTHORIZATION_LIST: {
+            std::vector<BundlePreAuthorization> preAuthorizationList;
+            int32_t entryCount = provider.ConsumeIntegralInRange<int32_t>(ENTRY_COUNT_MIN, ENTRY_COUNT_MAX);
+            for (int32_t i = 0; i < entryCount; ++i) {
+                BundlePreAuthorization bundlePreAuth;
+                bundlePreAuth.bundleName = provider.ConsumeRandomLengthString();
+                PreAuthorizationInfo info;
+                info.permissionName = provider.ConsumeRandomLengthString();
+                info.userCancelable = provider.ConsumeBool();
+                bundlePreAuth.preAuthorizationInfo.emplace_back(info);
+                preAuthorizationList.emplace_back(bundlePreAuth);
+            }
+            (void)AccessTokenKit::UpdatePreAuthorizationList(preAuthorizationList);
+
+            PreAuthorizationListRawdata rawdata;
+            if (PreAuthorizationListRawdataHelper::WriteToRawData(preAuthorizationList, rawdata)) {
+                std::vector<BundlePreAuthorization> resultList;
+                (void)PreAuthorizationListRawdataHelper::ReadFromRawData(rawdata, resultList);
+            }
             break;
         }
         default:

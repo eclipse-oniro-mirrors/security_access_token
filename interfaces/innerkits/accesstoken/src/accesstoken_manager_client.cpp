@@ -34,6 +34,7 @@
 #include "permission_grant_info_parcel.h"
 #include "permission_map.h"
 #include "permission_status_parcel.h"
+#include "pre_authorization_list_rawdata_helper.h"
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
 #include "sec_comp_enhance_data_parcel.h"
 #include "securec.h"
@@ -2481,6 +2482,27 @@ int32_t AccessTokenManagerClient::CheckAutomationControlAccess(AccessTokenID con
 }
 #endif
 
+int32_t AccessTokenManagerClient::UpdatePreAuthorizationList(
+    const std::vector<BundlePreAuthorization>& preAuthorizationList)
+{
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
+        return AccessTokenError::ERR_SERVICE_ABNORMAL;
+    }
+
+    PreAuthorizationListRawdata rawData;
+    if (!PreAuthorizationListRawdataHelper::WriteToRawData(preAuthorizationList, rawData)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "WriteToRawData failed.");
+        return AccessTokenError::ERR_WRITE_PARCEL_FAILED;
+    }
+
+    int32_t result = proxy->UpdatePreAuthorizationList(rawData);
+    if (result != RET_SUCCESS) {
+        return ConvertResult(result);
+    }
+    return RET_SUCCESS;
+}
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS
