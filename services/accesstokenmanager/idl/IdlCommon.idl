@@ -175,6 +175,14 @@ struct PreAuthorizationInfoIdl {
     boolean userCancelable;
 };
 
+struct HapReconcileInfoIdl {
+    String bundleName;
+    MultipleModeEnumIdl mode;
+    List<String> hapPaths;
+    List<PreAuthorizationInfoIdl> preAuthorizationInfo;
+    boolean isPreinstalled;
+};
+
 struct BundlePolicyIdl {
     List<PreAuthorizationInfoIdl> preAuthorizationInfo;
     DlpTypeIdl dlpType;

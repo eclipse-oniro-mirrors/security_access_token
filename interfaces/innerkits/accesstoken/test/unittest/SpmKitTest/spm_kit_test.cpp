@@ -254,6 +254,26 @@ HWTEST_F(SpmKitTest, GetCachePolicyBySessionId001, TestSize.Level1)
     BundlePolicyInfo bundlePolicyInfo;
     EXPECT_EQ(0, AccessTokenKit::GetCachePolicyBySessionId(TEST_SESSION_ID, TEST_BUNDLE_NAME, bundlePolicyInfo));
 }
+/**
+ * @tc.name: ReconcileStubContract001
+ * @tc.desc: GetHapTokenIdentityList and ReconcileHapPathInfoList hit the non-SPM stub
+ *           branch and report ERR_CAPABILITY_NOT_SUPPORT (the stub never pretends success
+ *           with empty data).
+ * @tc.type: FUNC
+ * @tc.require: Issue Number
+ */
+HWTEST_F(SpmKitTest, ReconcileStubContract001, TestSize.Level1)
+{
+    std::vector<HapTokenIdentity> infos;
+    EXPECT_EQ(AccessTokenError::ERR_CAPABILITY_NOT_SUPPORT, AccessTokenKit::GetHapTokenIdentityList(infos));
+
+    std::vector<HapReconcileInfo> infoList;
+    HapReconcileInfo info;
+    info.bundleName = TEST_BUNDLE_NAME;
+    info.hapPaths = {TEST_HAP_PATH};
+    infoList.emplace_back(info);
+    EXPECT_EQ(AccessTokenError::ERR_CAPABILITY_NOT_SUPPORT, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+}
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

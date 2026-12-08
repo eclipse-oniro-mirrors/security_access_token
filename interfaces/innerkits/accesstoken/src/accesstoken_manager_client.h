@@ -121,6 +121,8 @@ public:
         MultipleMode mode, std::vector<TrustedBundleInfo>& bundleInfo);
     int32_t GetCachePolicyBySessionId(int32_t sessionId, const std::string& bundleName,
         BundlePolicyInfo& bundlePolicyInfo);
+    int32_t GetHapTokenIdentityList(std::vector<HapTokenIdentity>& infos);
+    int32_t ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList);
 #endif
     ATokenTypeEnum GetTokenType(AccessTokenID tokenID);
     AccessTokenIDEx GetHapTokenID(int32_t userID, const std::string& bundleName, int32_t instIndex);

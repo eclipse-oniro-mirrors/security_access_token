@@ -39,6 +39,8 @@ public:
     void Clear();
     std::map<std::string, bool> GetPreAuthPermissions(const std::string& bundleName) const;
     const PreAuthBundleInfo* GetPreAuthBundleInfo(const std::string& bundleName) const;
+    // All parsed pre-auth entries keyed by bundleName, for staging into a verify context.
+    const std::map<std::string, PreAuthBundleInfo>& GetAllPreAuthBundleInfo() const;
 
 private:
     PreAuthorizationParser() = default;

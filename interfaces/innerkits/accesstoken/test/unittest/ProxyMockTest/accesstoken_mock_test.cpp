@@ -20,6 +20,7 @@
 #include <thread>
 #include "access_token_error.h"
 #include "access_token_manager_proxy.h"
+#include "hap_identity_list_rawdata_helper.h"
 #define private public
 #include "accesstoken_manager_client.h"
 #undef private
@@ -63,7 +64,6 @@ namespace {
 static AccessTokenID g_testTokenId = 123;  // 123: tokenId
 static constexpr int32_t TEST_AT_SA_ID = 3503;
 static constexpr int32_t DEFAULT_API_VERSION = 8;
-static const std::string DEFAULT_AGENT_ID = "1001";
 HapInfoParams g_infoManagerTestInfoParms = {
     .userID = 1,
     .bundleName = "accesstoken_test",
@@ -729,6 +729,109 @@ sptr<IsMigrationDoneRemoteObject> InstallIsMigrationDoneRemoteObject()
 {
     AccessTokenManagerClient::GetInstance().ReleaseProxy();
     sptr<IsMigrationDoneRemoteObject> remote = new (std::nothrow) IsMigrationDoneRemoteObject();
+    if (remote == nullptr) {
+        return nullptr;
+    }
+    sptr<AccessTokenManagerProxy> proxy = new (std::nothrow) AccessTokenManagerProxy(remote);
+    if (proxy == nullptr) {
+        return nullptr;
+    }
+    AccessTokenManagerClient::GetInstance().proxy_ = proxy;
+    return remote;
+}
+
+// Mocks for the reconcile kit chain: GetHapTokenIdentityList replies with the rawdata list
+// (or a deliberately unparseable blob), ReconcileHapPathInfoList decodes the IDL list so
+// tests can assert the kit -> IDL conversion carried over the wire.
+class GetHapTokenIdentityListRemoteObject final : public IPCObjectStub {
+public:
+    GetHapTokenIdentityListRemoteObject() : IPCObjectStub(u"GetHapTokenIdentityListRemoteObject") {}
+
+    int OnRemoteRequest(uint32_t code, MessageParcel& data, MessageParcel& reply, MessageOption& option) override
+    {
+        (void)option;
+        (void)data.ReadInterfaceToken();
+        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_GET_HAP_TOKEN_IDENTITY_LIST)) {
+            return ERR_INVALID_DATA;
+        }
+        ++callCount_;
+        (void)reply.WriteInt32(result_);
+        if (result_ != RET_SUCCESS) {
+            return ERR_NONE;
+        }
+        if (rawDataInvalid_) {
+            // count above the reader cap: the client rawdata parse must fail.
+            static const uint8_t invalidPayload[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+            (void)reply.WriteUint32(sizeof(invalidPayload));
+            (void)reply.WriteRawData(invalidPayload, sizeof(invalidPayload));
+            return ERR_NONE;
+        }
+        HapIdentityListRawdata rawData;
+        if (!HapIdentityListRawdataHelper::WriteToRawData(infos_, rawData)) {
+            return ERR_INVALID_DATA;
+        }
+        (void)reply.WriteUint32(rawData.size);
+        (void)reply.WriteRawData(rawData.data, rawData.size);
+        return ERR_NONE;
+    }
+
+    int32_t result_ = RET_SUCCESS;
+    bool rawDataInvalid_ = false;
+    uint32_t callCount_ = 0;
+    std::vector<HapTokenIdentity> infos_;
+};
+
+class ReconcileHapPathInfoListRemoteObject final : public IPCObjectStub {
+public:
+    ReconcileHapPathInfoListRemoteObject() : IPCObjectStub(u"ReconcileHapPathInfoListRemoteObject") {}
+
+    int OnRemoteRequest(uint32_t code, MessageParcel& data, MessageParcel& reply, MessageOption& option) override
+    {
+        (void)option;
+        (void)data.ReadInterfaceToken();
+        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_RECONCILE_HAP_PATH_INFO_LIST)) {
+            return ERR_INVALID_DATA;
+        }
+        ++callCount_;
+        int32_t count = 0;
+        if (!data.ReadInt32(count) || count < 0) {
+            return ERR_INVALID_DATA;
+        }
+        for (int32_t i = 0; i < count; ++i) {
+            HapReconcileInfoIdl info;
+            if (HapReconcileInfoIdlBlockUnmarshalling(data, info) != ERR_NONE) {
+                return ERR_INVALID_DATA;
+            }
+            received_.emplace_back(info);
+        }
+        (void)reply.WriteInt32(result_);
+        return ERR_NONE;
+    }
+
+    int32_t result_ = RET_SUCCESS;
+    uint32_t callCount_ = 0;
+    std::vector<HapReconcileInfoIdl> received_;
+};
+
+sptr<GetHapTokenIdentityListRemoteObject> InstallGetHapTokenIdentityListRemoteObject()
+{
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    sptr<GetHapTokenIdentityListRemoteObject> remote = new (std::nothrow) GetHapTokenIdentityListRemoteObject();
+    if (remote == nullptr) {
+        return nullptr;
+    }
+    sptr<AccessTokenManagerProxy> proxy = new (std::nothrow) AccessTokenManagerProxy(remote);
+    if (proxy == nullptr) {
+        return nullptr;
+    }
+    AccessTokenManagerClient::GetInstance().proxy_ = proxy;
+    return remote;
+}
+
+sptr<ReconcileHapPathInfoListRemoteObject> InstallReconcileHapPathInfoListRemoteObject()
+{
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    sptr<ReconcileHapPathInfoListRemoteObject> remote = new (std::nothrow) ReconcileHapPathInfoListRemoteObject();
     if (remote == nullptr) {
         return nullptr;
     }
@@ -2849,6 +2952,242 @@ HWTEST_F(AccessTokenMockTest, GetHapBaseInfoByUidSuccess001, TestSize.Level4)
     EXPECT_EQ(remote->bundleName_, info.bundleName);
     EXPECT_EQ(remote->instIndex_, info.instIndex);
     EXPECT_EQ(1U, remote->baseInfoCallCount_);
+}
+
+/**
+ * @tc.name: GetHapTokenIdentityListProxyNull001
+ * @tc.desc: GetHapTokenIdentityList returns service abnormal when proxy is null.
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, GetHapTokenIdentityListProxyNull001, TestSize.Level4)
+{
+    std::vector<HapTokenIdentity> infos;
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetHapTokenIdentityList(infos));
+}
+
+/**
+ * @tc.name: GetHapTokenIdentityListProxyError001
+ * @tc.desc: GetHapTokenIdentityList passes the service error code through (AC-1.4).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, GetHapTokenIdentityListProxyError001, TestSize.Level4)
+{
+    auto remote = InstallGetHapTokenIdentityListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = AccessTokenError::ERR_PERMISSION_DENIED;
+
+    std::vector<HapTokenIdentity> infos;
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_DENIED, AccessTokenKit::GetHapTokenIdentityList(infos));
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: GetHapTokenIdentityListSuccess001
+ * @tc.desc: GetHapTokenIdentityList returns the paired base info and identity list
+ *           (the pre-filled stale entry is replaced on success).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, GetHapTokenIdentityListSuccess001, TestSize.Level4)
+{
+    auto remote = InstallGetHapTokenIdentityListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    HapTokenIdentity itemA;
+    itemA.baseInfo.userID = 100; // 100: user id
+    itemA.baseInfo.bundleName = "com.example.reconcile.a";
+    itemA.baseInfo.instIndex = 0;
+    itemA.identity.tokenId = 0x1234567800000001ULL; // full 64-bit token id
+    itemA.identity.uid = -1; // spec: uid is reserved, the list returns -1
+    itemA.identity.appUid = 99001;
+    HapTokenIdentity itemB;
+    itemB.baseInfo.userID = 101; // 101: user id
+    itemB.baseInfo.bundleName = "com.example.reconcile.b";
+    itemB.baseInfo.instIndex = 1;
+    itemB.identity.tokenId = 0x1234567800000002ULL;
+    itemB.identity.uid = -1; // spec: uid is reserved, the list returns -1
+    itemB.identity.appUid = 99002;
+    remote->infos_ = {itemA, itemB};
+
+    std::vector<HapTokenIdentity> infos;
+    HapTokenIdentity sentinel;
+    sentinel.baseInfo.bundleName = "stale.sentinel";
+    infos.emplace_back(sentinel);
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::GetHapTokenIdentityList(infos));
+    ASSERT_EQ(2U, infos.size());
+    EXPECT_EQ(itemA.baseInfo.bundleName, infos[0].baseInfo.bundleName);
+    EXPECT_EQ(itemA.baseInfo.userID, infos[0].baseInfo.userID);
+    EXPECT_EQ(itemA.baseInfo.instIndex, infos[0].baseInfo.instIndex);
+    EXPECT_EQ(itemA.identity.tokenId, infos[0].identity.tokenId);
+    EXPECT_EQ(itemA.identity.uid, infos[0].identity.uid);
+    EXPECT_EQ(itemA.identity.appUid, infos[0].identity.appUid);
+    EXPECT_EQ(itemB.baseInfo.bundleName, infos[1].baseInfo.bundleName);
+    EXPECT_EQ(itemB.identity.tokenId, infos[1].identity.tokenId);
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: GetHapTokenIdentityListRawDataInvalid001
+ * @tc.desc: GetHapTokenIdentityList reports read parcel failed and clears the output when
+ *           the rawdata cannot be parsed (stale entries never leak on failure).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, GetHapTokenIdentityListRawDataInvalid001, TestSize.Level4)
+{
+    auto remote = InstallGetHapTokenIdentityListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->rawDataInvalid_ = true;
+
+    std::vector<HapTokenIdentity> infos;
+    HapTokenIdentity sentinel;
+    sentinel.baseInfo.bundleName = "stale.sentinel";
+    infos.emplace_back(sentinel);
+    ASSERT_EQ(AccessTokenError::ERR_READ_PARCEL_FAILED, AccessTokenKit::GetHapTokenIdentityList(infos));
+    EXPECT_TRUE(infos.empty());
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListProxyNull001
+ * @tc.desc: ReconcileHapPathInfoList returns service abnormal when proxy is null
+ *           (a valid list passes the kit pre-validation before the proxy is acquired).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListProxyNull001, TestSize.Level4)
+{
+    std::vector<HapReconcileInfo> infoList;
+    HapReconcileInfo info;
+    info.bundleName = "com.example.reconcile.proxy.null";
+    info.hapPaths = {"/system/app/com.example.reconcile.proxy.null/entry.hap"};
+    infoList.emplace_back(info);
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListParamInvalid001
+ * @tc.desc: The kit pre-validation rejects an empty list, an empty bundle name and the
+ *           query-only CURRENT_MODE before any IPC is sent (AC-1.3).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListParamInvalid001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID,
+        AccessTokenKit::ReconcileHapPathInfoList(std::vector<HapReconcileInfo> {}));
+
+    HapReconcileInfo invalidName;
+    invalidName.bundleName = "";
+    std::vector<HapReconcileInfo> invalidNameList = {invalidName};
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::ReconcileHapPathInfoList(invalidNameList));
+
+    HapReconcileInfo invalidMode;
+    invalidMode.bundleName = "com.example.reconcile.invalid.mode";
+    invalidMode.mode = MultipleMode::CURRENT_MODE;
+    std::vector<HapReconcileInfo> invalidModeList = {invalidMode};
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::ReconcileHapPathInfoList(invalidModeList));
+
+    EXPECT_EQ(0U, remote->callCount_);
+    EXPECT_TRUE(remote->received_.empty());
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListExceedLimit001
+ * @tc.desc: The kit pre-validation rejects more than 50 apps per request and sends no IPC.
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListExceedLimit001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    HapReconcileInfo info;
+    info.bundleName = "com.example.reconcile.overflow";
+    info.hapPaths = {"/system/app/com.example.reconcile.overflow/entry.hap"};
+    std::vector<HapReconcileInfo> infoList(51, info); // 51: one above the 50-app contract bound
+
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+    EXPECT_EQ(0U, remote->callCount_);
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListSuccess001
+ * @tc.desc: A 50-app request passes validation; the wire carries the converted IDL list
+ *           (mode cast, paths and pre-authorization fields preserved).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListSuccess001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+
+    std::vector<HapReconcileInfo> infoList;
+    HapReconcileInfo first;
+    first.bundleName = "com.example.reconcile.first";
+    first.mode = MultipleMode::SUB_MODE;
+    first.hapPaths = {"/system/app/com.example.reconcile.first/entry.hap"};
+    first.isPreinstalled = true;
+    PreAuthorizationInfo preAuth;
+    preAuth.permissionName = "ohos.permission.RECONCILE_PRE_AUTH_TEST";
+    preAuth.userCancelable = true;
+    first.preAuthorizationInfo = {preAuth};
+    infoList.emplace_back(first);
+    while (infoList.size() < 50) { // 50: contract batch upper bound
+        HapReconcileInfo filler;
+        filler.bundleName = "com.example.reconcile.filler." + std::to_string(infoList.size());
+        filler.hapPaths = {"/system/app/filler.hap"};
+        infoList.emplace_back(filler);
+    }
+
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+    EXPECT_EQ(1U, remote->callCount_);
+    ASSERT_EQ(50U, remote->received_.size());
+    EXPECT_EQ(first.bundleName, remote->received_[0].bundleName);
+    EXPECT_EQ(MultipleModeEnumIdl::SUB_MODE, remote->received_[0].mode);
+    ASSERT_EQ(1U, remote->received_[0].hapPaths.size());
+    EXPECT_EQ(first.hapPaths[0], remote->received_[0].hapPaths[0]);
+    EXPECT_TRUE(remote->received_[0].isPreinstalled);
+    EXPECT_FALSE(remote->received_[1].isPreinstalled);
+    ASSERT_EQ(1U, remote->received_[0].preAuthorizationInfo.size());
+    EXPECT_EQ(preAuth.permissionName, remote->received_[0].preAuthorizationInfo[0].permissionName);
+    EXPECT_EQ(preAuth.userCancelable, remote->received_[0].preAuthorizationInfo[0].userCancelable);
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListProxyError001
+ * @tc.desc: ReconcileHapPathInfoList passes the service error code through (AC-1.4).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListProxyError001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = AccessTokenError::ERR_PERMISSION_DENIED;
+
+    HapReconcileInfo info;
+    info.bundleName = "com.example.reconcile.error";
+    info.hapPaths = {"/system/app/com.example.reconcile.error/entry.hap"};
+    std::vector<HapReconcileInfo> infoList = {info};
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_DENIED, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListConvertResult001
+ * @tc.desc: ReconcileHapPathInfoList maps the low-level invalid-data code to the
+ *           write-parcel-failed error via ConvertResult.
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListConvertResult001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = ERR_INVALID_DATA;
+
+    HapReconcileInfo info;
+    info.bundleName = "com.example.reconcile.convert";
+    info.hapPaths = {"/system/app/com.example.reconcile.convert/entry.hap"};
+    std::vector<HapReconcileInfo> infoList = {info};
+    ASSERT_EQ(AccessTokenError::ERR_WRITE_PARCEL_FAILED, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+    EXPECT_EQ(1U, remote->callCount_);
 }
 #endif
 }  // namespace AccessToken

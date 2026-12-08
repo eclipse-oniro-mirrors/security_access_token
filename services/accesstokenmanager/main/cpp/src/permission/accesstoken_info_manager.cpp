@@ -89,6 +89,8 @@ static const int MAX_PTHREAD_NAME_LEN = 15; // pthread name max length
 static const char* ACCESS_TOKEN_PACKAGE_NAME = "ohos.security.distributed_token_sync";
 #endif
 static constexpr uint32_t TOKEN_ID_LOWMASK = 0xffffffff;
+// The upper 32 bits of the full token id are tokenAttr; the low 32 bits are the token id.
+static constexpr int32_t TOKEN_ATTR_SHIFT_BITS = 32;
 static constexpr int32_t DEFAULT_MAX_QUERY_RESULT_SIZE = ACCESS_TOKEN_DEFAULT_MAX_QUERY_RESULT_SIZE;
 static constexpr int32_t DEFAULT_SUBPROFILE_INDEX = -1;
 
@@ -831,6 +833,30 @@ void AccessTokenInfoManager::GetAllHapTokenId(std::unordered_set<AccessTokenID>&
         if (tokenInfoPtr != nullptr) {
             tokenIdList.emplace(tokenInfoPtr->GetTokenID());
         }
+    }
+}
+
+void AccessTokenInfoManager::GetHapTokenIdentityFromCache(std::vector<HapTokenIdentity>& infos)
+{
+    infos.clear();
+    std::shared_lock<std::shared_mutex> infoGuard(hapTokenInfoLock_);
+    infos.reserve(hapTokenInfoMap_.size());
+    for (const auto& [key, tokenInfoPtr] : hapTokenInfoMap_) {
+        // Remote tokens are out of reconcile scope; reserved (uninstalled-kept) tokens never
+        // enter the active cache, so uninstalled-kept entries are excluded here by design.
+        if (tokenInfoPtr == nullptr || tokenInfoPtr->IsRemote()) {
+            continue;
+        }
+        HapTokenIdentity info;
+        info.baseInfo.userID = tokenInfoPtr->GetUserID();
+        info.baseInfo.bundleName = tokenInfoPtr->GetBundleName();
+        info.baseInfo.instIndex = tokenInfoPtr->GetInstIndex();
+        // fullTokenId = high 32 bits tokenAttr | low 32 bits tokenId, same composition as rebuild.
+        info.identity.tokenId = (static_cast<uint64_t>(tokenInfoPtr->GetAttr()) << TOKEN_ATTR_SHIFT_BITS) |
+            tokenInfoPtr->GetTokenID();
+        info.identity.uid = -1; // spec: uid is reserved for the identity list, appUid carries the identity
+        info.identity.appUid = tokenInfoPtr->GetAppUid();
+        infos.emplace_back(info);
     }
 }
 

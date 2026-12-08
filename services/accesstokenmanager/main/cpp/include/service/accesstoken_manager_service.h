@@ -175,6 +175,8 @@ public:
         BundleInfosRawdata& bundleInfos) override;
     int32_t GetCachePolicyBySessionId(int32_t sessionId, const std::string& bundleName,
         BundlePolicyInfoIdl& bundlePolicyInfoIdl) override;
+    int32_t GetHapTokenIdentityList(HapIdentityListRawdata& infos) override;
+    int32_t ReconcileHapPathInfoList(const std::vector<HapReconcileInfoIdl>& infoList) override;
 #endif
     int SetPermDialogCap(const HapBaseInfoParcel& hapBaseInfoParcel, bool enable) override;
     int32_t GetPermissionManagerInfo(PermissionGrantInfoParcel& infoParcel) override;
@@ -222,6 +224,9 @@ private:
     bool IsLocationPermSpecialHandle(std::string permissionName, int32_t apiVersion);
     int VerifyAccessToken(AccessTokenID tokenID, const std::string& permissionName);
     int32_t CheckHapManagerPermission();
+    // Registered with BootVerifyScheduler and ReconcileVerifyWorker and invoked on every
+    // verify-thread exit: sets the app-verify param once both async verifies ended.
+    void HandleVerifyFinished();
     PermissionOper GetPermissionsState(AccessTokenID tokenID, std::vector<PermissionListStateParcel>& reqPermList);
     int32_t PreVerifyHapTokenIfNeeded(AccessTokenID tokenID);
     int32_t PreVerifyHapTokenByAppUidIfNeeded(int32_t appUid);

@@ -31,6 +31,7 @@ sequenceable OHOS.Security.AccessToken.SecCompEnhanceDataParcel;
 
 rawdata OHOS.Security.AccessToken.BundleInfosRawdata;
 rawdata OHOS.Security.AccessToken.CheckHapSignResultRawdata;
+rawdata OHOS.Security.AccessToken.HapIdentityListRawdata;
 
 import IdlCommon;
 
@@ -155,4 +156,7 @@ interface OHOS.Security.AccessToken.IAccessTokenManager{
     [ipccode 210] void IsSupportPermission([in] String permission, [out] boolean isSupported);
     [ipccode 212] void PrepareSecCompEnhance();
     [ipccode 213] void RestoreSecCompEnhance();
+
+    [ipccode 214, macrodef SPM_DATA_ENABLE] void GetHapTokenIdentityList([out] HapIdentityListRawdata infos);
+    [ipccode 215, macrodef SPM_DATA_ENABLE] void ReconcileHapPathInfoList([in] List<HapReconcileInfoIdl> infoList);
 }

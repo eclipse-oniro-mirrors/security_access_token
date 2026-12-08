@@ -117,6 +117,7 @@ ohos_unittest("libaccesstoken_manager_service_standard_test") {
     sources += [
       "permission/accesstoken_info_utils_test.cpp",
       "permission/permission_constraint_check_test.cpp",
+      "service/accesstoken_manager_service_reconcile_test.cpp",
     ]
   }
 

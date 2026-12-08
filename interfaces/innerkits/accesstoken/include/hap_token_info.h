@@ -377,6 +377,29 @@ struct BundleMigrateResult final {
     std::vector<ReservedType> reservedTypeList;
     int32_t errcode = 0;
 };
+
+/**
+ * @brief Declares hap token identity pair for reconcile: the base info and
+ * the identity of one hap token.
+ */
+struct HapTokenIdentity final {
+    /** hap base info: bundleName / userID / instIndex */
+    HapBaseInfo baseInfo;
+    /** hap identity: full tokenId (64 bits) / uid / appUid */
+    Identity identity;
+};
+
+/**
+ * @brief Declares reconcile info for one app, used by the caller to reconcile
+ * hap path and pre-authorization info with ATM on boot recovery.
+ */
+struct HapReconcileInfo final {
+    std::string bundleName;
+    MultipleMode mode = MultipleMode::DEFAULT_OR_MAIN_MODE;
+    std::vector<std::string> hapPaths;
+    std::vector<PreAuthorizationInfo> preAuthorizationInfo;
+    bool isPreinstalled = false;
+};
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

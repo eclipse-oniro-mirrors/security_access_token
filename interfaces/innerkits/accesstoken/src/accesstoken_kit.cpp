@@ -40,6 +40,11 @@ static const uint64_t TOKEN_ID_LOWMASK = 0xffffffff;
 static const int INVALID_DLP_TOKEN_FLAG = -1;
 static const int FIRSTCALLER_TOKENID_DEFAULT = 0;
 static const int MAX_LENGTH = 256;
+#ifdef SPM_DATA_ENABLE
+// Reconcile batch upper bound: one request carries 1~50 apps, delivered in batches
+// by the caller.
+static constexpr size_t MAX_RECONCILE_APP_NUM = 50;
+#endif
 } // namespace
 
 PermUsedTypeEnum AccessTokenKit::GetPermissionUsedType(
@@ -1489,6 +1494,43 @@ int32_t AccessTokenKit::GetCachePolicyBySessionId(int32_t sessionId, const std::
 #else
     LOGW(ATM_DOMAIN, ATM_TAG, "Not support.");
     return RET_SUCCESS;
+#endif
+}
+
+int32_t AccessTokenKit::GetHapTokenIdentityList(std::vector<HapTokenIdentity>& infos)
+{
+#ifdef SPM_DATA_ENABLE
+    LOGI(ATM_DOMAIN, ATM_TAG, "GetHapTokenIdentityList called.");
+    return AccessTokenManagerClient::GetInstance().GetHapTokenIdentityList(infos);
+#else
+    LOGW(ATM_DOMAIN, ATM_TAG, "Not support.");
+    return AccessTokenError::ERR_CAPABILITY_NOT_SUPPORT;
+#endif
+}
+
+int32_t AccessTokenKit::ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList)
+{
+#ifdef SPM_DATA_ENABLE
+    LOGI(ATM_DOMAIN, ATM_TAG, "ReconcileHapPathInfoList appNum=%{public}zu.", infoList.size());
+    // Client-side pre-validation mirrors the service contract: 1~50 apps, each
+    // with a valid bundleName and an explicit mode; rejection modifies no data.
+    if (infoList.empty() || infoList.size() > MAX_RECONCILE_APP_NUM) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Invalid app num, appNum=%{public}zu.", infoList.size());
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
+    for (const auto& info : infoList) {
+        if (!DataValidator::IsBundleNameValid(info.bundleName) ||
+            (info.mode != MultipleMode::DEFAULT_OR_MAIN_MODE &&
+            info.mode != MultipleMode::SUB_MODE)) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Invalid params, bundleName=%{public}s, mode=%{public}d.",
+                info.bundleName.c_str(), static_cast<int32_t>(info.mode));
+            return AccessTokenError::ERR_PARAM_INVALID;
+        }
+    }
+    return AccessTokenManagerClient::GetInstance().ReconcileHapPathInfoList(infoList);
+#else
+    LOGW(ATM_DOMAIN, ATM_TAG, "Not support.");
+    return AccessTokenError::ERR_CAPABILITY_NOT_SUPPORT;
 #endif
 }
 
