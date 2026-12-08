@@ -9122,7 +9122,7 @@
             "name": "ohos.permission.MOUNT_HDCDEBUG_PATH",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
-            "availableType": "SYSTEM",
+            "availableType": "NORMAL",
             "since": 20,
             "deprecated": "",
             "provisionEnable": true,
