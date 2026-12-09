@@ -81,7 +81,9 @@ class AsyncVerifyExecutor final {
 public:
     // stateMutex is shared with the owner's context mutex (e.g. BootVerifyScheduler's
     // verifyMutex_) so state updates stay atomic with context reads/writes.
-    explicit AsyncVerifyExecutor(const std::string& name);
+    // checkAppVerifyGate: true (boot) skips the kernel push once the app-verify param is
+    // set; false (reconcile) always pushes.
+    explicit AsyncVerifyExecutor(const std::string& name, bool checkAppVerifyGate = true);
     ~AsyncVerifyExecutor();
 
     AsyncVerifyExecutor(const AsyncVerifyExecutor&) = delete;
@@ -167,6 +169,7 @@ private:
 
 private:
     std::string name_;
+    bool checkAppVerifyGate_;
     HandleBatchCompleteFunc handleBatchCompleteFunc_;
     HandleThreadExitFunc handleThreadExitFunc_;
     int32_t idleExitSeconds_ = 30;

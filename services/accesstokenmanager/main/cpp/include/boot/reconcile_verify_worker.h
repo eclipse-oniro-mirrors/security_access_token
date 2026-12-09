@@ -16,8 +16,11 @@
 #ifndef ACCESS_TOKEN_RECONCILE_VERIFY_WORKER_H
 #define ACCESS_TOKEN_RECONCILE_VERIFY_WORKER_H
 
+#include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -75,12 +78,16 @@ public:
     // without blocking; the executor's lazy worker handles the verify.
     void StartAsyncVerify(const std::vector<ReconcileTask>& tasks);
 
-    // Register the verify-finished judge: the executor invokes it when the async verify
-    // worker thread exits, so the owner can judge whether all verify threads finished.
+    // Register the verify-finished judge: invoked when the worker thread exits.
     void SetVerifyFinishedFunc(std::function<void()> func);
-    // True when the reconcile async verify thread is not running: never spawned, or
-    // exited after the queue drained.
+    // True when the reconcile verify ended: no pending request and the worker not running.
     bool IsVerifyFinished();
+    // Mark/clear a pending reconcile request (pending is true by default).
+    void MarkVerifyPending();
+    void ClearVerifyPending();
+    // Start a one-shot timer: if no reconcile worker starts within timeoutSeconds, clear
+    // the pending marker and run onTimeout.
+    void StartTimeoutTimer(int32_t timeoutSeconds, std::function<void()> onTimeout);
 
 #ifdef ATM_TEST_ENABLE
     // Test-only synchronous entry running the same flow on the caller thread for
@@ -102,6 +109,14 @@ private:
     // Async verify executor: manages the reconcile verify queue with a single lazy
     // worker and 30s idle exit.
     std::unique_ptr<AsyncVerifyExecutor> executor_;
+    // True by default and while a request is accepted but not enqueued yet.
+    std::atomic_bool verifyPending_ = true;
+    // Set when the reconcile worker is spawned; reset at each timer start.
+    std::atomic_bool workerStarted_ = false;
+    // The timer is started at most once.
+    std::atomic_bool timerStarted_ = false;
+    std::mutex timerMutex_;
+    std::condition_variable timerCv_;
 
 #ifdef IS_SUPPORT_HAP_RUNNING
     // Per-app flow: compare with hap_info_table, persist the paths, then trigger the

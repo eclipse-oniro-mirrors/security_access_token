@@ -171,6 +171,8 @@ private:
         const GenericValues& tokenValue, bool isReservedToken,
         const std::vector<BriefPermData>& briefPermData);
     void CompletePendingAppUidReassign();
+    // Persist the reassigned uid row: the verify pipeline never flags a uid-only change.
+    void PersistReassignedTokenUid(AccessTokenID tokenId, const GenericValues& tokenValue);
     std::vector<PendingReassignToken> pendingReassignTokens_;
 #endif
     std::vector<std::string> highPrivilegeBundleList_;

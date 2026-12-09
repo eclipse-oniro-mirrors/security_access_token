@@ -994,9 +994,40 @@ HWTEST_F(BootVerifySchedulerTest, AddSpmDataForBundle002, TestSize.Level1)
     scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
 
     EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
-            GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
+        GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
     EXPECT_EQ(0, GetFakeSpmKernelState().addCallCount);
 }
+
+#ifdef SPM_DATA_ENABLE
+/**
+ * @tc.name: AddSpmDataForBundleAppVerifyGateRole001
+ * @tc.desc: AddSpmDataForBundle skips the kernel push for the gated (boot) pipeline once
+ *           the app-verify param is set, while the ungated (reconcile restore) pipeline
+ *           still pushes the kernel update.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, AddSpmDataForBundleAppVerifyGateRole001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
+    scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+
+    SetParameter(ACCESS_TOKEN_SERVICE_APP_VERIFY_KEY, "1");
+    ASSERT_TRUE(AccessTokenInfoUtils::IsSystemAppVerified());
+    // Boot pipeline (gated): the kernel push is skipped.
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
+        GetBundleModeKey(TEST_BUNDLE_NAME, 0), true));
+    EXPECT_EQ(0, GetFakeSpmKernelState().setCallCount);
+    // Reconcile restore pipeline (ungated): the kernel update is still attempted.
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
+        GetBundleModeKey(TEST_BUNDLE_NAME, 0), false));
+    EXPECT_GE(GetFakeSpmKernelState().setCallCount, 1);
+}
+#endif
 
 #ifdef SPM_DATA_ENABLE
 /**
