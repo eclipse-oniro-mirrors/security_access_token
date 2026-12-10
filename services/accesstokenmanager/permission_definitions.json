@@ -10789,11 +10789,11 @@
         {
             "name": "ohos.permission.DCAS_OTA_PERMISSION",
             "grantMode": "system_grant",
-            "availableLevel": "system_basic",
-            "availableType": "SYSTEM",
-            "since": 24,
+            "availableLevel": "normal",
+            "availableType": "NORMAL",
+            "since": "26.0.0",
             "deprecated": "",
-            "provisionEnable": true,
+            "provisionEnable": false,
             "distributedSceneEnable": false,
             "deviceTypes": ["general"]
         },
