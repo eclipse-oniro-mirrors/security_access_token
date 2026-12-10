@@ -114,6 +114,16 @@ int32_t El5FilekeyManagerClient::QueryAppKeyState(DataLockType type)
     return CallProxyWithRetry(func, __FUNCTION__);
 }
 
+int32_t El5FilekeyManagerClient::LoadUserAppKey(int32_t userId, const LoadOption &option)
+{
+    LoadOptionIdl idlOption;
+    idlOption.isLoadAllKeys = option.isLoadAllKeys;
+    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
+        return proxy->LoadUserAppKey(userId, idlOption);
+    };
+    return CallProxyWithRetry(func, __FUNCTION__);
+}
+
 sptr<El5FilekeyManagerInterface> El5FilekeyManagerClient::GetProxy()
 {
     std::unique_lock<std::mutex> lock(proxyMutex_);

@@ -18,6 +18,7 @@
 
 #include <vector>
 #include "data_lock_type.h"
+#include "el5_filekey_manager_types.h"
 
 namespace OHOS {
 namespace Security {
@@ -39,6 +40,7 @@ public:
     virtual void OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId) = 0;
     virtual void UnInit() = 0;
     virtual void SetStartReason(const std::string& reason) = 0;
+    virtual int32_t LoadUserAppKey(int32_t userId, const LoadOption &option) = 0;
 };
 }  // namespace AccessToken
 }  // namespace Security

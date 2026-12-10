@@ -18,7 +18,10 @@ import("//build/ohos.gni")
 idl_gen_interface("el5_filekey_manager_interface") {
   sources = [ "El5FilekeyManagerInterface.idl" ]
   sources_callback = [ "El5FilekeyCallbackInterface.idl" ]
-  sources_common = [ "data_lock_type.idl" ]
+  sources_common = [
+    "data_lock_type.idl",
+    "el5_filekey_common_idl.idl",
+  ]
   subsystem_name = "security"
   part_name = "access_token"
 }
@@ -43,6 +46,7 @@ ohos_source_set("el5_filekey_manager_proxy") {
   sources = []
   sources += filter_include(output_values, [ "*callback_interface_stub.cpp" ])
   sources += filter_include(output_values, [ "*manager_interface_proxy.cpp" ])
+  sources += filter_include(output_values, [ "*el5_filekey_common_idl.cpp" ])
   public_configs = [ ":efm_innerkits" ]
   deps = [ ":el5_filekey_manager_interface" ]
   external_deps = [
@@ -64,6 +68,7 @@ ohos_source_set("el5_filekey_manager_stub") {
   sources = []
   sources += filter_include(output_values, [ "*callback_interface_proxy.cpp" ])
   sources += filter_include(output_values, [ "*manager_interface_stub.cpp" ])
+  sources += filter_include(output_values, [ "*el5_filekey_common_idl.cpp" ])
   public_configs = [ ":efm_innerkits" ]
   deps = [ ":el5_filekey_manager_interface" ]
   external_deps = [

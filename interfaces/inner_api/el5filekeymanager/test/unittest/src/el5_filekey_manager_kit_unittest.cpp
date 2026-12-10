@@ -196,3 +196,31 @@ HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState002, TestSize.Level1)
     DataLockType type = DataLockType::ALL_DATA;
     ASSERT_EQ(El5FilekeyManagerKit::QueryAppKeyState(static_cast<DataLockType>(type)), EFM_ERR_NO_PERMISSION);
 }
+
+/**
+ * @tc.name: LoadUserAppKey001
+ * @tc.desc: Load user app key without permission.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey001, TestSize.Level1)
+{
+    int32_t userId = 100;
+    LoadOption option;
+    option.isLoadAllKeys = true;
+    ASSERT_NE(El5FilekeyManagerKit::LoadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: LoadUserAppKey002
+ * @tc.desc: Load user app key with invalid userId.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
+{
+    int32_t userId = -1;
+    LoadOption option;
+    option.isLoadAllKeys = false;
+    ASSERT_NE(El5FilekeyManagerKit::LoadUserAppKey(userId, option), EFM_SUCCESS);
+}

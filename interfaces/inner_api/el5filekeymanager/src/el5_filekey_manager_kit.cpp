@@ -64,6 +64,11 @@ int32_t El5FilekeyManagerKit::QueryAppKeyState(DataLockType type)
 {
     return El5FilekeyManagerClient::GetInstance().QueryAppKeyState(type);
 }
+
+int32_t El5FilekeyManagerKit::LoadUserAppKey(int32_t userId, const LoadOption &option)
+{
+    return El5FilekeyManagerClient::GetInstance().LoadUserAppKey(userId, option);
+}
 }  // namespace AccessToken
 }  // namespace Security
 }  // namespace OHOS

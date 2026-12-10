@@ -51,6 +51,7 @@ public:
     int32_t GenerateGroupIDKey(uint32_t uid, const std::string &groupID, std::string &keyId) override;
     int32_t DeleteGroupIDKey(uint32_t uid, const std::string &groupID) override;
     int32_t QueryAppKeyState(DataLockType type) override;
+    int32_t LoadUserAppKey(int32_t userId, const LoadOptionIdl &option) override;
 
     void OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId);
     int32_t SetPolicyScreenLocked();

@@ -104,6 +104,11 @@ public:
         return EFM_SUCCESS;
     }
 
+    int32_t LoadUserAppKey(int32_t userId, const LoadOption &option)
+    {
+        return EFM_SUCCESS;
+    }
+
     int32_t HandleUserCommonEvent(const std::string &eventName, int32_t userId)
     {
         return EFM_SUCCESS;
@@ -627,4 +632,79 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, Unmarshalling001, TestSize.Level1)
     auto info = appKeyInfo.Unmarshalling(parcel);
     ASSERT_EQ(info != nullptr, true);
     ASSERT_EQ(info->bundleName, "ohos.permission.test");
+}
+
+/**
+ * @tc.name: LoadUserAppKey001
+ * @tc.desc: Load user app key, service_ is null.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey001, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = nullptr;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    LoadOptionIdl option;
+    option.isLoadAllKeys = true;
+    ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: LoadUserAppKey002
+ * @tc.desc: Load user app key, service_ is not null.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey002, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    LoadOptionIdl option;
+    option.isLoadAllKeys = true;
+    ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: LoadUserAppKey003
+ * @tc.desc: Load user app key without permission.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey003, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = 100;
+    LoadOptionIdl option;
+    option.isLoadAllKeys = true;
+    ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: LoadUserAppKey004
+ * @tc.desc: Load user app key with invalid userId.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey004, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = -1;
+    LoadOptionIdl option;
+    option.isLoadAllKeys = false;
+    ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_ERR_INVALID_PARAMETER);
 }
