@@ -36,7 +36,6 @@
 #include "libraryloader.h"
 #include "nocopyable.h"
 #include "permission_def.h"
-#include "permission_grant_event.h"
 #include "permission_kernel_utils.h"
 #include "permission_list_state.h"
 #include "permission_list_state_parcel.h"

@@ -354,16 +354,6 @@ void PermissionManager::NotifyWhenPermissionStateUpdated(const std::string& perm
 
     // To notify the client cache to update by resetting paramValue_.
     PermissionChangeNotifier::GetInstance().ParamUpdate(permissionName, flag, false);
-
-    // DFX.
-    PermissionCheckEventInfo eventInfo;
-    eventInfo.code = USER_GRANT_PERMISSION_EVENT;
-    eventInfo.callerTokenId = tokenID;
-    eventInfo.permissionName = permissionName;
-    eventInfo.flag = flag;
-    eventInfo.changeType = changeType;
-    ReportPermissionCheckDetailEvent(eventInfo);
-    grantEvent_.AddEvent(tokenID, permissionName, infoPtr->permUpdateTimestamp_);
 }
 
 int32_t PermissionManager::UpdateTokenPermissionState(const std::shared_ptr<HapTokenInfoInner>& infoPtr,
@@ -408,41 +398,20 @@ int32_t PermissionManager::UpdateMultiTokenPermissionState(
         LOGE(ATM_DOMAIN, ATM_TAG, "Token %{public}u is not exist.", tokenID);
         return AccessTokenError::ERR_TOKENID_NOT_EXIST;
     }
-    HapTokenInfo hapInfo = infoPtr->GetHapInfoBasic();
     ClearThreadErrorMsg();
 
     int32_t ret = RET_SUCCESS;
     bool isUpdateSuccess = false;
     for (const std::string &permissionName : permissionList) {
-        UpdatePermissionInfo updateInfo;
-        updateInfo.sceneCode = CommonSceneCode::AT_COMMON_START;
-        updateInfo.tokenId = tokenID;
-        updateInfo.userID = hapInfo.userID;
-        updateInfo.bundleName = hapInfo.bundleName;
-        updateInfo.instIndex = hapInfo.instIndex;
-        updateInfo.permissionName = permissionName;
-        updateInfo.permissionFlag = flag;
-        updateInfo.grantedFlag = isGranted;
-        ReportUpdatePermissionEvent(updateInfo);
-
         ret = UpdateTokenPermissionState(infoPtr, tokenID, permissionName, isGranted, flag, needKill);
         if (ret != RET_SUCCESS) {
             break;
         }
 
         isUpdateSuccess = true;
-
-        updateInfo.permissionFlag = flag;
-        uint32_t newFlag = flag;
-        if (GetPermissionFlag(tokenID, permissionName, newFlag) == RET_SUCCESS) {
-            updateInfo.permissionFlag = newFlag;
-        }
-        updateInfo.sceneCode = CommonSceneCode::AT_COMMON_FINISH;
-        ReportUpdatePermissionEvent(updateInfo);
-        ReportSysCommonEventError(static_cast<int32_t>(isGranted ?
-            IAccessTokenManagerIpcCode::COMMAND_GRANT_PERMISSION :
-            IAccessTokenManagerIpcCode::COMMAND_REVOKE_PERMISSION), ret);
     }
+
+    ClearThreadErrorMsg();
 
     if (isUpdateSuccess) {
         PermissionChangeNotifier::GetInstance().ParamFlagUpdate();
@@ -679,29 +648,9 @@ int32_t PermissionManager::CheckAndUpdatePermissionInner(AccessTokenID tokenID, 
     }
     ClearThreadErrorMsg();
 
-    UpdatePermissionInfo updateInfo;
-    updateInfo.sceneCode = CommonSceneCode::AT_COMMON_START;
-    updateInfo.tokenId = tokenID;
-    updateInfo.userID = hapInfo.userID;
-    updateInfo.bundleName = hapInfo.bundleName;
-    updateInfo.instIndex = hapInfo.instIndex;
-    updateInfo.permissionName = permissionName;
-    updateInfo.permissionFlag = flag;
-    updateInfo.grantedFlag = isGranted;
-    ReportUpdatePermissionEvent(updateInfo);
-
     ret = CheckAndUpdatePermission(tokenID, permissionName, isGranted, flag, killProcess);
 
-    uint32_t newFlag = flag;
-    if (ret == RET_SUCCESS && GetPermissionFlag(tokenID, permissionName, newFlag) == RET_SUCCESS) {
-        flag = newFlag;
-    }
-
-    updateInfo.sceneCode = CommonSceneCode::AT_COMMON_FINISH;
-    updateInfo.permissionFlag = flag;
-    ReportUpdatePermissionEvent(updateInfo);
-    ReportSysCommonEventError(static_cast<int32_t>(isGranted ? IAccessTokenManagerIpcCode::COMMAND_GRANT_PERMISSION :
-        IAccessTokenManagerIpcCode::COMMAND_REVOKE_PERMISSION), ret);
+    ClearThreadErrorMsg();
     return ret;
 }
 
@@ -980,11 +929,6 @@ bool PermissionManager::LocationPermissionSpecialHandle(
         return false;
     }
     return GetLocationPermissionState(tokenID, reqPermList, permsList, apiVersion, locationIndex);
-}
-
-void PermissionManager::NotifyPermGrantStoreResult(bool result, uint64_t timestamp)
-{
-    grantEvent_.NotifyPermGrantStoreResult(result, timestamp);
 }
 
 void PermissionManager::NotifyUpdatedPermList(const std::vector<std::string>& grantedPermListBefore,

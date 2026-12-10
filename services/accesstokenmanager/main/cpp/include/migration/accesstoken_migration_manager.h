@@ -53,7 +53,10 @@ public:
     int32_t FinishMigration();
     int32_t CheckMigratedUidSet(const std::set<int32_t>& totalAppUids, std::set<int32_t>& unreceivedAppUids);
     bool IsMigrationCompleted() const;
-    void Initialize();
+    // Settles the migration state: fast-path the persisted completion flag, otherwise mark
+    // completion for an empty access_token db with no bms db (nothing to migrate). The
+    // caller passes the already-queried hap token table emptiness to avoid a second read.
+    void Initialize(bool isHapTokenTableEmpty);
     void SetNeedPostVerify(bool need);
     bool IsNeedPostVerify() const;
     void TryPostVerify();

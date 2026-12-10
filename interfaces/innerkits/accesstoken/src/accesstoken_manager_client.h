@@ -121,6 +121,8 @@ public:
         MultipleMode mode, std::vector<TrustedBundleInfo>& bundleInfo);
     int32_t GetCachePolicyBySessionId(int32_t sessionId, const std::string& bundleName,
         BundlePolicyInfo& bundlePolicyInfo);
+    int32_t GetHapTokenIdentityList(std::vector<HapTokenIdentity>& infos);
+    int32_t ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList);
 #endif
     ATokenTypeEnum GetTokenType(AccessTokenID tokenID);
     AccessTokenIDEx GetHapTokenID(int32_t userID, const std::string& bundleName, int32_t instIndex);
@@ -164,7 +166,8 @@ public:
     int32_t ResetDatabaseRecoveryStatus();
     void DumpTokenInfo(const AtmToolsParamInfo& info, std::string& dumpInfo);
     int32_t GetVersion(uint32_t& version);
-    int32_t IsSupportedPermission(const std::string& permissionName, bool& result);
+    int32_t GetPermissionDefinitionExt(std::vector<uint16_t>& permCodeList);
+    int32_t SyncExtPermissionDefinitionOnce();
     void OnRemoteDiedHandle();
     void OnAddAccessTokenSa();
     int32_t SetPermDialogCap(const HapBaseInfo& hapBaseInfo, bool enable);
@@ -182,7 +185,8 @@ public:
     int32_t StoreSecCompEnhanceKey(const SecCompEnhanceKey& enhanceKey);
     int32_t GetSecCompEnhanceKey(SecCompEnhanceKey& enhanceKey);
 #endif // SECURITY_COMPONENT_ENHANCE_ENABLE
-    int32_t SetSecCompEnhanceStatus(bool isEnable);
+    int32_t PrepareSecCompEnhance();
+    int32_t RestoreSecCompEnhance();
     int32_t QueryStatusByPermission(const std::vector<uint32_t>& permCodeList,
         std::vector<PermissionStatus>& permissionInfoList, bool onlyHap);
     int32_t QueryStatusByTokenID(const std::vector<AccessTokenID>& tokenIDList,
@@ -199,13 +203,6 @@ public:
         const std::vector<AccessTokenID>& targetList,
         std::vector<AutomationControlAccessDecision>& decisionResults);
 #endif
-
-    int32_t GetCliPermissionRequestInfo(
-        const std::string& agentID, const std::vector<CliInfo>& cliInfoList, PermissionDialogResult& result);
-    int32_t GetCliPermissions(AccessTokenID hostTokenID, const std::string& agentID,
-        const std::vector<CliInfo>& cliInfoList, CliPermissionsResult& result);
-    int32_t GenerateCliAuthResult(AccessTokenID hostTokenID, const std::string& agentID,
-        const std::vector<CliAuthInfo>& authInfoList, ToolAuthResult& result);
 
 private:
     AccessTokenManagerClient();
@@ -232,6 +229,9 @@ private:
     std::map<std::shared_ptr<PermStateChangeCallbackCustomize>, PermStateChangeCallbackInfo> callbackMap_;
     std::atomic<bool> isSubscribeSA_ = false;
     std::atomic<bool> nativeTokenSpmSupport_ = true;
+
+    std::mutex permMapSyncMutex_;
+    std::atomic<bool> extPermDefSynced_ = false;
 
 #ifdef TOKEN_SYNC_ENABLE
     std::mutex tokenSyncCallbackMutex_;

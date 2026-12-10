@@ -66,9 +66,6 @@ public:
         std::vector<GenericValues>& valueList) const;
     void GeneratePermStateValues(const std::vector<GenericValues>& oldPermStateValues,
         std::vector<GenericValues>& permStateValues) const;
-    int RestoreHapTokenInfo(AccessTokenID tokenId, const GenericValues& tokenValue,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes);
 
     uint32_t GetReqPermissionSize();
     HapTokenInfo GetHapInfoBasic() const;
@@ -110,12 +107,9 @@ public:
     static bool IsPermissionGrantedWithSecComp(AccessTokenID tokenID, const std::string& permissionName);
     static int32_t GetApiVersion(int32_t apiVersion);
 
-    uint64_t permUpdateTimestamp_;
-
 private:
     void StoreHapBasicInfo(std::vector<GenericValues>& valueList) const;
     void TranslationIntoGenericValues(GenericValues& outGenericValues) const;
-    int RestoreHapTokenBasicInfo(const GenericValues& inGenericValues);
     bool UpdateStatesToDB(AccessTokenID tokenID, std::vector<PermissionStatus>& stateChangeList);
     int32_t GetPermissionStateListInner(std::vector<PermissionStatus>& permList) const;
 

@@ -18,6 +18,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -25,9 +26,11 @@
 #include <vector>
 
 #include "access_token.h"
+#include "async_verify_executor.h"
 #include "access_token_db_operator.h"
 #include "accesstoken_id_manager.h"
 #include "accesstoken_info_manager.h"
+#include "hap_token_info.h"
 
 #ifdef IS_SUPPORT_HAP_RUNNING
 #include "app_verify_adapter.h"
@@ -46,14 +49,7 @@ namespace Security {
 namespace AccessToken {
 
 #ifdef IS_SUPPORT_HAP_RUNNING
-struct VerifiedBundleState final {
-    std::string bundleName;
-    bool needUpdateSignInfo = false;
-    bool needPersistHapInfo = false;
-    bool needPersistPermState = false;
-    bool needUpdateExtendPerm = false;
-    bool needUpdateUndefineInfo = false;
-};
+// VerifiedBundleState is defined in bundle_verify_helper.h (via async_verify_executor.h).
 
 class AddSpmDataTask;
 #endif
@@ -69,16 +65,45 @@ public:
 
     int32_t VerifyBundleSignInfoWhenStart(uint32_t& hapSize);
     void StartVerifyNormalBundleListAsync();
+    // Register the verify-finished judge: the executor invokes it when the async verify
+    // worker thread exits; the empty-batch path invokes it directly (no worker spawns).
+    void SetVerifyFinishedFunc(std::function<void()> func);
+    // True when the async verify thread is not running: never spawned, or exited after
+    // the queue drained (batch-complete already ran).
+    bool IsVerifyFinished();
     int32_t PreVerifyBundle(const std::string& bundleName);
     int32_t PreVerifyBundle(const std::string& bundleName, int32_t instIndex);
     int32_t PreVerifyBundle(uint32_t tokenID);
     // Overload by appUid: triggers pre-verification for the bundle whose cached token matches the given appUid.
     int32_t PreVerifyBundle(int32_t appUid);
 
+    // ==== Reconcile support: read-only access to boot async verify state ====
+    // True when boot async verify fully completed or not enabled — serve from the cache.
+    bool IsBootAsyncVerifyCompleted() const;
+
+    // Identity snapshot from the boot verify context: true with the snapshot while the
+    // boot async verify is running; false once closed — the caller serves from the cache.
+    bool GetBootVerifyTokenIdentities(std::vector<HapTokenIdentity>& infos);
+
+    // Get the shared async verify executor for conflict coordination and priority pre-verify.
+    AsyncVerifyExecutor& GetExecutor();
+    // Get the shared verify context (batch verify writes, async executor reads).
+    VerifyContext& GetContext();
+    // Batch claim of the boot async verify state for the reconcile flow: claims every key
+    // that is not in-flight right away, waits (bounded, per key) for the in-flight ones and
+    // retries only those; false when some key is still in-flight after the bounded rounds.
+    // Claimed keys are marked settled so the boot worker skips them.
+    bool CheckAndSetVerifyState(const std::vector<std::string>& keys);
+
 #ifdef IS_SUPPORT_HAP_RUNNING
 private:
-    static std::vector<DelInfo> BuildDeleteInfos(const std::vector<BundleSignInfo>& infos);
+    // Drives reconcile-triggered single-bundle verification: path comparison and conflict
+    // coordination against the boot verify state markers. Existing batch flow untouched.
+    friend class ReconcileVerifyWorker;
     int32_t LoadVerifyDataFromDb();
+    // Boot-time database recovery: rebuild from the bms db when the hap token table is
+    // empty; reloads the verify context from the rebuild results.
+    void TryRebuildDatabaseIfNeeded();
     void InitBundleVerifyContext(const std::vector<GenericValues>& hapTokenRes,
         const std::vector<GenericValues>& permStateRes, const std::vector<GenericValues>& extendedPermRes);
     void ClearBundleVerifyContext();
@@ -89,13 +114,15 @@ private:
     void InitHapTokenContext(const std::vector<GenericValues>& hapTokenRes,
         const std::map<AccessTokenID, std::vector<GenericValues>>& permStateMap,
         const std::map<AccessTokenID, std::vector<GenericValues>>& extendedPermMap);
+    // Consume a reserved token row from the db read: registers the reserved info and
+    // defers the duplicate-uid case. True when the row is reserved (caller skips it).
+    bool ConsumeReservedToken(const std::string& bundleName, AccessTokenID tokenId,
+        const GenericValues& tokenValue);
     bool InitSingleHapTokenContext(const GenericValues& tokenValue,
         const std::map<AccessTokenID, std::vector<GenericValues>>& permStateMap,
         const std::map<AccessTokenID, std::vector<GenericValues>>& extendedPermMap);
     static bool BuildHapTokenInfoItemFromDb(AccessTokenID tokenId, const GenericValues& tokenValue,
         HapTokenInfoItem& hapTokenInfoItem);
-    static void BuildBriefPermDataFromDb(const std::vector<GenericValues>& permStateValues,
-        std::vector<BriefPermData>& briefPermData);
     int32_t InitPermissionList(HapPolicy& policy, BundleParam& bundleParam, HapInfoCheckResult& result);
     void UpdateBundleVerifyContext(const std::string& bundleName, AccessTokenID tokenId,
         const GenericValues& tokenValue, const std::vector<BriefPermData>& briefPermData);
@@ -107,85 +134,70 @@ private:
         const std::vector<GenericValues>& permStateRes, const std::vector<GenericValues>& extendedPermRes,
         const std::vector<GenericValues>& hapInfoRes);
     int32_t InitBundleSignInfoMapFromResults(const std::vector<GenericValues>& results);
-    void VerifyNormalBundleListAsync();
+    void HandleNormalBundleVerifiyFinish();
     bool IsAllBundlesVerified() const;
-    int32_t BuildVerifyBundleData(const std::string& key, BundleSignInfo& signInfo, bool isPreVerify = false);
-    int32_t VerifyBundleWithState(const std::string& key, bool isPreVerify = false);
     void VerifyBundleList(std::atomic_size_t& nextBundleIndex,
         std::map<std::string, VerifiedBundleState>& stateMap);
     int32_t VerifySingleBundle(const std::string& key, BundleSignInfo& updatedInfo,
         VerifiedBundleState& state);
-    int32_t VerifyHapsSignInfo(const std::string& key, const BundleSignInfo& updatedInfo,
-        std::vector<TrustedBundleInfoInner>& trustedInfos, std::vector<uint32_t>& changedIndexList);
-    void UpdateVerifiedSignInfo(const std::string& key, BundleSignInfo& updatedInfo,
-        const std::vector<uint32_t>& changedIndexList, const std::vector<TrustedBundleInfoInner>& trustedInfos,
-        VerifiedBundleState& state);
-    int32_t ReconcileVerifiedBundleCache(const std::string& key, const HapPolicy& policy,
-        const BundleParam& param, std::vector<TrustedBundleInfoInner>& trustedInfos,
-        VerifiedBundleState& state);
-    void ReconcileHapTokenInfo(AccessTokenID tokenId, const BundleParam& param, const HapPolicy& policy,
-        VerifiedBundleState& state);
-    void ReconcilePermData(AccessTokenID tokenId, const std::shared_ptr<BundleInfoInner>& bundleInfo,
-        const std::string& bundleName, std::vector<TrustedBundleInfoInner>& trustedInfos,
-        VerifiedBundleState& state);
-    void ReconcileExtendPerm(AccessTokenID tokenId, const std::vector<PermissionWithValue>& fixedExtendPerms,
-        VerifiedBundleState& state);
-    void ReconcileUndefPerm(AccessTokenID tokenId, const std::vector<GenericValues>& undefValues,
-        VerifiedBundleState& state);
-    int32_t BuildSpmParams(const std::string& key, BundleNoCachedInfo& noCachedInfo,
-        std::vector<HapTokenInfo>& hapInfoCache, std::vector<std::vector<BriefPermData>>& permBriefDataListCache,
-        std::vector<std::vector<PermissionWithValue>>& extendPermListCache, std::vector<SpmDataParam>& params);
     bool ShouldSkipVerifyLocked(const std::string& key) const;
     void FinishSkippedBundleVerifyLocked(const std::string& key);
-    int32_t AddSpmDataAndCommitCache(
-        const std::string& key, const VerifiedBundleState& state);
-    int32_t AddSpmDataForBundle(const std::string& key);
-    int32_t GetBundleTokenIds(const std::string& key, std::vector<AccessTokenID>& tokenIds);
-    int32_t BuildVerifiedBundlePersistInfo(const std::string& key, const VerifiedBundleState& state,
-        std::vector<DelInfo>& delInfoVec, std::vector<AddInfo>& addInfoVec);
-    void BuildBundlePersistInfos(AccessTokenID tokenId, const VerifiedBundleState& state,
-        std::vector<DelInfo>& delInfoVec, std::vector<AddInfo>& addInfoVec);
-    void BuildSignInfoPersistInfo(
-        const std::string& key, std::vector<DelInfo>& delInfoVec, std::vector<AddInfo>& addInfoVec);
-    int32_t PersistVerifiedBundleState(const std::string& key, const VerifiedBundleState& state);
-    int32_t PersistVerifiedBundleStates(
-        const std::vector<std::pair<std::string, VerifiedBundleState>>& bundleStates);
-    void FinishCommitBundleVerifyLocked(const std::string& key);
     bool PrepareBundleForBatchVerifyLocked(const std::string& key, BundleSignInfo& updatedInfo);
     void HandleVerifyBundleFailure(const std::string& key, int32_t ret);
-    void CommitBundleCacheLocked(const std::string& key);
     void ChangeTokenIdToUntrustedStatus(const std::string& key);
     static bool IsPermissionValid(int32_t hapApl, const PermissionBriefDef& data,
         const std::string& value, bool isAcl);
-    static void UpdateBundleSignInfoByTrustedInfos(BundleSignInfo& signInfo,
-        const std::vector<uint32_t>& changedIndexList,
-        const std::vector<TrustedBundleInfoInner>& trustedInfos);
     void VerifyHighPrivilegeBundleList(std::map<std::string, VerifiedBundleState>& stateMap);
     void RunHighPrivilegeBundleVerifyTasks(std::vector<std::map<std::string, VerifiedBundleState>>& stateGroups);
     void HandleHighPrivilegeBundleSpmData(const std::map<std::string, VerifiedBundleState>& stateMap);
+    // Move all verify data from the scheduler's context to the executor's context.
+    void MoveVerifyDataToExecutor();
+
+    // Register a first-seen positive appUid; false when taken — the caller defers the token.
     bool InitHapInfoAppUid(const std::string& bundleName, AccessTokenID tokenId, int32_t appUid);
-    int32_t PreVerifyBundleInner(const std::string& key);
-    BootVerifyScheduler() = default;
+#ifdef SPM_DATA_ENABLE
+    // Deferred duplicate-uid tokens collected during the db read; reassignment runs in
+    // CompletePendingAppUidReassign after every uid is registered.
+    struct PendingReassignToken {
+        std::string bundleName;
+        AccessTokenID tokenId;
+        int32_t userId = 0;
+        int32_t oldAppUid = 0;
+        bool isReservedToken = false;
+        GenericValues tokenValue;
+        std::vector<BriefPermData> briefPermData;
+    };
+    void DeferDuplicateAppUidToken(const std::string& bundleName, AccessTokenID tokenId,
+        const GenericValues& tokenValue, bool isReservedToken,
+        const std::vector<BriefPermData>& briefPermData);
+    void CompletePendingAppUidReassign();
+    // Persist the reassigned uid row: the verify pipeline never flags a uid-only change.
+    void PersistReassignedTokenUid(AccessTokenID tokenId, const GenericValues& tokenValue);
+    std::vector<PendingReassignToken> pendingReassignTokens_;
+#endif
+    std::vector<std::string> highPrivilegeBundleList_;
+    std::vector<std::string> normalBundleList_;
+    // The staged pre-auth entries are read in place by ReconcilePermData, cleared with the
+    // verify context or overwritten by a newer stage for the same key.
+        std::atomic_bool isAllHapBundlesVerified_ = false;
+    std::atomic_bool migrationCompleted_ = false;
+    std::set<int32_t> appUidSet_;
+#else
+private:
+#endif
+    BootVerifyScheduler();
     ~BootVerifyScheduler() = default;
     DISALLOW_COPY_AND_MOVE(BootVerifyScheduler);
 
-    std::vector<std::string> highPrivilegeBundleList_;
-    std::vector<std::string> normalBundleList_;
-    std::map<int, HapTokenInfoItem> hapTokenInfoMap_;
-    std::map<std::string, std::shared_ptr<BundleInfoInner>> bundleInfoMap_;
-    std::map<std::string, BundleNoCachedInfo> bundleNoCachedInfoMap_;
-    std::map<uint32_t, std::vector<BriefPermData>> requestedPermData_;
-    std::map<AccessTokenID, std::vector<PermissionWithValue>> extendedPermMap_;
-    std::map<AccessTokenID, std::vector<GenericValues>> undefinedPermMap_;
-    std::map<std::string, BundleSignInfo> bundleSignInfoMap_;
-    std::map<std::string, bool> isVerifiedMap_;
-    std::map<std::string, bool> isVerifyingMap_;
-    std::atomic_bool isAllHapBundlesVerified_ = false;
-    std::atomic_bool migrationCompleted_ = false;
-    std::mutex verifyMutex_;
-    std::condition_variable verifyCondition_;
-    std::set<int32_t> appUidSet_;
-#endif
+    // Common members (both variants): the shared executor and verify context. The executor
+    // manages the async normal-bundle verify queue and releases the context once drained.
+    std::unique_ptr<AsyncVerifyExecutor> executor_;
+    // The registered verify-finished judge, kept to invoke it on the empty-batch path
+    // where no worker thread ever spawns. Owned by the Initialize thread flow.
+    std::function<void()> handleVerifyFinishedFunc_;
+    // The scheduler's verify context: holds all data during boot load and batch verify; the
+    // whole-map migration then moves it into the executor's context for the async verify.
+    VerifyContext context_;
 };
 } // namespace AccessToken
 } // namespace Security

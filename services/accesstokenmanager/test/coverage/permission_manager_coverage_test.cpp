@@ -303,55 +303,6 @@ HWTEST_F(PermissionManagerCoverageTest, SetPermDialogCapRollback001, TestSize.Le
 }
 
 /**
- * @tc.name: RestorePermissionPolicy001
- * @tc.desc: PermissionPolicySet::RestorePermissionPolicy function test
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(PermissionManagerCoverageTest, RestorePermissionPolicy001, TestSize.Level4)
-{
-    GenericValues value1;
-    value1.Put(TokenFiledConst::FIELD_TOKEN_ID, RANDOM_TOKENID);
-    value1.Put(TokenFiledConst::FIELD_PERMISSION_NAME, "ohos.permission.CAMERA");
-    value1.Put(TokenFiledConst::FIELD_GRANT_STATE, static_cast<PermissionState>(3));
-    value1.Put(TokenFiledConst::FIELD_GRANT_FLAG, PermissionFlag::PERMISSION_DEFAULT_FLAG);
-
-    AccessTokenID tokenId = RANDOM_TOKENID;
-    std::vector<GenericValues> permStateRes1;
-    permStateRes1.emplace_back(value1);
-    std::vector<GenericValues> extendedPermRes1;
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>> permStateMap1;
-    permStateMap1[tokenId] = permStateRes1;
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>> extendedPermMap1;
-    PermissionDataBrief::GetInstance().RestorePermissionBriefData(
-        tokenId, permStateMap1, extendedPermMap1); // ret != RET_SUCCESS
-    std::vector<BriefPermData> briefPermDataList;
-    ASSERT_EQ(RET_SUCCESS, PermissionDataBrief::GetInstance().GetBriefPermDataByTokenId(tokenId, briefPermDataList));
-
-    GenericValues value2;
-    value2.Put(TokenFiledConst::FIELD_TOKEN_ID, RANDOM_TOKENID);
-    value2.Put(TokenFiledConst::FIELD_PERMISSION_NAME, "ohos.permission.CAMERA");
-    value2.Put(TokenFiledConst::FIELD_GRANT_STATE, PermissionState::PERMISSION_DENIED);
-    value2.Put(TokenFiledConst::FIELD_GRANT_FLAG, PermissionFlag::PERMISSION_DEFAULT_FLAG);
-    GenericValues value3;
-    value3.Put(TokenFiledConst::FIELD_TOKEN_ID, RANDOM_TOKENID);
-    value3.Put(TokenFiledConst::FIELD_PERMISSION_NAME, "ohos.permission.MICROPHONE");
-    value3.Put(TokenFiledConst::FIELD_GRANT_STATE, PermissionState::PERMISSION_DENIED);
-    value3.Put(TokenFiledConst::FIELD_GRANT_FLAG, PermissionFlag::PERMISSION_DEFAULT_FLAG);
-
-    std::vector<GenericValues> permStateRes2;
-    permStateRes2.emplace_back(value2);
-    permStateRes2.emplace_back(value3);
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>> permStateMap2;
-    permStateMap2[tokenId] = permStateRes2;
-    briefPermDataList.clear();
-    PermissionDataBrief::GetInstance().RestorePermissionBriefData(tokenId,
-        permStateMap2, extendedPermMap1); // state.permissionName == iter->permissionName
-    ASSERT_EQ(RET_SUCCESS, PermissionDataBrief::GetInstance().GetBriefPermDataByTokenId(tokenId, briefPermDataList));
-    ASSERT_EQ(static_cast<uint32_t>(2), briefPermDataList.size());
-}
-
-/**
  * @tc.name: AddBriefPermData001
  * @tc.desc: PermissionDataBrief::AddBriefPermData function test
  * @tc.type: FUNC

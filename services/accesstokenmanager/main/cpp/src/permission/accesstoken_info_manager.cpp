@@ -89,11 +89,10 @@ static const int MAX_PTHREAD_NAME_LEN = 15; // pthread name max length
 static const char* ACCESS_TOKEN_PACKAGE_NAME = "ohos.security.distributed_token_sync";
 #endif
 static constexpr uint32_t TOKEN_ID_LOWMASK = 0xffffffff;
+// The upper 32 bits of the full token id are tokenAttr; the low 32 bits are the token id.
+static constexpr int32_t TOKEN_ATTR_SHIFT_BITS = 32;
 static constexpr int32_t DEFAULT_MAX_QUERY_RESULT_SIZE = ACCESS_TOKEN_DEFAULT_MAX_QUERY_RESULT_SIZE;
 static constexpr int32_t DEFAULT_SUBPROFILE_INDEX = -1;
-const std::string BMS_DB_DIR_PATH = "/data/service/el1/public/bms/bundle_manager_service/";
-const std::string BMS_DB_FILE_NAME = "bmsdb.db";
-const std::string BMS_SLAVE_DB_FILE_NAME = "bmsdb_slave.db";
 
 void ClearNonPersistedUserPolicyFlags(std::vector<GenericValues>& permStateValues)
 {
@@ -260,33 +259,6 @@ void AddGrantedHapPermsToKernel(AccessTokenID tokenId)
     (void)PermissionKernelUtils::AddHapPermToKernel(tokenId, opCodeList);
 }
 
-void ReportRestoredHapToken(const std::shared_ptr<HapTokenInfoInner>& hap, AccessTokenID tokenId,
-    AccessTokenID oriTokenId)
-{
-    AccessTokenIDEx tokenIdEx = {0};
-    tokenIdEx.tokenIdExStruct.tokenID = tokenId;
-    tokenIdEx.tokenIdExStruct.tokenAttr = hap->GetAttr();
-
-    HapDfxInfo dfxInfo;
-    dfxInfo.sceneCode = AddHapSceneCode::INIT;
-    dfxInfo.tokenId = tokenId;
-    dfxInfo.oriTokenId = oriTokenId;
-    dfxInfo.tokenIdEx = tokenIdEx;
-    dfxInfo.userID = hap->GetUserID();
-    dfxInfo.bundleName = hap->GetBundleName();
-    dfxInfo.instIndex = hap->GetInstIndex();
-    ReportSysEventAddHap(RET_SUCCESS, dfxInfo, false);
-}
-
-void GroupValuesByTokenId(std::vector<GenericValues>& values,
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>>& groupedMap)
-{
-    for (GenericValues& value : values) {
-        AccessTokenID tokenId = static_cast<AccessTokenID>(value.GetInt(TokenFiledConst::FIELD_TOKEN_ID));
-        groupedMap[tokenId].emplace_back(std::move(value));
-    }
-    values.clear();
-}
 }
 
 int32_t AccessTokenInfoManager::FindPermissionByNameFromDb(const std::vector<uint32_t>& permCodeList,
@@ -532,12 +504,26 @@ void AccessTokenInfoManager::LoadPermissionDefinitionExt(ConfigPolicyLoaderInter
             "Failed to get permission definition extension");
         return;
     }
+    std::vector<uint16_t> extPermCodeList;
     for (const auto& permissionName : permissions) {
         if (!SetPermissionBriefEnabled(permissionName, true)) {
             LOGW(ATM_DOMAIN, ATM_TAG,
                 "Permission in ext file is invalid %{public}s.", permissionName.c_str());
+            continue;
+        }
+        uint32_t permCode = 0;
+        if (TransferPermissionToOpcode(permissionName, permCode)) {
+            extPermCodeList.emplace_back(static_cast<uint16_t>(permCode));
         }
     }
+    std::unique_lock<std::shared_mutex> lock(extPermCodeListLock_);
+    extPermCodeList_ = std::move(extPermCodeList);
+}
+
+void AccessTokenInfoManager::GetExtPermCodeList(std::vector<uint16_t>& permCodeList)
+{
+    std::shared_lock<std::shared_mutex> lock(extPermCodeListLock_);
+    permCodeList = extPermCodeList_;
 }
 
 void AccessTokenInfoManager::AddReservedHapInfoFromDbValues(const GenericValues& tokenValue, bool& isReservedToken)
@@ -573,132 +559,6 @@ void AccessTokenInfoManager::InitDmCallback(void)
     initThread.detach();
 }
 #endif
-
-int32_t AccessTokenInfoManager::AddHapInfoToCache(const GenericValues& tokenValue,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes)
-{
-    if (AccessTokenInfoUtils::CheckSpecifiedFlag(
-        tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ATTR), TOKEN_RESERVED_FLAG)) {
-        return RestoreReservedHapTokenToCache(tokenValue);
-    }
-
-    return RestoreActiveHapTokenToCache(tokenValue, permStateRes, extendedPermRes);
-}
-
-int32_t AccessTokenInfoManager::RestoreReservedHapTokenToCache(const GenericValues& tokenValue)
-{
-    AccessTokenID tokenId = static_cast<AccessTokenID>(tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ID));
-    int32_t instIndex = tokenValue.GetInt(TokenFiledConst::FIELD_INST_INDEX);
-    int32_t userId = tokenValue.GetInt(TokenFiledConst::FIELD_USER_ID);
-    std::string bundle = tokenValue.GetString(TokenFiledConst::FIELD_BUNDLE_NAME);
-    AddReservedHapTokenId(userId, bundle, instIndex, tokenId);
-    LOGI(ATM_DOMAIN, ATM_TAG, "Restore reserved hap token %{public}u bundle name %{public}s user %{public}d,"
-        "inst %{public}d ok!", tokenId, bundle.c_str(), userId, instIndex);
-    return RET_SUCCESS;
-}
-
-int32_t AccessTokenInfoManager::RestoreActiveHapTokenToCache(const GenericValues& tokenValue,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes)
-{
-    AccessTokenID tokenId = static_cast<AccessTokenID>(tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ID));
-    std::string bundle = tokenValue.GetString(TokenFiledConst::FIELD_BUNDLE_NAME);
-    int32_t result = AccessTokenIDManager::GetInstance().RegisterTokenId(tokenId, TOKEN_HAP);
-    if (result != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "TokenId %{public}u add id failed, error=%{public}d.", tokenId, result);
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR,
-            "RegisterTokenId fail, " + bundle + std::to_string(tokenId), result);
-        return result;
-    }
-    std::shared_ptr<HapTokenInfoInner> hap = std::make_shared<HapTokenInfoInner>();
-    result = hap->RestoreHapTokenInfo(tokenId, tokenValue, permStateRes, extendedPermRes);
-    if (result != RET_SUCCESS) {
-        AccessTokenIDManager::GetInstance().ReleaseTokenId(tokenId);
-        LOGE(ATM_DOMAIN, ATM_TAG, "TokenId %{public}u restore failed.", tokenId);
-        return result;
-    }
-
-    AccessTokenID oriTokenId = 0;
-    if ((result = AddHapTokenInfo(hap, oriTokenId)) != RET_SUCCESS) {
-        AccessTokenIDManager::GetInstance().ReleaseTokenId(tokenId);
-        LOGE(ATM_DOMAIN, ATM_TAG, "TokenId %{public}u add failed.", tokenId);
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR,
-            "AddHapTokenInfo fail, " + bundle + std::to_string(tokenId), result);
-        return result;
-    }
-
-    ReportRestoredHapToken(hap, tokenId, oriTokenId);
-    LOGI(ATM_DOMAIN, ATM_TAG, "Restore hap token %{public}u bundle name %{public}s user %{public}d,"
-        " permSize %{public}d, inst %{public}d ok!",
-        tokenId, hap->GetBundleName().c_str(), hap->GetUserID(), hap->GetReqPermissionSize(), hap->GetInstIndex());
-
-    return RET_SUCCESS;
-}
-
-void AccessTokenInfoManager::InitHapTokenInfos(uint32_t& hapSize, std::map<int32_t, TokenIdInfo>& tokenIdAplMap)
-{
-    GenericValues conditionValue;
-    std::vector<GenericValues> hapTokenRes;
-    std::vector<GenericValues> permStateRes;
-    std::vector<GenericValues> extendedPermRes;
-    int32_t ret = AccessTokenDbOperator::Find(AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, conditionValue, hapTokenRes);
-    if (ret != RET_SUCCESS) {
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR, "Load hap from db fail.", ret);
-        return;
-    }
-    ret = AccessTokenDbOperator::Find(AtmDataType::ACCESSTOKEN_PERMISSION_STATE, conditionValue, permStateRes);
-    if (ret != RET_SUCCESS) {
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR, "Load perm state from db fail.", ret);
-        return;
-    }
-    ret = AccessTokenDbOperator::Find(AtmDataType::ACCESSTOKEN_PERMISSION_EXTEND_VALUE, conditionValue,
-        extendedPermRes);
-    if (ret != RET_SUCCESS) {
-        ReportSysEventServiceStartError(INIT_HAP_TOKENINFO_ERROR, "Load exetended value from db fail.", ret);
-        return;
-    }
-    // group perm state and extended values by token id once, avoid full table scan for each token
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>> permStateMap;
-    GroupValuesByTokenId(permStateRes, permStateMap);
-    std::unordered_map<AccessTokenID, std::vector<GenericValues>> extendedPermMap;
-    GroupValuesByTokenId(extendedPermRes, extendedPermMap);
-    for (const GenericValues& tokenValue : hapTokenRes) {
-        int32_t tokenId = tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ID);
-        TokenIdInfo tokenIdInfo;
-        tokenIdInfo.apl = tokenValue.GetInt(TokenFiledConst::FIELD_APL);
-        tokenIdInfo.isSystemApp = AccessTokenInfoUtils::CheckSpecifiedFlag(
-            tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ATTR), SYSTEM_APP_FLAG);
-        ret = AddHapInfoToCache(tokenValue, permStateMap, extendedPermMap);
-        if (ret != RET_SUCCESS) {
-            continue;
-        }
-        hapSize++;
-        tokenIdAplMap[tokenId] = tokenIdInfo;
-    }
-    CheckHapDataEmpty(hapSize, {BMS_DB_DIR_PATH + BMS_DB_FILE_NAME, BMS_DB_DIR_PATH + BMS_SLAVE_DB_FILE_NAME});
-}
-
-void AccessTokenInfoManager::CheckHapDataEmpty(
-    uint32_t hapSize, const std::vector<std::string>& bmsDbPathList) const
-{
-    if (hapSize != 0) {
-        return;
-    }
-    bool isBmsDbExisted = false;
-    for (const auto& dbPath : bmsDbPathList) {
-        if (access(dbPath.c_str(), F_OK) == 0) {
-            isBmsDbExisted = true;
-            break;
-        }
-    }
-    if (!isBmsDbExisted) {
-        return;
-    }
-    LOGE(ATM_DOMAIN, ATM_TAG, "Access token database is empty and BMS database exists.");
-    ReportSysEventDbException(AccessTokenDbSceneCode::AT_DB_HAP_DATA_EMPTY, EIO,
-        "hap_token_info_table: empty");
-}
 
 int AccessTokenInfoManager::AddHapTokenInfo(const std::shared_ptr<HapTokenInfoInner>& info, AccessTokenID& oriTokenId)
 {
@@ -987,6 +847,30 @@ void AccessTokenInfoManager::GetAllHapTokenId(std::unordered_set<AccessTokenID>&
         if (tokenInfoPtr != nullptr) {
             tokenIdList.emplace(tokenInfoPtr->GetTokenID());
         }
+    }
+}
+
+void AccessTokenInfoManager::GetHapTokenIdentityFromCache(std::vector<HapTokenIdentity>& infos)
+{
+    infos.clear();
+    std::shared_lock<std::shared_mutex> infoGuard(hapTokenInfoLock_);
+    infos.reserve(hapTokenInfoMap_.size());
+    for (const auto& [key, tokenInfoPtr] : hapTokenInfoMap_) {
+        // Remote tokens are out of reconcile scope; reserved (uninstalled-kept) tokens never
+        // enter the active cache, so uninstalled-kept entries are excluded here by design.
+        if (tokenInfoPtr == nullptr || tokenInfoPtr->IsRemote()) {
+            continue;
+        }
+        HapTokenIdentity info;
+        info.baseInfo.userID = tokenInfoPtr->GetUserID();
+        info.baseInfo.bundleName = tokenInfoPtr->GetBundleName();
+        info.baseInfo.instIndex = tokenInfoPtr->GetInstIndex();
+        // fullTokenId = high 32 bits tokenAttr | low 32 bits tokenId, same composition as rebuild.
+        info.identity.tokenId = (static_cast<uint64_t>(tokenInfoPtr->GetAttr()) << TOKEN_ATTR_SHIFT_BITS) |
+            tokenInfoPtr->GetTokenID();
+        info.identity.uid = -1; // spec: uid is reserved for the identity list, appUid carries the identity
+        info.identity.appUid = tokenInfoPtr->GetAppUid();
+        infos.emplace_back(info);
     }
 }
 
@@ -1356,6 +1240,10 @@ int AccessTokenInfoManager::CreateHapTokenInfo(const HapInfoParams& info, const 
         tokenId, info.userID, policyNew.permStateList);
     std::shared_ptr<HapTokenInfoInner> tokenInfo = std::make_shared<HapTokenInfoInner>(tokenId, info, policyNew);
     HapTokenDbContext context(info.appIDDesc, policyNew, undefValues);
+    // Query before the db write: AddHapTokenInfoToDb deletes the reserved row in the
+    // same transaction, so a post-write lookup can no longer find it and the rollback
+    // below would lose the reserved identity or write a row with TOKEN_ID 0.
+    AccessTokenID reservedTokenId = GetReservedHapTokenId(info.userID, info.bundleName, info.instIndex);
     ret = AddHapTokenInfoToDb(tokenInfo, context);
     if (ret != RET_SUCCESS) {
         LOGC(ATM_DOMAIN, ATM_TAG, "AddHapTokenInfoToDb failed, errCode is %{public}d.", ret);
@@ -1368,8 +1256,7 @@ int AccessTokenInfoManager::CreateHapTokenInfo(const HapInfoParams& info, const 
     if (ret != RET_SUCCESS) {
         LOGC(ATM_DOMAIN, ATM_TAG, "%{public}s add token info failed", info.bundleName.c_str());
         AccessTokenIDManager::GetInstance().ReleaseTokenId(tokenId);
-        AccessTokenID reservedTokenId = GetReservedHapTokenId(info.userID, info.bundleName, info.instIndex);
-        (void)RemoveHapTokenInfoFromDb(tokenInfo, true, reservedTokenId);
+        (void)RemoveHapTokenInfoFromDb(tokenInfo, reservedTokenId != INVALID_TOKENID, reservedTokenId);
         return ret;
     }
     RemoveReservedHapTokenId(info.userID, info.bundleName, info.instIndex);
@@ -1474,7 +1361,6 @@ int32_t AccessTokenInfoManager::GetHapBaseInfoByUid(int32_t appUid, HapBaseInfo&
         info.instIndex = hapInfo.instIndex;
         return RET_SUCCESS;
     }
-    LOGE(ATM_DOMAIN, ATM_TAG, "AppUid %{public}d does not exist.", appUid);
     return AccessTokenError::ERR_UID_NOT_EXIST;
 }
 
@@ -2438,7 +2324,9 @@ int32_t AccessTokenInfoManager::VerifyAccessToken(AccessTokenID tokenID, const s
     ATokenTypeEnum tokenType = AccessTokenIDManager::GetInstance().GetTokenIdType(tokenID);
     if (isCallerNormalApp && tokenID != callertokenID) {
         std::shared_lock<std::shared_mutex> monitorLock(this->monitorLock_);
-        tokenMonitor_->ReportExceptionalAccessTokenUsage();
+        if (tokenMonitor_ != nullptr) {
+            tokenMonitor_->ReportExceptionalAccessTokenUsage();
+        }
         if (tokenType == ATokenTypeEnum::TOKEN_INVALID) {
             // record
             std::shared_ptr<HapTokenInfoInner> hap = GetHapTokenInfoInner(callertokenID);
@@ -2446,10 +2334,12 @@ int32_t AccessTokenInfoManager::VerifyAccessToken(AccessTokenID tokenID, const s
                 LOGE(ATM_DOMAIN, ATM_TAG, "TokenID(%{public}u) not exist!", callertokenID);
                 return PERMISSION_DENIED;
             }
-            tokenMonitor_->RecordExceptionalBehavior(hap->GetHapInfoBasic(), tokenID, permissionName);
+            if (tokenMonitor_ != nullptr) {
+                tokenMonitor_->RecordExceptionalBehavior(hap->GetHapInfoBasic(), tokenID, permissionName);
+            }
             return PERMISSION_DENIED;
         }
-        if (tokenMonitor_->IsInPunishingTime(callertokenID)) {
+        if (tokenMonitor_ != nullptr && tokenMonitor_->IsInPunishingTime(callertokenID)) {
             LOGE(ATM_DOMAIN, ATM_TAG, "TokenID(%{public}u) is in punishing time!", callertokenID);
             return PERMISSION_DENIED;
         }

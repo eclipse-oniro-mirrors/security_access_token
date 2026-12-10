@@ -33,7 +33,7 @@ public:
 
     void TearDown();
     void CreateHapToken(const HapInfoParcel& infoParCel, const HapPolicyParcel& policyParcel, AccessTokenID& tokenId,
-        std::map<int32_t, TokenIdInfo>& tokenIdAplMap, bool hasInit = false);
+        bool hasInit = false);
     void DelTestDataAndRestoreOri(AccessTokenID tokenId, const std::vector<GenericValues>& oriData);
     void InstallHapWithProvisionType(
         AccessTokenIDEx& tokenIdEx, const std::string& appProvisionType, bool isDebugGrant);

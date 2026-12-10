@@ -52,6 +52,9 @@ public:
     static void AccessTokenServiceAppVerifyParamSet();
     static bool IsSystemAppVerified();
     static bool IsSystemSpmEnforcing();
+    // Whether the bms bundle manager database files exist: feeds the empty-device migration
+    // completion decision and the boot rebuild entry.
+    static bool IsBmsDbExisted();
     static ReservedType GetReservedTokenTypeDBValue(const GenericValues& values);
     static bool IsPlaceholderModuleName(const std::string& moduleName);
     static int32_t CheckAndResolveHapPath(const std::string& filePath, std::string& resolvedPath);
@@ -71,6 +74,9 @@ public:
     // CUSTOM_SANDBOX is not defined-and-enabled on this device (IsDefinedPermissionInner),
     // otherwise true when the permission appears in the list.
     static bool HasCustomSandboxPermission(const std::vector<PermissionStatus>& permStateList);
+    // Resolves the userId owning the hap tokenId. Returns the error code of
+    // AccessTokenInfoManager::GetHapTokenInfo on failure, RET_SUCCESS on success.
+    static int32_t GetUserIdByTokenId(AccessTokenID tokenId, int32_t& userId);
 
 private:
     AccessTokenInfoUtils() = delete;

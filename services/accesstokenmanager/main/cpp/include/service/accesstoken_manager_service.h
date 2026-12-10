@@ -58,6 +58,7 @@ public:
     void OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId) override;
     void OnRemoveSystemAbility(int32_t systemAbilityId, const std::string& deviceId) override;
     bool RetryPublishInner();
+    void NotifyOnStartFailed(int32_t errCode);
 
     int32_t AllocHapToken(const HapInfoParcel& info, const HapPolicyParcel& policy, uint64_t& fullTokenId) override;
     int32_t GetPermissionUsedType(
@@ -113,7 +114,7 @@ public:
     int GetHapTokenInfo(AccessTokenID tokenID, HapTokenInfoParcel& infoParcel) override;
     int32_t GetHapTokenInfo(AccessTokenID tokenID, HapTokenInfoCompatIdl& infoIdl) override;
     int32_t GetPermissionCode(const std::string& permission, uint32_t& opCode) override;
-    int32_t IsSupportPermission(const std::string& permission, bool& isSupported) override;
+    int32_t GetPermissionDefinitionExt(std::vector<uint16_t>& permCodeList) override;
     int32_t UpdateHapToken(uint64_t& fullTokenId, const UpdateHapInfoParamsIdl& infoIdl,
         const HapPolicyParcel& policyParcel, HapInfoCheckResultIdl& resultInfoIdl) override;
     int32_t RegisterPermStateChangeCallback(
@@ -135,7 +136,8 @@ public:
     int32_t StoreSecCompEnhanceKey(const SecCompEnhanceKeyIdl& enhanceKey) override;
     int32_t GetSecCompEnhanceKey(SecCompEnhanceKeyIdl& enhanceKey) override;
 #endif
-    int32_t SetSecCompEnhanceStatus(bool isEnable) override;
+    int32_t PrepareSecCompEnhance() override;
+    int32_t RestoreSecCompEnhance() override;
 
 #ifdef TOKEN_SYNC_ENABLE
     int GetHapTokenInfoFromRemote(AccessTokenID tokenID, HapTokenInfoForSyncParcel& hapSyncParcel) override;
@@ -173,6 +175,8 @@ public:
         BundleInfosRawdata& bundleInfos) override;
     int32_t GetCachePolicyBySessionId(int32_t sessionId, const std::string& bundleName,
         BundlePolicyInfoIdl& bundlePolicyInfoIdl) override;
+    int32_t GetHapTokenIdentityList(HapIdentityListRawdata& infos) override;
+    int32_t ReconcileHapPathInfoList(const std::vector<HapReconcileInfoIdl>& infoList) override;
 #endif
     int SetPermDialogCap(const HapBaseInfoParcel& hapBaseInfoParcel, bool enable) override;
     int32_t GetPermissionManagerInfo(PermissionGrantInfoParcel& infoParcel) override;
@@ -201,15 +205,8 @@ public:
         const std::vector<uint32_t>& targetList, std::vector<int32_t>& decisionResults) override;
 #endif
 
-    int32_t GetCliPermissionRequestInfo(
-        const std::string& agentID, const std::vector<CliInfoIdl>& cliInfoList,
-        PermissionDialogResultIdl& resultIdl) override;
     int32_t GetPermissionStatusDetails(AccessTokenID tokenID, const std::vector<std::string>& permissionList,
         std::vector<PermissionStatusDetailIdl>& resultList) override;
-    int32_t GetCliPermissions(AccessTokenID hostTokenID, const std::string& agentID,
-        const std::vector<CliInfoIdl>& cliInfoList, CliPermissionsResultIdl& resultIdl) override;
-    int32_t GenerateCliAuthResult(AccessTokenID hostTokenID, const std::string& agentID,
-        const std::vector<CliAuthInfoIdl>& authInfoList, ToolAuthResultIdl& resultIdl) override;
 
     int32_t CallbackEnter(uint32_t code) override;
     int32_t CallbackExit(uint32_t code, int32_t result) override;
@@ -227,11 +224,10 @@ private:
     bool IsLocationPermSpecialHandle(std::string permissionName, int32_t apiVersion);
     int VerifyAccessToken(AccessTokenID tokenID, const std::string& permissionName);
     int32_t CheckHapManagerPermission();
+    // Registered with BootVerifyScheduler and ReconcileVerifyWorker and invoked on every
+    // verify-thread exit: sets the app-verify param once both async verifies ended.
+    void HandleVerifyFinished();
     PermissionOper GetPermissionsState(AccessTokenID tokenID, std::vector<PermissionListStateParcel>& reqPermList);
-    void ReportAddHap(AccessTokenIDEx fullTokenId, const HapInfoParams& hapInfo,
-        const HapPolicy& policy, int64_t beginTime, int32_t errorCode);
-    void ReportUpdateHap(AccessTokenIDEx fullTokenId, const HapTokenInfo& info,
-        const HapPolicy& policy, int64_t beginTime, int32_t errorCode);
     int32_t PreVerifyHapTokenIfNeeded(AccessTokenID tokenID);
     int32_t PreVerifyHapTokenByAppUidIfNeeded(int32_t appUid);
     int32_t PreVerifyBundleIfNeeded(const std::string& bundleName);
@@ -268,11 +264,6 @@ private:
     bool IsSystemAppCalling() const;
     bool IsShellCallingForDebugHap(AccessTokenID tokenID);
     bool IsDebugHapToken(AccessTokenID tokenID);
-    int32_t ValidateGetCliPermissionRequestInfoCaller(
-        AccessTokenID callingTokenId, const std::string& agentID, const std::vector<CliInfoIdl>& cliInfoList);
-    int32_t ValidateGetCliPermissionsCaller(
-        AccessTokenID callingTokenId, AccessTokenID hostTokenID,
-        const std::string& agentID, const std::vector<CliInfoIdl>& cliInfoList);
     bool IsShellProcessCalling();
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
     bool IsSecCompServiceCalling();

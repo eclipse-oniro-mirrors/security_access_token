@@ -29,9 +29,6 @@ accesstoken_manager_base_config = {
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/callback/accesstoken_callback_proxys.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/callback/callback_death_recipients.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/callback/callback_manager.cpp",
-    "${access_token_path}/services/accesstokenmanager/main/cpp/src/clawtoken/claw_permission_decision_engine.cpp",
-    "${access_token_path}/services/accesstokenmanager/main/cpp/src/clawtoken/claw_permission_metadata_provider.cpp",
-    "${access_token_path}/services/accesstokenmanager/main/cpp/src/clawtoken/claw_permission_status_helper.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/clawtoken/claw_ticket_manager.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/clawtoken/claw_token_info_inner_base.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/clawtoken/claw_token_info_manager.cpp",
@@ -57,7 +54,6 @@ accesstoken_manager_base_config = {
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/utils/multiple_mode_utils.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/permission_feature_manager.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/kernel/permission_kernel_utils.cpp",
-    "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/permission_grant_event.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/permission_manager.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/permission_request_toggle_manager.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/short_grant_manager.cpp",
@@ -66,6 +62,7 @@ accesstoken_manager_base_config = {
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/verify_accesstoken_monitor.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/service/accesstoken_manager_service.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/boot/boot_verify_scheduler.cpp",
+    "${access_token_path}/services/accesstokenmanager/main/cpp/src/boot/async_verify_executor.cpp",
   ]
 
   # Conditional sources based on feature flags
@@ -112,6 +109,8 @@ accesstoken_manager_base_config = {
       "${access_token_path}/services/accesstokenmanager/main/cpp/src/sign/hap_sign_verify_helper.cpp",
       "${access_token_path}/services/accesstokenmanager/main/cpp/src/sign/hap_sign_verify_manager.cpp",
       "${access_token_path}/services/accesstokenmanager/main/cpp/src/boot/rebuild_database_scheduler.cpp",
+      "${access_token_path}/services/accesstokenmanager/main/cpp/src/boot/reconcile_verify_worker.cpp",
+      "${access_token_path}/services/accesstokenmanager/main/cpp/src/boot/bundle_verify_helper.cpp",
       "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/pre_authorization_parser.cpp",
       "${access_token_path}/services/accesstokenmanager/main/cpp/src/bundle_framework_adapter/bms_adapter.cpp",
     ]

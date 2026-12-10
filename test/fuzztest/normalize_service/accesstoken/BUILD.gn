@@ -21,10 +21,10 @@ group("fuzztest") {
     "getnativetokenidservice_fuzzer:GetNativeTokenIDServiceFuzzTest",
     "getnativetokeninfoservice_fuzzer:GetNativeTokenInfoServiceFuzzTest",
     "getpermissioncodeservice_fuzzer:GetPermissionCodeServiceFuzzTest",
+    "getpermissiondefinitionextservice_fuzzer:GetPermissionDefinitionExtServiceFuzzTest",
     "getpermissionflagservice_fuzzer:GetPermissionFlagServiceFuzzTest",
     "grantpermissionservice_fuzzer:GrantPermissionServiceFuzzTest",
     "inithaptokenservice_fuzzer:InitHapTokenServiceFuzzTest",
-    "issupportpermissionservice_fuzzer:IsSupportPermissionServiceFuzzTest",
     "revokepermissionservice_fuzzer:RevokePermissionServiceFuzzTest",
   ]
 }

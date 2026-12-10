@@ -27,7 +27,6 @@ enum AccessTokenDfxCode {
     LOAD_DATABASE_ERROR,                    // load access token info from database error
     TOKEN_SYNC_CALL_ERROR,                  // token sync send request error
     TOKEN_SYNC_RESPONSE_ERROR,              // remote device response error
-    PERMISSION_STORE_ERROR,                 // permission grant status write to database error
 
     ACCESS_TOKEN_SERVICE_INIT_EVENT = 201,  // access token service init event
     USER_GRANT_PERMISSION_EVENT,            // user grant permission event
@@ -76,12 +75,14 @@ typedef enum AccessTokenServiceStartSceneCode {
     PERSIST_BUNDLE_DATA = 0x2003,
     LOAD_SPM_DATA_TO_KERNEL = 0x2004,
     REBUILD_DATABASE = 0x2005,
+    RECONCILE = 0x2006,
 } AccessTokenServiceStartSceneCode;
 
 typedef enum AccessTokenServiceStartErrorCode {
     REGISTER_TOKEN_ID_FAILED = 1,
     UID_CONFLICT = 2,
     UID_INVALID = 3,
+    RECONCILE_VERIFY_FAILED = 4,
 } AccessTokenServiceStartErrorCode;
 
 typedef enum InstallHapSceneCode {

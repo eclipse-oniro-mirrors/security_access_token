@@ -1025,6 +1025,9 @@ static bool IsPermsInfoSame(const NativeTokenList *tokenNode,
         if (strcmp(tokenNode->perms[permsNumIn + i], kernPerms->perms[i].permissionName) != 0) {
             return false;
         }
+        if (kernPerms->perms[i].type == KERN_PERM_TYPE_BOOL && kernPerms->perms[i].valueNum == KERN_PERM_DENIED) {
+            return false;
+        }
     }
     return true;
 }

@@ -72,6 +72,39 @@ std::string GetTempPermissionTaskName(AccessTokenID tokenID, const std::string& 
     return TASK_NAME_TEMP_PERMISSION + std::to_string(tokenID) + TEMP_PERMISSION_TASK_DELIMITER + permissionName;
 }
 
+bool RegisterFormObserver(sptr<PermissionFormStateObserver> &callback, const std::string &formName)
+{
+    if (callback != nullptr) {
+        return true;
+    }
+    callback = new (std::nothrow) PermissionFormStateObserver();
+    if (callback == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Create formStateCallback %{public}s failed.", formName.c_str());
+        return false;
+    }
+    int32_t ret = FormManagerAccessClient::GetInstance().RegisterAddObserver(formName, callback->AsObject());
+    if (ret != ERR_OK) {
+        LOGI(ATM_DOMAIN, ATM_TAG, "Register form observer %{public}s failed, ret %{public}d.",
+            formName.c_str(), ret);
+        callback = nullptr;
+        return false;
+    }
+    return true;
+}
+
+void UnRegisterFormObserver(sptr<PermissionFormStateObserver> &callback, const std::string &formName)
+{
+    if (callback == nullptr) {
+        return;
+    }
+    int32_t ret = FormManagerAccessClient::GetInstance().RegisterRemoveObserver(formName, callback);
+    if (ret != ERR_OK) {
+        LOGI(ATM_DOMAIN, ATM_TAG, "Unregister form observer %{public}s failed, ret %{public}d.",
+            formName.c_str(), ret);
+    }
+    callback = nullptr;
+}
+
 #ifdef BGTASKMGR_CONTINUOUS_TASK_ENABLE
 bool ContainsTypeId(const std::vector<uint32_t>& typeIds, BackgroundMode type)
 {
@@ -241,35 +274,12 @@ void TempPermissionObserver::RegisterBackgroundCallback()
 void TempPermissionObserver::RegisterFormVisibleCallback()
 {
     std::lock_guard<std::mutex> lock(formStateCallbackMutex_);
-    if (formVisibleCallback_ == nullptr) {
-        formVisibleCallback_ = new (std::nothrow) PermissionFormStateObserver();
-        if (formVisibleCallback_ == nullptr) {
-            LOGE(ATM_DOMAIN, ATM_TAG, "Register formStateCallback failed.");
-            return;
-        }
-        int32_t ret = FormManagerAccessClient::GetInstance().RegisterAddObserver(
-            FORM_VISIBLE_NAME, formVisibleCallback_->AsObject());
-        if (ret != ERR_OK) {
-            LOGI(ATM_DOMAIN, ATM_TAG, "Register observer %{public}d.", ret);
-            formVisibleCallback_ = nullptr;
-        }
-    }
-    int32_t ret = RET_FAILED;
-    if (formInvisibleCallback_ == nullptr) {
-        formInvisibleCallback_ = new (std::nothrow) PermissionFormStateObserver();
-        if (formInvisibleCallback_ != nullptr) {
-            ret = FormManagerAccessClient::GetInstance().RegisterAddObserver(
-                FORM_INVISIBLE_NAME, formInvisibleCallback_->AsObject());
-        }
-    }
-    if (ret == ERR_OK) {
+    if (!RegisterFormObserver(formVisibleCallback_, FORM_VISIBLE_NAME)) {
         return;
     }
-    LOGI(ATM_DOMAIN, ATM_TAG, "Create callback or register observer %{public}d failed.", ret);
-    (void) FormManagerAccessClient::GetInstance().RegisterRemoveObserver(
-        FORM_VISIBLE_NAME, formVisibleCallback_);
-    formVisibleCallback_ = nullptr;
-    formInvisibleCallback_ = nullptr;
+    if (!RegisterFormObserver(formInvisibleCallback_, FORM_INVISIBLE_NAME)) {
+        UnRegisterFormObserver(formVisibleCallback_, FORM_VISIBLE_NAME);
+    }
 }
 
 void TempPermissionObserver::RegisterCallback()
@@ -364,6 +374,10 @@ void TempPermissionObserver::OnContinuousTaskStart(
     if (continuousTaskCallbackInfo == nullptr) {
         return;
     }
+    // Serialize Start/Update/Stop so the read-decide-write sequence on
+    // continuousTaskIdMap_ cannot interleave with a concurrent stop's remove
+    // and revoke decision for the same token.
+    std::lock_guard<std::mutex> eventLock(continuousTaskEventMutex_);
     AccessTokenID tokenID = static_cast<AccessTokenID>(continuousTaskCallbackInfo->GetFullTokenId());
     std::vector<bool> list;
     if (!GetAppStateListByTokenID(tokenID, list)) {
@@ -391,6 +405,7 @@ void TempPermissionObserver::OnContinuousTaskUpdate(
     if (continuousTaskCallbackInfo == nullptr) {
         return;
     }
+    std::lock_guard<std::mutex> eventLock(continuousTaskEventMutex_);
     AccessTokenID tokenID = static_cast<AccessTokenID>(continuousTaskCallbackInfo->GetFullTokenId());
     std::vector<bool> list;
     if (!GetAppStateListByTokenID(tokenID, list)) {
@@ -432,6 +447,7 @@ void TempPermissionObserver::OnContinuousTaskStop(
     if (continuousTaskCallbackInfo == nullptr) {
         return;
     }
+    std::lock_guard<std::mutex> eventLock(continuousTaskEventMutex_);
     AccessTokenID tokenID = static_cast<AccessTokenID>(continuousTaskCallbackInfo->GetFullTokenId());
     std::vector<bool> list;
     if (!GetAppStateListByTokenID(tokenID, list)) {

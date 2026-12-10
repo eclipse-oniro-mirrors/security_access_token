@@ -30,21 +30,18 @@
 #include "accesstoken_migration_manager.h"
 #include "access_token_db_operator.h"
 #include "access_token_error.h"
-#include "claw_permission_info.h"
 #include "accesstoken_common_log.h"
 #include "accesstoken_dfx_define.h"
 #include "claw_permission_info.h"
-#include "claw_permission_decision_engine.h"
-#include "claw_permission_metadata_provider.h"
-#include "claw_permission_status_helper.h"
-#include "claw_ticket_manager.h"
 #include "accesstoken_id_manager.h"
 #include "accesstoken_info_dumper.h"
+#include "accesstoken_info_utils.h"
 #include "callback_manager.h"
 #include "constant_common.h"
 #include "claw_token_info_manager.h"
 #include "data_usage_dfx.h"
 #include "data_validator.h"
+#include "hap_identity_list_rawdata_helper.h"
 #include "hap_token_info.h"
 #include "hap_token_info_inner.h"
 #include "hisysevent_adapter.h"
@@ -54,6 +51,8 @@
 #ifdef IS_SUPPORT_HAP_RUNNING
 #include "interfaces/hap_verify.h"
 #include "provision/provision_info.h"
+#include "reconcile_verify_worker.h"
+#include "multiple_mode_utils.h"
 #endif
 #include "ipc_skeleton.h"
 #include "libraryloader.h"
@@ -126,6 +125,7 @@ const char* DEVELOPER_MODE_STATE = "const.security.developermode.state";
 const std::string MANAGE_HAP_TOKENID_PERMISSION = "ohos.permission.MANAGE_HAP_TOKENID";
 const std::string GET_TRUSTED_BUNDLE_INFO = "ohos.permission.GET_TRUSTED_BUNDLE_INFO";
 static constexpr int MAX_PERMISSION_SIZE = 1024;
+static constexpr size_t MAX_VERIFY_PERMISSION_LIST_SIZE = 2048;
 static constexpr int32_t BASE_USER_RANGE = 200000;
 #ifdef IS_SUPPORT_HAP_RUNNING
 #ifdef ATM_TEST_ENABLE
@@ -133,6 +133,9 @@ static constexpr size_t MAX_MIGRATED_UID_SET_SIZE = 99;
 #else
 static constexpr size_t MAX_MIGRATED_UID_SET_SIZE = 65536 * 999;
 #endif
+// Reconcile batch upper bound: one request carries 1~50 apps (infoList elements),
+// delivered in batches by the caller.
+static constexpr size_t MAX_RECONCILE_APP_NUM = 50;
 #endif
 #ifdef SUPPORT_MANAGE_USER_POLICY
 static constexpr int MAX_SET_USER_POLICY_SIZE = 200;
@@ -153,6 +156,8 @@ static const int32_t RETRY_TIMES_MS = 100; // 0.1s
 static const int32_t RETRY_COUNT = 50;
 static const int32_t ASYNC_RETRY_INTERVAL_MS = 1000; // 1s
 static const int32_t ASYNC_RETRY_COUNT = 300; // 5min / 1s
+constexpr int32_t SA_INIT_ERROR = -1;
+constexpr int32_t SA_PUBLISH_ERROR = -2;
 
 int32_t ResolveRequestToggleUserId(int32_t userID)
 {
@@ -164,6 +169,23 @@ int32_t ResolveRequestToggleUserId(int32_t userID)
 #ifdef HICOLLIE_ENABLE
 constexpr uint32_t TIMEOUT = 60; // 60s
 thread_local std::stack<int32_t> g_timerIdStack;
+
+class XCollieRecoveryTimerGuard {
+public:
+    explicit XCollieRecoveryTimerGuard(const std::string& name, uint32_t timeout)
+    {
+        timerId_ = HiviewDFX::XCollie::GetInstance().SetTimer(name, timeout, nullptr, nullptr,
+            HiviewDFX::XCOLLIE_FLAG_RECOVERY);
+    }
+
+    ~XCollieRecoveryTimerGuard()
+    {
+        (void)HiviewDFX::XCollie::GetInstance().CancelTimer(timerId_);
+    }
+
+private:
+    int32_t timerId_ = -1;
+};
 #endif // HICOLLIE_ENABLE
 
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
@@ -212,94 +234,6 @@ constexpr uint32_t BITMAP_INDEX_6 = 6;
 constexpr uint32_t BITMAP_INDEX_7 = 7;
 constexpr uint32_t BITMAP_INDEX_8 = 8;
 
-bool HasDetailWithoutDialog(const std::vector<PermissionDialogDetail>& detailList)
-{
-    for (const auto& detail : detailList) {
-        if (!detail.needPermissionDialog) {
-            return true;
-        }
-    }
-    return false;
-}
-
-size_t CountDialogDetails(const std::vector<PermissionDialogDetail>& detailList)
-{
-    size_t count = 0;
-    for (const auto& detail : detailList) {
-        if (detail.needPermissionDialog) {
-            ++count;
-        }
-    }
-    return count;
-}
-
-bool HasNotDeclaredStatus(const PermissionDialogDetail& detail)
-{
-    for (const auto& status : detail.statusList) {
-        if (status == PermissionDecisionStatus::NO_DIALOG_NOT_DECLARED) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool FindPermissionStatusInDetail(const PermissionDialogDetail& detail, const std::string& permissionName,
-    PermissionDecisionStatus& status)
-{
-    for (size_t i = 0; i < detail.permissionNameList.size() && i < detail.statusList.size(); ++i) {
-        if (detail.permissionNameList[i] != permissionName) {
-            continue;
-        }
-        status = detail.statusList[i];
-        return true;
-    }
-    return false;
-}
-
-std::vector<bool> BuildCliAuthorizationResults(const std::vector<std::string>& permissionNames,
-    const PermissionDialogDetail& detail)
-{
-    std::vector<bool> results;
-    results.reserve(permissionNames.size());
-    for (const auto& permissionName : permissionNames) {
-        PermissionDecisionStatus status = PermissionDecisionStatus::NO_DIALOG_GRANTED;
-        bool hasStatus = FindPermissionStatusInDetail(detail, permissionName, status);
-        results.emplace_back(!hasStatus);
-    }
-    return results;
-}
-
-bool IsAgentIdValid(const std::string& agentID)
-{
-    return agentID.length() <= MAX_CLAW_AGENT_ID_LEN;
-}
-
-bool IsCliInfoValid(const CliInfo& info)
-{
-    return DataValidator::IsProcessNameValid(info.cliName) &&
-        (info.cliName.length() <= MAX_CLAW_CLI_NAME_LEN) &&
-        (info.subCliName.empty() || info.subCliName.length() <= MAX_CLAW_SUB_CLI_NAME_LEN);
-}
-
-bool AreCliInfosValid(const std::vector<CliInfoIdl>& cliInfoList)
-{
-    for (const auto& info : cliInfoList) {
-        CliInfo cliInfo = {
-            .cliName = info.cliName,
-            .subCliName = info.subCliName,
-        };
-        if (!IsCliInfoValid(cliInfo)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool IsCliInfoListSizeValid(size_t size)
-{
-    return (size > 0) && (size <= MAX_CLAW_CLI_INFO_LIST_SIZE);
-}
-
 void FillPermissionCheckResultIdl(const HapInfoCheckResult& permCheckResult, HapInfoCheckResultIdl& resultInfoIdl)
 {
     resultInfoIdl.realResult = ERROR;
@@ -339,66 +273,6 @@ void BuildBundleParam(const UpdateHapInfoParams& info, const std::string& bundle
     bundleParam.isAtomicService = info.isAtomicService;
     bundleParam.isDebug = (info.appProvisionType == "debug" || info.appDistributionType == "none");
     bundleParam.isSideloadApp = NormalizeSideloadParams(info.isSideloadApp, info.appDistributionType);
-}
-
-PermissionDecisionStatusIdl ConvertPermissionDecisionStatus(PermissionDecisionStatus status)
-{
-    return static_cast<PermissionDecisionStatusIdl>(status);
-}
-
-CliAuthInfo ConvertCliAuthInfoIdl(const CliAuthInfoIdl& authInfoIdl)
-{
-    CliAuthInfo authInfo;
-    authInfo.cliInfo = {
-        .cliName = authInfoIdl.cliInfo.cliName,
-        .subCliName = authInfoIdl.cliInfo.subCliName,
-    };
-    authInfo.permissionNames = authInfoIdl.permissionNames;
-    authInfo.authorizationResults.assign(
-        authInfoIdl.authorizationResults.begin(), authInfoIdl.authorizationResults.end());
-    return authInfo;
-}
-
-CliPermissionsResultIdl ConvertCliPermissionsResult(const CliPermissionsResult& result)
-{
-    CliPermissionsResultIdl resultIdl;
-    resultIdl.permList.reserve(result.permList.size());
-    for (const auto& permResult : result.permList) {
-        CliCommandPermissionResultIdl permResultIdl;
-        permResultIdl.requiredCliPermissions.reserve(permResult.requiredCliPermissions.size());
-        for (const auto& cliPermDetail : permResult.requiredCliPermissions) {
-            permResultIdl.requiredCliPermissions.emplace_back(CliPermissionDetailIdl {
-                .requiredCliPermission = cliPermDetail.requiredCliPermission,
-                .cliPermissionStatus = ConvertPermissionDecisionStatus(cliPermDetail.cliPermissionStatus),
-                .usedPermissions = cliPermDetail.usedPermissions,
-            });
-        }
-        resultIdl.permList.emplace_back(std::move(permResultIdl));
-    }
-    return resultIdl;
-}
-
-PermissionDialogResultIdl ConvertPermissionDialogResult(const PermissionDialogResult& result)
-{
-    PermissionDialogResultIdl resultIdl;
-    resultIdl.detailList.reserve(result.detailList.size());
-    for (const auto& detail : result.detailList) {
-        PermissionDialogDetailIdl detailIdl;
-        detailIdl.needPermissionDialog = detail.needPermissionDialog;
-        detailIdl.permissionNameList = detail.permissionNameList;
-        detailIdl.authResult = detail.authResult;
-        detailIdl.statusList.reserve(detail.statusList.size());
-        for (const auto& status : detail.statusList) {
-            detailIdl.statusList.emplace_back(ConvertPermissionDecisionStatus(status));
-        }
-        resultIdl.detailList.emplace_back(std::move(detailIdl));
-    }
-    return resultIdl;
-}
-
-ToolAuthResultIdl ConvertToolAuthResult(const ToolAuthResult& result)
-{
-    return { .authResults = result.authResults };
 }
 
 using DeclaredPermissionNameSet = std::unordered_set<std::string>;
@@ -452,144 +326,6 @@ int32_t BuildPermissionStatusDetail(AccessTokenID tokenID, const std::string& pe
         tokenID, permCode, result.grantStatus, result.grantFlag);
 }
 
-bool AreCliAuthInfosValid(const std::vector<CliAuthInfoIdl>& authInfoList)
-{
-    for (const auto& info : authInfoList) {
-        CliInfo cliInfo = {
-            .cliName = info.cliInfo.cliName,
-            .subCliName = info.cliInfo.subCliName,
-        };
-        if (!IsCliInfoValid(cliInfo) || (info.permissionNames.size() != info.authorizationResults.size())) {
-            return false;
-        }
-        for (const auto& permissionName : info.permissionNames) {
-            if (permissionName.empty() || permissionName.length() > MAX_CLAW_CLI_NAME_LEN) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-void AppendResolvedPermission(CliAuthInfo& authInfo, const std::string& permissionName, bool authorizationResult)
-{
-    for (size_t index = 0; index < authInfo.permissionNames.size(); ++index) {
-        if (authInfo.permissionNames[index] != permissionName) {
-            continue;
-        }
-        authInfo.authorizationResults[index] = authInfo.authorizationResults[index] || authorizationResult;
-        return;
-    }
-    authInfo.permissionNames.emplace_back(permissionName);
-    authInfo.authorizationResults.emplace_back(authorizationResult);
-}
-
-int32_t BuildCliTicketAuthInfos(AccessTokenID hostTokenID, const std::vector<CliAuthInfo>& rawAuthInfoList,
-    std::vector<CliAuthInfo>& authInfos)
-{
-    PermissionStatusMap permissionStatusMap;
-    int32_t ret = BuildPermissionStatusMap(hostTokenID, permissionStatusMap);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-
-    authInfos.clear();
-    authInfos.reserve(rawAuthInfoList.size());
-    for (const auto& rawAuthInfo : rawAuthInfoList) {
-        CliAuthInfo resolvedAuthInfo;
-        resolvedAuthInfo.cliInfo = rawAuthInfo.cliInfo;
-        for (size_t index = 0; index < rawAuthInfo.permissionNames.size(); ++index) {
-            std::vector<std::string> usedPermissions;
-            ret = ClawPermissionMetadataProvider::GetInstance().GetUsedPermissionsByCliPermission(
-                rawAuthInfo.permissionNames[index], usedPermissions);
-            if (ret != RET_SUCCESS) {
-                LOGE(ATM_DOMAIN, ATM_TAG,
-                    "Build cli ticket auth info failed, cli=%{public}s/%{public}s, permission=%{public}s, "
-                    "ret=%{public}d.",
-                    rawAuthInfo.cliInfo.cliName.c_str(), rawAuthInfo.cliInfo.subCliName.c_str(),
-                    rawAuthInfo.permissionNames[index].c_str(), ret);
-                return ret;
-            }
-            for (const auto& usedPermission : usedPermissions) {
-                AppendResolvedPermission(resolvedAuthInfo, usedPermission,
-                    ResolveCliGrantedPermission(permissionStatusMap, usedPermission,
-                        rawAuthInfo.authorizationResults[index]));
-            }
-        }
-        authInfos.emplace_back(std::move(resolvedAuthInfo));
-    }
-    return RET_SUCCESS;
-}
-
-int32_t FillCliDialogAuthResultsIfNoDialog(AccessTokenID hostTokenID, const std::string& agentID,
-    const std::vector<CliInfo>& cliInfos, PermissionDialogResult& result)
-{
-    (void)agentID;
-    if (!HasDetailWithoutDialog(result.detailList)) {
-        return RET_SUCCESS;
-    }
-    std::vector<size_t> detailIndexes;
-    std::vector<CliAuthInfo> rawAuthInfoList;
-    for (size_t i = 0; i < result.detailList.size() && i < cliInfos.size(); ++i) {
-        if (result.detailList[i].needPermissionDialog) {
-            continue;
-        }
-        if (HasNotDeclaredStatus(result.detailList[i])) {
-            continue;
-        }
-        CliAuthInfo authInfo;
-        authInfo.cliInfo = cliInfos[i];
-        int32_t ret = ClawPermissionMetadataProvider::GetInstance().GetRequiredCliPermissions(
-            cliInfos[i], authInfo.permissionNames);
-        if (ret != RET_SUCCESS) {
-            LOGE(ATM_DOMAIN, ATM_TAG,
-                "Build cli dialog auth info failed, cli=%{public}s/%{public}s, ret=%{public}d.",
-                cliInfos[i].cliName.c_str(), cliInfos[i].subCliName.c_str(), ret);
-            return ret;
-        }
-        authInfo.authorizationResults = BuildCliAuthorizationResults(authInfo.permissionNames, result.detailList[i]);
-        detailIndexes.emplace_back(i);
-        rawAuthInfoList.emplace_back(std::move(authInfo));
-    }
-    if (detailIndexes.empty()) {
-        return RET_SUCCESS;
-    }
-    std::vector<CliAuthInfo> authInfoList;
-    int32_t ret = BuildCliTicketAuthInfos(hostTokenID, rawAuthInfoList, authInfoList);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-    std::vector<std::string> authResults;
-    ret = ClawTicketManager::GetInstance().GenerateCliTicket(hostTokenID, authInfoList, authResults);
-    if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "Generate cli dialog auth result failed, tokenId=%{public}u, ret=%{public}d.", hostTokenID, ret);
-        return ret;
-    }
-    for (size_t i = 0; i < detailIndexes.size() && i < authResults.size(); ++i) {
-        result.detailList[detailIndexes[i]].authResult = authResults[i];
-    }
-    return RET_SUCCESS;
-}
-
-int32_t ValidateHostTokenId(AccessTokenID hostTokenID)
-{
-    if (hostTokenID == INVALID_TOKENID) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Invalid host tokenId, tokenId is invalid token.");
-        return AccessTokenError::ERR_PARAM_INVALID;
-    }
-    if (AccessTokenIDManager::GetInstance().GetTokenIdType(hostTokenID) != TOKEN_HAP) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Invalid host tokenId=%{public}u.", hostTokenID);
-        return AccessTokenError::ERR_TOKENID_NOT_EXIST;
-    }
-    return RET_SUCCESS;
-}
-
-int32_t ValidateClawCliAccess(AccessTokenID hostTokenID, const std::vector<CliInfo>& cliInfos)
-{
-    return ClawPermissionDecisionEngine::GetInstance().ValidateClawCliAccess(hostTokenID, cliInfos);
-}
-
 CliInitInfo ConvertCliInitInfoIdl(const CliInitInfoIdl& initInfoIdl)
 {
     return {
@@ -600,59 +336,6 @@ CliInitInfo ConvertCliInitInfoIdl(const CliInitInfoIdl& initInfoIdl)
             .subCliName = initInfoIdl.cliInfo.subCliName,
         },
     };
-}
-
-std::vector<CliInfo> ConvertCliInfoIdls(const std::vector<CliInfoIdl>& cliInfoList)
-{
-    std::vector<CliInfo> cliInfos;
-    cliInfos.reserve(cliInfoList.size());
-    for (const auto& cliInfoIdl : cliInfoList) {
-        cliInfos.emplace_back(CliInfo {
-            .cliName = cliInfoIdl.cliName,
-            .subCliName = cliInfoIdl.subCliName,
-        });
-    }
-    return cliInfos;
-}
-
-size_t CountRequiredCliPermissions(const CliPermissionsResult& result)
-{
-    size_t requiredPermCount = 0;
-    for (const auto& perm : result.permList) {
-        requiredPermCount += perm.requiredCliPermissions.size();
-    }
-    return requiredPermCount;
-}
-
-bool IsCliAuthInfoValid(const CliAuthInfo& info)
-{
-    return info.permissionNames.size() == info.authorizationResults.size();
-}
-
-int32_t ValidateCliAuthInfoList(AccessTokenID hostTokenID, const std::vector<CliAuthInfoIdl>& authInfoList)
-{
-    for (size_t i = 0; i < authInfoList.size(); ++i) {
-        CliAuthInfo authInfo = ConvertCliAuthInfoIdl(authInfoList[i]);
-        if (!IsCliAuthInfoValid(authInfo)) {
-            LOGE(ATM_DOMAIN, ATM_TAG,
-                "GenerateCliAuthResult invalid auth info, targetToken=%{public}u, index=%{public}zu, "
-                "permissionSize=%{public}zu, resultSize=%{public}zu.",
-                hostTokenID, i, authInfo.permissionNames.size(), authInfo.authorizationResults.size());
-            return AccessTokenError::ERR_PARAM_INVALID;
-        }
-    }
-    return RET_SUCCESS;
-}
-
-int32_t BuildCliTicketAuthInfos(AccessTokenID hostTokenID, const std::vector<CliAuthInfoIdl>& authInfoList,
-    std::vector<CliAuthInfo>& authInfos)
-{
-    std::vector<CliAuthInfo> rawAuthInfoList;
-    rawAuthInfoList.reserve(authInfoList.size());
-    for (const auto& authInfoIdl : authInfoList) {
-        rawAuthInfoList.emplace_back(ConvertCliAuthInfoIdl(authInfoIdl));
-    }
-    return BuildCliTicketAuthInfos(hostTokenID, rawAuthInfoList, authInfos);
 }
 
 const bool REGISTER_RESULT =
@@ -711,6 +394,7 @@ void AccessTokenManagerService::OnStart()
         LOGI(ATM_DOMAIN, ATM_TAG, "AccessTokenManagerService is starting.");
         if (!Initialize()) {
             LOGE(ATM_DOMAIN, ATM_TAG, "Failed to initialize.");
+            NotifyOnStartFailed(SA_INIT_ERROR);
             return;
         }
 
@@ -751,6 +435,13 @@ bool AccessTokenManagerService::RetryPublishInner()
     return true;
 }
 
+void AccessTokenManagerService::NotifyOnStartFailed(int32_t errCode)
+{
+    if (!OnStartFail(errCode)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Failed to notify samgr of OnStart failure, errCode: %{public}d", errCode);
+    }
+}
+
 static void RetryPublish()
 {
     for (int32_t i = 0; i < ASYNC_RETRY_COUNT; i++) {
@@ -761,6 +452,7 @@ static void RetryPublish()
         std::this_thread::sleep_for(std::chrono::milliseconds(ASYNC_RETRY_INTERVAL_MS));
     }
     ReportSysEventServiceStartError(SA_PUBLISH_FAILED, "Publish accesstoken_service fail.", ERROR);
+    DelayedSingleton<AccessTokenManagerService>::GetInstance()->NotifyOnStartFailed(SA_PUBLISH_ERROR);
 }
 
 void AccessTokenManagerService::RetryPublishLoop()
@@ -906,6 +598,11 @@ int32_t AccessTokenManagerService::GetHostTokenId(AccessTokenID toolTokenId, Acc
 int AccessTokenManagerService::VerifyAccessToken(AccessTokenID tokenID,
     const std::vector<std::string>& permissionList, std::vector<int32_t>& permStateList)
 {
+    size_t listSize = permissionList.size();
+    if (listSize > MAX_VERIFY_PERMISSION_LIST_SIZE) {
+        permStateList.clear();
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
     permStateList.clear();
     permStateList.resize(permissionList.size(), PERMISSION_DENIED);
     for (size_t i = 0; i < permissionList.size(); i++) {
@@ -1561,71 +1258,6 @@ static void TransferHapPolicy(const HapPolicyParcel& policyIn, HapPolicy& policy
     policyOut.isDebugGrant = policyIn.hapPolicy.isDebugGrant;
 }
 
-static void DumpEventInfo(const HapPolicy& policy, HapDfxInfo& dfxInfo)
-{
-    dfxInfo.permInfo = std::to_string(policy.permStateList.size()) + " : [";
-    for (const auto& permState : policy.permStateList) {
-        dfxInfo.permInfo.append(permState.permissionName + ", ");
-    }
-    dfxInfo.permInfo.append("]");
-
-    dfxInfo.aclInfo = std::to_string(policy.aclRequestedList.size()) + " : [";
-    for (const auto& perm : policy.aclRequestedList) {
-        dfxInfo.aclInfo.append(perm + ", ");
-    }
-    dfxInfo.aclInfo.append("]");
-
-    dfxInfo.preauthInfo = std::to_string(policy.preAuthorizationInfo.size()) + " : [";
-    for (const auto& preAuthInfo : policy.preAuthorizationInfo) {
-        dfxInfo.preauthInfo.append(preAuthInfo.permissionName + ", ");
-    }
-    dfxInfo.preauthInfo.append("]");
-
-    dfxInfo.extendInfo = std::to_string(policy.aclExtendedMap.size()) + " : {";
-    for (const auto& aclExtend : policy.aclExtendedMap) {
-        dfxInfo.extendInfo.append(aclExtend.first + ": " + aclExtend.second + ", ");
-    }
-    dfxInfo.extendInfo.append("}");
-}
-
-void AccessTokenManagerService::ReportAddHap(AccessTokenIDEx fullTokenId, const HapInfoParams& info,
-    const HapPolicy& policy, int64_t beginTime, int32_t errorCode)
-{
-    HapDfxInfo dfxInfo;
-    dfxInfo.ipcCode = static_cast<int32_t>(IAccessTokenManagerIpcCode::COMMAND_INIT_HAP_TOKEN);
-    dfxInfo.tokenId = fullTokenId.tokenIdExStruct.tokenID;
-    dfxInfo.tokenIdEx = fullTokenId;
-    dfxInfo.userID = info.userID;
-    dfxInfo.bundleName = info.bundleName;
-    dfxInfo.instIndex = info.instIndex;
-    dfxInfo.duration = TimeUtil::GetCurrentTimestamp() - beginTime;
-
-    // add
-    dfxInfo.sceneCode = static_cast<int32_t>(AddHapSceneCode::INSTALL_FINISH);
-    dfxInfo.dlpType = static_cast<HapDlpType>(info.dlpType);
-    dfxInfo.isRestore = info.isRestore;
-
-    DumpEventInfo(policy, dfxInfo);
-    ReportSysEventAddHap(errorCode, dfxInfo, true);
-}
-
-void AccessTokenManagerService::ReportUpdateHap(AccessTokenIDEx fullTokenId, const HapTokenInfo& info,
-    const HapPolicy& policy, int64_t beginTime, int32_t errorCode)
-{
-    HapDfxInfo dfxInfo;
-    dfxInfo.ipcCode = static_cast<int32_t>(IAccessTokenManagerIpcCode::COMMAND_UPDATE_HAP_TOKEN);
-    dfxInfo.tokenId = fullTokenId.tokenIdExStruct.tokenID;
-    dfxInfo.tokenIdEx = fullTokenId;
-    dfxInfo.userID = info.userID;
-    dfxInfo.bundleName = info.bundleName;
-    dfxInfo.instIndex = info.instIndex;
-    dfxInfo.duration = TimeUtil::GetCurrentTimestamp() - beginTime;
-    dfxInfo.sceneCode = CommonSceneCode::AT_COMMON_FINISH;
-
-    DumpEventInfo(policy, dfxInfo);
-    ReportSysEventUpdateHap(errorCode, dfxInfo);
-}
-
 int32_t AccessTokenManagerService::InitHapToken(const HapInfoParcel& info, const HapPolicyParcel& policy,
     uint64_t& fullTokenId, HapInfoCheckResultIdl& resultInfoIdl)
 {
@@ -1640,7 +1272,6 @@ int32_t AccessTokenManagerService::InitHapToken(const HapInfoParcel& info, const
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
 
-    int64_t beginTime = TimeUtil::GetCurrentTimestamp();
     HapPolicy policyCopy;
     TransferHapPolicy(policy, policyCopy);
     FilterPermFeature(info.hapInfoParameter.isSystemApp, policyCopy);
@@ -1658,13 +1289,11 @@ int32_t AccessTokenManagerService::InitHapToken(const HapInfoParcel& info, const
         if (!PermissionManager::GetInstance().InitPermissionList(bundleParam, policyCopy, initializedList,
             permCheckResult, undefValues)) {
             FillPermissionCheckResultIdl(permCheckResult, resultInfoIdl);
-            ReportAddHap({0}, hapInfoParm, policyCopy, beginTime, ERR_PERM_REQUEST_CFG_FAILED);
             return ERR_OK;
         }
     } else {
         if (!PermissionManager::GetInstance().InitDlpPermissionList(hapInfoParm,
             MultipleMode::DEFAULT_OR_MAIN_MODE, initializedList, undefValues)) {
-            ReportAddHap({0}, hapInfoParm, policyCopy, beginTime, ERR_PERM_REQUEST_CFG_FAILED);
             return ERR_PERM_REQUEST_CFG_FAILED;
         }
     }
@@ -1680,7 +1309,6 @@ int32_t AccessTokenManagerService::InitHapToken(const HapInfoParcel& info, const
     AccessTokenIDEx tokenIdEx {0};
     ret = AccessTokenInfoManager::GetInstance().CreateHapTokenInfo(hapInfoParm, policyCopy, tokenIdEx, undefValues);
     fullTokenId = tokenIdEx.tokenIDEx;
-    ReportAddHap(tokenIdEx, hapInfoParm, policyCopy, beginTime, ret);
     return ret;
 }
 
@@ -1699,17 +1327,10 @@ int AccessTokenManagerService::DeleteToken(AccessTokenID tokenID, bool isTokenRe
     }
     (void)PreVerifyHapTokenIfNeeded(tokenID);
 
-    HapDfxInfo dfxInfo = {};
-    dfxInfo.tokenId = tokenID;
-    dfxInfo.ipcCode = static_cast<int32_t>(IAccessTokenManagerIpcCode::COMMAND_DELETE_TOKEN);
-    int64_t beginTime = TimeUtil::GetCurrentTimestamp();
     HapTokenInfo hapInfo;
     int32_t errorCode = AccessTokenInfoManager::GetInstance().GetHapTokenInfo(tokenID, hapInfo);
-    int32_t sceneCode = isTokenReserved ? AT_DELETE_KEEP_TOKEN_FINISH : AT_COMMON_FINISH;
     if (errorCode != ERR_OK) {
         LOGC(ATM_DOMAIN, ATM_TAG, "Failed to get hap info of %{public}u, err %{public}d.", tokenID, errorCode);
-        dfxInfo.duration = TimeUtil::GetCurrentTimestamp() - beginTime;
-        ReportSysEventDelHap(errorCode, sceneCode, dfxInfo);
         return errorCode;
     }
 
@@ -1723,11 +1344,6 @@ int AccessTokenManagerService::DeleteToken(AccessTokenID tokenID, bool isTokenRe
         }
     }
 
-    dfxInfo.userID = hapInfo.userID;
-    dfxInfo.bundleName = hapInfo.bundleName;
-    dfxInfo.instIndex = hapInfo.instIndex;
-    dfxInfo.duration = TimeUtil::GetCurrentTimestamp() - beginTime;
-    ReportSysEventDelHap(errorCode, sceneCode, dfxInfo);
     return errorCode;
 }
 
@@ -1800,11 +1416,18 @@ int32_t AccessTokenManagerService::PreVerifyHapTokenIfNeeded(AccessTokenID token
     if (TokenIDAttributes::GetTokenIdTypeEnum(tokenID) != TOKEN_HAP) {
         return RET_SUCCESS;
     }
+#ifdef IS_SUPPORT_HAP_RUNNING
+    // Call the reconcile executor first (gate + wait), then the boot executor.
+    ReconcileVerifyWorker::GetInstance().PreVerifyBundle(tokenID);
+#endif
     return BootVerifyScheduler::GetInstance().PreVerifyBundle(tokenID);
 }
 
 int32_t AccessTokenManagerService::PreVerifyHapTokenByAppUidIfNeeded(int32_t appUid)
 {
+#ifdef IS_SUPPORT_HAP_RUNNING
+    ReconcileVerifyWorker::GetInstance().PreVerifyBundle(appUid);
+#endif
     return BootVerifyScheduler::GetInstance().PreVerifyBundle(appUid);
 }
 
@@ -1813,6 +1436,9 @@ int32_t AccessTokenManagerService::PreVerifyBundleIfNeeded(const std::string& bu
     if (bundleName.empty()) {
         return RET_SUCCESS;
     }
+#ifdef IS_SUPPORT_HAP_RUNNING
+    (void)ReconcileVerifyWorker::GetInstance().PreVerifyBundle(bundleName);
+#endif
     return BootVerifyScheduler::GetInstance().PreVerifyBundle(bundleName);
 }
 
@@ -1821,6 +1447,9 @@ int32_t AccessTokenManagerService::PreVerifyBundleIfNeeded(const std::string& bu
     if (bundleName.empty()) {
         return RET_SUCCESS;
     }
+#ifdef IS_SUPPORT_HAP_RUNNING
+    ReconcileVerifyWorker::GetInstance().PreVerifyBundle(bundleName, instIndex);
+#endif
     return BootVerifyScheduler::GetInstance().PreVerifyBundle(bundleName, instIndex);
 }
 
@@ -1918,7 +1547,6 @@ int32_t AccessTokenManagerService::UpdateHapToken(uint64_t& fullTokenId, const U
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
-    int64_t beginTime = TimeUtil::GetCurrentTimestamp();
     UpdateHapInfoParams info;
     TransferUpdateHapInfo(infoIdl, info);
     info.isSideloadApp = NormalizeSideloadParams(info.isSideloadApp, info.appDistributionType);
@@ -1935,7 +1563,6 @@ int32_t AccessTokenManagerService::UpdateHapToken(uint64_t& fullTokenId, const U
         error = AccessTokenInfoManager::GetInstance().GetHapTokenInfo(tokenID, hapInfo);
         if (error != ERR_OK) {
             LOGC(ATM_DOMAIN, ATM_TAG, "Failed to get hap info of %{public}u) err %{public}d.", tokenID, error);
-            ReportUpdateHap(tokenIdEx, hapInfo, policyParcel.hapPolicy, beginTime, error);
             return error;
         }
     }
@@ -1943,7 +1570,6 @@ int32_t AccessTokenManagerService::UpdateHapToken(uint64_t& fullTokenId, const U
     if (!PermissionManager::GetInstance().InitPermissionList(bundleParam, policy, initializedList,
         permCheckResult, undefValues, info.dataRefresh)) {
         FillPermissionCheckResultIdl(permCheckResult, resultInfoIdl);
-        ReportUpdateHap(tokenIdEx, hapInfo, policyParcel.hapPolicy, beginTime, ERR_PERM_REQUEST_CFG_FAILED);
         return ERR_OK;
     }
     if (info.isSkillHap) {
@@ -1953,7 +1579,6 @@ int32_t AccessTokenManagerService::UpdateHapToken(uint64_t& fullTokenId, const U
     }
     error = AccessTokenInfoManager::GetInstance().UpdateHapToken(tokenIdEx, info, initializedList, policy, undefValues);
     fullTokenId = tokenIdEx.tokenIDEx;
-    ReportUpdateHap(tokenIdEx, hapInfo, policyParcel.hapPolicy, beginTime, error);
     return error;
 }
 
@@ -2029,9 +1654,10 @@ int32_t AccessTokenManagerService::GetPermissionCode(const std::string& permissi
     return RET_SUCCESS;
 }
 
-int32_t AccessTokenManagerService::IsSupportPermission(const std::string& permission, bool& isSupported)
+int32_t AccessTokenManagerService::GetPermissionDefinitionExt(std::vector<uint16_t>& permCodeList)
 {
-    isSupported = IsDefinedPermissionInner(permission);
+    permCodeList.clear();
+    AccessTokenInfoManager::GetInstance().GetExtPermCodeList(permCodeList);
     return RET_SUCCESS;
 }
 
@@ -2690,9 +2316,7 @@ void AccessTokenManagerService::CheckAccessTokenDbDir(const char* dbDirPath) con
 bool AccessTokenManagerService::Initialize()
 {
 #ifdef HICOLLIE_ENABLE
-    std::string name = "AtmInitTimer";
-    int32_t timerId = HiviewDFX::XCollie::GetInstance().SetTimer(name, TIMEOUT, nullptr, nullptr,
-        HiviewDFX::XCOLLIE_FLAG_RECOVERY);
+    XCollieRecoveryTimerGuard initTimerGuard("AtmInitTimer", TIMEOUT);
 #endif // HICOLLIE_ENABLE
     MemoryGuard guard;
     ReportSysEventPerformance();
@@ -2705,6 +2329,11 @@ bool AccessTokenManagerService::Initialize()
     AccessTokenInfoManager::GetInstance().Init(nativeSize, pefDefSize, dlpSize);
     int32_t ret = BootVerifyScheduler::GetInstance().VerifyBundleSignInfoWhenStart(hapSize);
     if (ret == RET_SUCCESS) {
+        // Register the verify-finished judge before the async verify starts: the executor
+        // invokes it when the verify worker thread exits.
+        BootVerifyScheduler::GetInstance().SetVerifyFinishedFunc([]() {
+            DelayedSingleton<AccessTokenManagerService>::GetInstance()->HandleVerifyFinished();
+        });
         BootVerifyScheduler::GetInstance().StartVerifyNormalBundleListAsync();
     }
 
@@ -2716,16 +2345,30 @@ bool AccessTokenManagerService::Initialize()
     dfxInfo.dlpSize = dlpSize;
 
     isInitialize_ = true;
-#if defined(SPM_DATA_ENABLE) && defined(IS_SUPPORT_HAP_RUNNING)
-    // force the migration done flag so AllocAppUid and migration paths work until the real signal is available.
-    AccessTokenMigrationManager::GetInstance().Initialize();
-#endif
     DoAsyncInitializingTasks(dfxInfo);
     LOGI(ATM_DOMAIN, ATM_TAG, "Initialize success.");
-#ifdef HICOLLIE_ENABLE
-    HiviewDFX::XCollie::GetInstance().CancelTimer(timerId);
-#endif // HICOLLIE_ENABLE
     return true;
+}
+
+void AccessTokenManagerService::HandleVerifyFinished()
+{
+    // Set the app-verify param only when both verifies ended.
+    if (!BootVerifyScheduler::GetInstance().IsVerifyFinished()) {
+        return;
+    }
+#ifdef IS_SUPPORT_HAP_RUNNING
+    if (!ReconcileVerifyWorker::GetInstance().IsVerifyFinished()) {
+        // Wait for the reconcile: if no worker starts within 60s, the timer clears
+        // pending and re-runs this judge.
+        constexpr int32_t RECONCILE_START_TIMEOUT_SECONDS = 60;
+        ReconcileVerifyWorker::GetInstance().StartTimeoutTimer(RECONCILE_START_TIMEOUT_SECONDS, []() {
+            DelayedSingleton<AccessTokenManagerService>::GetInstance()->HandleVerifyFinished();
+        });
+        return;
+    }
+#endif
+    LOGI(ATM_DOMAIN, ATM_TAG, "Boot and reconcile async verify all finished, set app verify param.");
+    AccessTokenInfoUtils::AccessTokenServiceAppVerifyParamSet();
 }
 
 int32_t AccessTokenManagerService::ResetDatabaseRecoveryStatus()
@@ -2884,55 +2527,6 @@ int32_t AccessTokenManagerService::CheckAutomationControlAccess(uint32_t control
 }
 #endif
 
-int32_t AccessTokenManagerService::ValidateGetCliPermissionRequestInfoCaller(
-    AccessTokenID callingTokenId, const std::string& agentID, const std::vector<CliInfoIdl>& cliInfoList)
-{
-    if (!IsSystemAppCalling()) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GetCliPermissionRequestInfo non-system caller, callerToken=%{public}u, "
-            "agentID=%{public}s, cliSize=%{public}zu.",
-            callingTokenId, agentID.c_str(), cliInfoList.size());
-        return AccessTokenError::ERR_NOT_SYSTEM_APP;
-    }
-    if (VerifyAccessToken(callingTokenId, QUERY_TOOL_PERMISSIONS) == PERMISSION_DENIED) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Caller does not have QUERY_TOOL_PERMISSIONS permission.");
-        return AccessTokenError::ERR_PERMISSION_DENIED;
-    }
-    if (!IsAgentIdValid(agentID) || !IsCliInfoListSizeValid(cliInfoList.size()) ||
-        !AreCliInfosValid(cliInfoList)) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GetCliPermissionRequestInfo invalid param, callerToken=%{public}u, agentID=%{public}s, "
-            "cliSize=%{public}zu.", callingTokenId, agentID.c_str(), cliInfoList.size());
-        return AccessTokenError::ERR_PARAM_INVALID;
-    }
-    return RET_SUCCESS;
-}
-
-int32_t AccessTokenManagerService::ValidateGetCliPermissionsCaller(AccessTokenID callingTokenId,
-    AccessTokenID hostTokenID, const std::string& agentID, const std::vector<CliInfoIdl>& cliInfoList)
-{
-    if (!IsSystemAppCalling()) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GetCliPermissions non-system caller, callerToken=%{public}u, targetToken=%{public}u, "
-            "agentID=%{public}s.", callingTokenId, hostTokenID, agentID.c_str());
-        return AccessTokenError::ERR_NOT_SYSTEM_APP;
-    }
-    if (VerifyAccessToken(callingTokenId, MANAGE_TOOL_RUNTIME_PERMISSIONS) == PERMISSION_DENIED) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Caller does not have MANAGE_TOOL_RUNTIME_PERMISSIONS permission.");
-        return AccessTokenError::ERR_PERMISSION_DENIED;
-    }
-    int32_t ret = ValidateHostTokenId(hostTokenID);
-    if ((ret != RET_SUCCESS) || !IsAgentIdValid(agentID) || !IsCliInfoListSizeValid(cliInfoList.size()) ||
-        !AreCliInfosValid(cliInfoList)) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GetCliPermissions invalid param, callerToken=%{public}u, targetToken=%{public}u, "
-            "agentID=%{public}s, cliSize=%{public}zu, ret=%{public}d.",
-            callingTokenId, hostTokenID, agentID.c_str(), cliInfoList.size(), ret);
-        return (ret == RET_SUCCESS) ? AccessTokenError::ERR_PARAM_INVALID : ret;
-    }
-    return RET_SUCCESS;
-}
-
 int32_t AccessTokenManagerService::CallbackEnter(uint32_t code)
 {
     ClearThreadErrorMsg();
@@ -2952,7 +2546,7 @@ int32_t AccessTokenManagerService::CallbackExit(uint32_t code, int32_t result)
         g_timerIdStack.pop();
     }
 #endif // HICOLLIE_ENABLE
-    ClearThreadErrorMsg();
+    ReportSysCommonEventError(code, result);
     return ERR_OK;
 }
 
@@ -3029,10 +2623,24 @@ int32_t AccessTokenManagerService::GetSecCompEnhanceKey(SecCompEnhanceKeyIdl& en
 }
 #endif
 
-int32_t AccessTokenManagerService::SetSecCompEnhanceStatus([[maybe_unused]] bool isEnable)
+int32_t AccessTokenManagerService::PrepareSecCompEnhance()
 {
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
-    return SecCompEnhanceAgent::GetInstance().SetSecCompEnhanceStatus(isEnable);
+    return SecCompEnhanceAgent::GetInstance().SetSecCompEnhanceStatus(true);
+#else
+    return RET_SUCCESS;
+#endif
+}
+
+int32_t AccessTokenManagerService::RestoreSecCompEnhance()
+{
+#ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
+    if (!IsSecCompServiceCalling()) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "RestoreSecCompEnhance denied(tokenID %{public}d).",
+            IPCSkeleton::GetCallingTokenID());
+        return AccessTokenError::ERR_PERMISSION_DENIED;
+    }
+    return SecCompEnhanceAgent::GetInstance().SetSecCompEnhanceStatus(false);
 #else
     return RET_SUCCESS;
 #endif
@@ -3391,137 +2999,6 @@ int32_t AccessTokenManagerService::GetCachePolicyBySessionId(int32_t sessionId, 
 }
 #endif
 
-int32_t AccessTokenManagerService::GetCliPermissionRequestInfo(
-    const std::string& agentID, const std::vector<CliInfoIdl>& cliInfoList,
-    PermissionDialogResultIdl& resultIdl)
-{
-    AccessTokenID callingTokenId = IPCSkeleton::GetCallingTokenID();
-    int32_t ret = ValidateGetCliPermissionRequestInfoCaller(callingTokenId, agentID, cliInfoList);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-    std::vector<CliInfo> cliInfos = ConvertCliInfoIdls(cliInfoList);
-
-    ret = ValidateClawCliAccess(callingTokenId, cliInfos);
-    if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GetCliPermissionRequestInfo validate failed, callerToken=%{public}u, agentID=%{public}s, "
-            "cliSize=%{public}zu, ret=%{public}d.",
-            callingTokenId, agentID.c_str(), cliInfos.size(), ret);
-        return ret;
-    }
-
-    PermissionDialogResult result;
-    ret = ClawPermissionDecisionEngine::GetInstance().BuildCliPermissionDialogInfo(
-        callingTokenId, cliInfos, result);
-    if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GetCliPermissionRequestInfo build failed, callerToken=%{public}u, agentID=%{public}s, "
-            "cliSize=%{public}zu, ret=%{public}d.",
-            callingTokenId, agentID.c_str(), cliInfos.size(), ret);
-        return ret;
-    }
-    ret = FillCliDialogAuthResultsIfNoDialog(callingTokenId, agentID, cliInfos, result);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-    resultIdl = ConvertPermissionDialogResult(result);
-    LOGI(ATM_DOMAIN, ATM_TAG,
-        "GetCliPermissionRequestInfo done, callerToken=%{public}u, agentID=%{public}s, "
-        "cliSize=%{public}zu, detailSize=%{public}zu, dialogDetails=%{public}zu.",
-        callingTokenId, agentID.c_str(), cliInfos.size(), result.detailList.size(),
-        CountDialogDetails(result.detailList));
-    return RET_SUCCESS;
-}
-
-int32_t AccessTokenManagerService::GetCliPermissions(AccessTokenID hostTokenID, const std::string& agentID,
-    const std::vector<CliInfoIdl>& cliInfoList, CliPermissionsResultIdl& resultIdl)
-{
-    AccessTokenID callingTokenId = IPCSkeleton::GetCallingTokenID();
-    int32_t ret = ValidateGetCliPermissionsCaller(callingTokenId, hostTokenID, agentID, cliInfoList);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-    std::vector<CliInfo> cliInfos = ConvertCliInfoIdls(cliInfoList);
-
-    ret = ValidateClawCliAccess(hostTokenID, cliInfos);
-    if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GetCliPermissions validate cli access failed, targetToken=%{public}u, "
-            "agentID=%{public}s, cliSize=%{public}zu, ret=%{public}d.",
-            hostTokenID, agentID.c_str(), cliInfos.size(), ret);
-        return ret;
-    }
-
-    CliPermissionsResult result;
-    ret = ClawPermissionDecisionEngine::GetInstance().BuildCliPermissions(hostTokenID, cliInfos, result);
-    if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GetCliPermissions build failed, targetToken=%{public}u, agentID=%{public}s, "
-            "cliSize=%{public}zu, ret=%{public}d.",
-            hostTokenID, agentID.c_str(), cliInfos.size(), ret);
-        return ret;
-    }
-    resultIdl = ConvertCliPermissionsResult(result);
-    size_t requiredPermCount = CountRequiredCliPermissions(result);
-    LOGI(ATM_DOMAIN, ATM_TAG,
-        "GetCliPermissions done, callerToken=%{public}u, targetToken=%{public}u, agentID=%{public}s, "
-        "cliSize=%{public}zu, resultSize=%{public}zu, requiredPerms=%{public}zu.",
-        callingTokenId, hostTokenID, agentID.c_str(), cliInfos.size(), result.permList.size(),
-        requiredPermCount);
-    return RET_SUCCESS;
-}
-
-int32_t AccessTokenManagerService::GenerateCliAuthResult(
-    AccessTokenID hostTokenID, const std::string& agentID,
-    const std::vector<CliAuthInfoIdl>& authInfoList, ToolAuthResultIdl& resultIdl)
-{
-    AccessTokenID callingTokenId = IPCSkeleton::GetCallingTokenID();
-    if (!IsSystemAppCalling()) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GenerateCliAuthResult non-system caller, callerToken=%{public}u, targetToken=%{public}u, "
-            "agentID=%{public}s.", callingTokenId, hostTokenID, agentID.c_str());
-        return AccessTokenError::ERR_NOT_SYSTEM_APP;
-    }
-    if (VerifyAccessToken(callingTokenId, MANAGE_TOOL_RUNTIME_PERMISSIONS) == PERMISSION_DENIED) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Caller does not have MANAGE_TOOL_RUNTIME_PERMISSIONS permission.");
-        return AccessTokenError::ERR_PERMISSION_DENIED;
-    }
-    int32_t ret = ValidateHostTokenId(hostTokenID);
-    if ((ret != RET_SUCCESS) || !IsAgentIdValid(agentID) || !IsCliInfoListSizeValid(authInfoList.size()) ||
-        !AreCliAuthInfosValid(authInfoList)) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GenerateCliAuthResult invalid param, callerToken=%{public}u, targetToken=%{public}u, "
-            "agentID=%{public}s, authSize=%{public}zu, ret=%{public}d.",
-            callingTokenId, hostTokenID, agentID.c_str(), authInfoList.size(), ret);
-        return (ret == RET_SUCCESS) ? AccessTokenError::ERR_PARAM_INVALID : ret;
-    }
-    ret = ValidateCliAuthInfoList(hostTokenID, authInfoList);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-    ToolAuthResult result;
-    std::vector<CliAuthInfo> authInfos;
-    ret = BuildCliTicketAuthInfos(hostTokenID, authInfoList, authInfos);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-    ret = ClawTicketManager::GetInstance().GenerateCliTicket(hostTokenID, authInfos, result.authResults);
-    if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG,
-            "GenerateCliAuthResult generate ticket failed, targetToken=%{public}u, agentID=%{public}s, "
-            "authSize=%{public}zu, ret=%{public}d.",
-            hostTokenID, agentID.c_str(), authInfos.size(), ret);
-        return ret;
-    }
-    resultIdl = ConvertToolAuthResult(result);
-    LOGI(ATM_DOMAIN, ATM_TAG,
-        "GenerateCliAuthResult done, callerToken=%{public}u, targetToken=%{public}u, agentID=%{public}s, "
-        "authSize=%{public}zu, ret=%{public}d, authResultSize=%{public}zu.",
-        callingTokenId, hostTokenID, agentID.c_str(), authInfos.size(), ret, result.authResults.size());
-    return ret;
-}
-
 #ifdef SPM_DATA_ENABLE
 int32_t AccessTokenManagerService::MigrateInstalledBundles(const std::vector<MigratedInfoIdl>& migratedInfoList,
     std::vector<BundleMigrateResultIdl>& results)
@@ -3591,6 +3068,127 @@ int32_t AccessTokenManagerService::IsMigrationDone(bool& isDone)
 #else
     isDone = true;
     return RET_SUCCESS;
+#endif
+}
+
+int32_t AccessTokenManagerService::GetHapTokenIdentityList(HapIdentityListRawdata& infos)
+{
+    int32_t ret = CheckHapManagerPermission();
+    if (ret != RET_SUCCESS) {
+        return ret;
+    }
+
+    // Two-state source: try the boot verify context snapshot first; once the window closes
+    // it reports unavailable and the list is served from the AccessTokenInfoManager cache.
+    std::vector<HapTokenIdentity> identityList;
+    if (!BootVerifyScheduler::GetInstance().GetBootVerifyTokenIdentities(identityList)) {
+        AccessTokenInfoManager::GetInstance().GetHapTokenIdentityFromCache(identityList);
+    }
+
+    if (!HapIdentityListRawdataHelper::WriteToRawData(identityList, infos)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Write identity list to rawdata failed.");
+        return AccessTokenError::ERR_WRITE_PARCEL_FAILED;
+    }
+    return RET_SUCCESS;
+}
+
+#ifdef IS_SUPPORT_HAP_RUNNING
+namespace {
+// Validate the reconcile request (app count 1~50, bundleName, mode) and translate the IDL
+// entries into the worker params; nothing is modified on rejection.
+int32_t ParseAndValidateReconcileParams(const std::vector<HapReconcileInfoIdl>& infoList,
+    std::vector<ReconcileVerifyWorker::ReconcileParam>& params)
+{
+    if (infoList.empty() || infoList.size() > MAX_RECONCILE_APP_NUM) {
+        LOGW(ATM_DOMAIN, ATM_TAG, "ReconcileHapPathInfoList invalid app num, appNum=%{public}zu.",
+            infoList.size());
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
+    params.clear();
+    params.reserve(infoList.size());
+    for (const auto& info : infoList) {
+        int32_t mode = static_cast<int32_t>(info.mode);
+        if (info.bundleName.empty() ||
+            (mode != static_cast<int32_t>(MultipleModeEnumIdl::DEFAULT_OR_MAIN_MODE) &&
+            mode != static_cast<int32_t>(MultipleModeEnumIdl::SUB_MODE))) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "ReconcileHapPathInfoList invalid params, bundleName=%{public}s.",
+                info.bundleName.c_str());
+            return AccessTokenError::ERR_PARAM_INVALID;
+        }
+        ReconcileVerifyWorker::ReconcileParam param;
+        param.bundleName = info.bundleName;
+        param.mode = mode;
+        param.hapPaths = info.hapPaths;
+        param.isPreinstalled = info.isPreinstalled;
+        param.preAuthInfo.reserve(info.preAuthorizationInfo.size());
+        for (const auto& infoIdl : info.preAuthorizationInfo) {
+            PreAuthorizationInfo preAuthInfo;
+            TransferPreAuthorizationInfoFromIdl(infoIdl, preAuthInfo);
+            param.preAuthInfo.emplace_back(preAuthInfo);
+        }
+        params.emplace_back(param);
+    }
+    return RET_SUCCESS;
+}
+
+// Batch claim the boot async verify state BEFORE the persist: in-flight keys are waited on
+// until the boot verify completes and the batch is marked settled so the boot worker skips
+// it; then the restored rows are made durable before the reply.
+int32_t ClaimAndPersistReconcileTasks(std::vector<ReconcileVerifyWorker::ReconcileTask>& tasks)
+{
+    std::vector<std::string> keys;
+    keys.reserve(tasks.size());
+    for (const auto& task : tasks) {
+        keys.emplace_back(MultipleModeUtils::GetBundleModeKey(task.param.bundleName, task.param.mode));
+    }
+    if (!BootVerifyScheduler::GetInstance().CheckAndSetVerifyState(keys)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "ReconcileHapPathInfoList boot verify still in-flight.");
+        return AccessTokenError::ERR_SERVICE_ABNORMAL;
+    }
+    ReconcileVerifyWorker::GetInstance().PersistReconcileTasks(tasks);
+    return RET_SUCCESS;
+}
+} // namespace
+#endif
+
+// ReconcileHapPathInfoList stays defined under SPM_DATA_ENABLE (the generated interface
+// vtable references it under the same macro) and isolates the appverify part in the body.
+int32_t AccessTokenManagerService::ReconcileHapPathInfoList(const std::vector<HapReconcileInfoIdl>& infoList)
+{
+#ifdef IS_SUPPORT_HAP_RUNNING
+    int32_t ret = CheckHapManagerPermission();
+    if (ret != RET_SUCCESS) {
+        return ret;
+    }
+    std::vector<ReconcileVerifyWorker::ReconcileParam> params;
+    ret = ParseAndValidateReconcileParams(infoList, params);
+    if (ret != RET_SUCCESS) {
+        return ret;
+    }
+    // The request is accepted: keep the reconcile side pending until its batch is enqueued.
+    ReconcileVerifyWorker::GetInstance().MarkVerifyPending();
+    // Synchronous preparation first: compare with hap_info_table and build a task per
+    // differing bundle (read-only, nothing is persisted yet).
+    std::vector<ReconcileVerifyWorker::ReconcileTask> tasks;
+    ReconcileVerifyWorker::GetInstance().PrepareReconcileTasks(params, tasks);
+    if (!tasks.empty()) {
+        ret = ClaimAndPersistReconcileTasks(tasks);
+        if (ret != RET_SUCCESS) {
+            // No batch will run: clear the pending marker.
+            ReconcileVerifyWorker::GetInstance().ClearVerifyPending();
+            return ret;
+        }
+    }
+    // Register the verify-finished judge before the async verify starts: the executor
+    // invokes it when the verify worker thread exits.
+    ReconcileVerifyWorker::GetInstance().SetVerifyFinishedFunc([]() {
+        DelayedSingleton<AccessTokenManagerService>::GetInstance()->HandleVerifyFinished();
+    });
+    ReconcileVerifyWorker::GetInstance().StartAsyncVerify(tasks);
+    return RET_SUCCESS;
+#else
+    LOGE(ATM_DOMAIN, ATM_TAG, "ReconcileHapPathInfoList is not supported in this build.");
+    return AccessTokenError::ERR_CAPABILITY_NOT_SUPPORT;
 #endif
 }
 #endif

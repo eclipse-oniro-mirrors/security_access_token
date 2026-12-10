@@ -180,14 +180,6 @@ void ReportSetPermDialogCapEvent(const PermDialogCapInfo& info)
         "INSTINDEX", info.instIndex, "ENABLE", info.enable);
 }
 
-void ReportPermissionCheckDetailEvent(const PermissionCheckEventInfo& info)
-{
-    (void)HiSysEventWrite(HiviewDFX::HiSysEvent::Domain::ACCESS_TOKEN, "PERMISSION_CHECK_EVENT",
-        HiviewDFX::HiSysEvent::EventType::BEHAVIOR, "CODE", info.code,
-        "CALLER_TOKENID", info.callerTokenId, "PERMISSION_NAME", info.permissionName,
-        "FLAG", info.flag, "PERMISSION_GRANT_TYPE", info.changeType);
-}
-
 void ReportUpdatePermStatusErrorEvent(const UpdatePermStatusErrorInfo& info)
 {
     if (info.needKill) {
@@ -247,13 +239,6 @@ void ReportGrantTempPermissionEvent(AccessTokenID tokenId, const std::string& pe
 {
     (void)HiSysEventWrite(HiviewDFX::HiSysEvent::Domain::ACCESS_TOKEN, "GRANT_TEMP_PERMISSION",
         HiviewDFX::HiSysEvent::EventType::BEHAVIOR, "TOKENID", tokenId, "PERMISSION_NAME", permissionName);
-}
-
-void ReportPermStoreResultEvent(AccessTokenID tokenId, const std::string& permissionName)
-{
-    (void)HiSysEventWrite(HiviewDFX::HiSysEvent::Domain::ACCESS_TOKEN, "PERMISSION_CHECK",
-        HiviewDFX::HiSysEvent::EventType::FAULT, "CODE", PERMISSION_STORE_ERROR,
-        "CALLER_TOKENID", tokenId, "PERMISSION_NAME", permissionName);
 }
 } // namespace AccessToken
 } // namespace Security

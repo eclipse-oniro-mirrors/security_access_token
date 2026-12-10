@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <memory>
@@ -29,6 +30,7 @@
 #include "access_token_db.h"
 #include "access_token.h"
 #include "accesstoken_id_manager.h"
+#include "hap_token_info.h"
 #include "iaccess_token_manager.h"
 #ifdef TOKEN_SYNC_ENABLE
 #include "device_manager.h"
@@ -57,16 +59,6 @@ class AccessTokenDmInitCallback final : public DistributedHardware::DmInitCallba
 };
 #endif
 
-/**
- * @brief Apl and isSystemApp info about tokenId
- */
-typedef struct {
-    /** apl for tokenId */
-    int32_t apl;
-    /** is system app */
-    bool isSystemApp;
-} TokenIdInfo;
-
 class AccessTokenMigrationManager;
 class AccessTokenInfoManager final {
     friend class AccessTokenMigrationManager;
@@ -86,6 +78,9 @@ public:
     void GetAllNativeTokenPerms(const std::vector<uint32_t>& permCodeList,
         std::vector<PermissionStatusIdl>& permissionInfoList);
     void GetAllHapTokenId(std::unordered_set<AccessTokenID>& tokenIdList);
+    // Identity snapshot from the in-memory hap token cache for the BMS reconcile list;
+    // remote and reserved tokens are excluded, uid is reserved while appUid carries it.
+    void GetHapTokenIdentityFromCache(std::vector<HapTokenIdentity>& infos);
     int32_t GetHapTokenIdListByBundleName(const std::string& bundleName, std::vector<AccessTokenID>& tokenIdList);
     void GetAllNativeTokenId(std::unordered_set<AccessTokenID>& tokenIdList);
     std::shared_ptr<HapTokenInfoInner> GetHapTokenInfoInner(AccessTokenID id);
@@ -133,6 +128,7 @@ public:
     int32_t VerifyAccessToken(AccessTokenID tokenID, const std::string& permissionName);
     int32_t VerifyNativeAccessToken(AccessTokenID tokenID, const std::string& permissionName);
     bool GetApiVersionByTokenId(AccessTokenID tokenID, int32_t& apiVersion);
+    void GetExtPermCodeList(std::vector<uint16_t>& permCodeList);
 
 #ifdef TOKEN_SYNC_ENABLE
     /* tokensync needed */
@@ -191,17 +187,8 @@ private:
     AccessTokenInfoManager();
     DISALLOW_COPY_AND_MOVE(AccessTokenInfoManager);
 
-    int32_t AddHapInfoToCache(const GenericValues& tokenValue,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes);
-    void InitHapTokenInfos(uint32_t& hapSize, std::map<int32_t, TokenIdInfo>& tokenIdAplMap);
-    void CheckHapDataEmpty(uint32_t hapSize, const std::vector<std::string>& bmsDbPathList) const;
     void ReportAddHapIdChange(const std::shared_ptr<HapTokenInfoInner>& hapInfo, AccessTokenID oriTokenId);
     int AddHapTokenInfo(const std::shared_ptr<HapTokenInfoInner>& info, AccessTokenID& oriTokenId);
-    int32_t RestoreReservedHapTokenToCache(const GenericValues& tokenValue);
-    int32_t RestoreActiveHapTokenToCache(const GenericValues& tokenValue,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-        const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes);
     int32_t RegisterTokenId(const HapInfoParams& info, AccessTokenID& tokenId);
     void GenerateAddInfoToVec(AtmDataType type, const std::vector<GenericValues>& addValues,
         std::vector<AddInfo>& addInfoVec);
@@ -271,6 +258,8 @@ private:
     std::shared_ptr<VerifyAccessTokenMonitor> tokenMonitor_;
     std::shared_mutex monitorLock_;
 
+    std::vector<uint16_t> extPermCodeList_;
+    std::shared_mutex extPermCodeListLock_;
     size_t maxQueryResultSize_;
 };
 } // namespace AccessToken

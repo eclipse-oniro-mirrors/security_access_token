@@ -25,9 +25,6 @@ group("fuzztest") {
     "deleteremotetokenstub_fuzzer:DeleteRemoteTokenStubFuzzTest",
     "deletetokenstub_fuzzer:DeleteTokenStubFuzzTest",
     "dumptokeninfostub_fuzzer:DumpTokenInfoStubFuzzTest",
-    "generatecliauthresultstub_fuzzer:GenerateCliAuthResultStubFuzzTest",
-    "getclipermissionrequestinfostub_fuzzer:GetCliPermissionRequestInfoStubFuzzTest",
-    "getclipermissionsstub_fuzzer:GetCliPermissionsStubFuzzTest",
     "getdefpermissionstub_fuzzer:GetDefPermissionStubFuzzTest",
     "gethaptokenidstub_fuzzer:GetHapTokenIDStubFuzzTest",
     "gethaptokeninfocompatstub_fuzzer:GetHapTokenInfoCompatStubFuzzTest",
@@ -96,8 +93,9 @@ group("fuzztest") {
     deps += [
       "getseccompenhancestub_fuzzer:GetSecCompEnhanceStubFuzzTest",
       "getseccompenhancekeystub_fuzzer:GetSecCompEnhanceKeyStubFuzzTest",
+      "prepareseccompenhancestub_fuzzer:PrepareSecCompEnhanceStubFuzzTest",
       "registerseccompenhancestub_fuzzer:RegisterSecCompEnhanceStubFuzzTest",
-      "setseccompenhancestatusstub_fuzzer:SetSecCompEnhanceStatusStubFuzzTest",
+      "restoreseccompenhancestub_fuzzer:RestoreSecCompEnhanceStubFuzzTest",
       "storeseccompenhancekeystub_fuzzer:StoreSecCompEnhanceKeyStubFuzzTest",
       "updateseccompenhancestub_fuzzer:UpdateSecCompEnhanceStubFuzzTest",
     ]

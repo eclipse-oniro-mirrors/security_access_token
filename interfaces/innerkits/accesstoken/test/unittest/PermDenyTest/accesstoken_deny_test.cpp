@@ -34,7 +34,6 @@ namespace AccessToken {
 namespace {
 static constexpr int32_t RANDOM_TOKENID = 123;
 static constexpr int32_t INVALID_UID = 1234;
-static constexpr const char* MANAGE_RUNTIME_CALLER_PROCESS = "com.ohos.permissionmanager";
 static const std::string DEFAULT_AGENT_ID = "1001";
 static const std::string QUERY_TOOL_PERMISSIONS = "ohos.permission.QUERY_TOOL_PERMISSIONS";
 static const std::string MANAGE_TOOL_TOKENID = "ohos.permission.MANAGE_TOOL_TOKENID";
@@ -62,15 +61,6 @@ CliInfo BuildCliInfo()
     return {
         .cliName = "camera",
         .subCliName = "capture",
-    };
-}
-
-CliAuthInfo BuildCliAuthInfo()
-{
-    return {
-        .cliInfo = BuildCliInfo(),
-        .permissionNames = {"ohos.permission.CAMERA"},
-        .authorizationResults = {true},
     };
 }
 
@@ -769,74 +759,6 @@ HWTEST_F(AccessTokenDenyTest, GetHostTokenId001, TestSize.Level1)
     AccessTokenID hostTokenId = INVALID_TOKENID;
     EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
         AccessTokenKit::GetHostTokenId(RANDOM_TOKENID, hostTokenId));
-}
-
-/**
- * @tc.name: GetCliPermissionRequestInfo001
- * @tc.desc: GetCliPermissionRequestInfo with no permission.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenDenyTest, GetCliPermissionRequestInfo001, TestSize.Level1)
-{
-    RestoreSelfCaller();
-    PermissionDialogResult result;
-    {
-        MockToken caller(g_selfTokenId, MANAGE_RUNTIME_CALLER_PROCESS, false);
-        EXPECT_EQ(AccessTokenError::ERR_NOT_SYSTEM_APP,
-            AccessTokenKit::GetCliPermissionRequestInfo(DEFAULT_AGENT_ID, { BuildCliInfo() }, result));
-    }
-
-    MockToken caller(g_selfTokenId, MANAGE_RUNTIME_CALLER_PROCESS, true);
-    caller.Revoke(QUERY_TOOL_PERMISSIONS);
-    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        AccessTokenKit::GetCliPermissionRequestInfo(DEFAULT_AGENT_ID, { BuildCliInfo() }, result));
-}
-
-/**
- * @tc.name: GetCliPermissions001
- * @tc.desc: GetCliPermissions with no permission.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenDenyTest, GetCliPermissions001, TestSize.Level1)
-{
-    RestoreSelfCaller();
-    MockToken host(g_selfTokenId, MANAGE_RUNTIME_CALLER_PROCESS, true);
-    CliPermissionsResult result;
-    {
-        MockToken caller(g_selfTokenId, MANAGE_RUNTIME_CALLER_PROCESS, false);
-        EXPECT_EQ(AccessTokenError::ERR_NOT_SYSTEM_APP,
-            AccessTokenKit::GetCliPermissions(host.GetTokenId(), DEFAULT_AGENT_ID, { BuildCliInfo() }, result));
-    }
-
-    MockToken caller(g_selfTokenId, MANAGE_RUNTIME_CALLER_PROCESS, true);
-    caller.Revoke(MANAGE_TOOL_RUNTIME_PERMISSIONS);
-    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        AccessTokenKit::GetCliPermissions(host.GetTokenId(), DEFAULT_AGENT_ID, { BuildCliInfo() }, result));
-}
-
-/**
- * @tc.name: GenerateCliAuthResult001
- * @tc.desc: GenerateCliAuthResult with no permission.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenDenyTest, GenerateCliAuthResult001, TestSize.Level1)
-{
-    RestoreSelfCaller();
-    MockToken host(g_selfTokenId, MANAGE_RUNTIME_CALLER_PROCESS, true);
-    ToolAuthResult result;
-    {
-        MockToken caller(g_selfTokenId, MANAGE_RUNTIME_CALLER_PROCESS, false);
-        EXPECT_EQ(AccessTokenError::ERR_NOT_SYSTEM_APP,
-            AccessTokenKit::GenerateCliAuthResult(host.GetTokenId(), DEFAULT_AGENT_ID, { BuildCliAuthInfo() }, result));
-    }
-
-    MockToken caller(g_selfTokenId, MANAGE_RUNTIME_CALLER_PROCESS, true);
-    caller.Revoke(MANAGE_TOOL_RUNTIME_PERMISSIONS);
-    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        AccessTokenKit::GenerateCliAuthResult(host.GetTokenId(), DEFAULT_AGENT_ID, { BuildCliAuthInfo() }, result));
 }
 
 #ifdef ENABLE_AUTOMATION_CONTROL

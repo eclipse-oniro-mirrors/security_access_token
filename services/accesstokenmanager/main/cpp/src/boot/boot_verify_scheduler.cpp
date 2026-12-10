@@ -27,8 +27,9 @@
 #include "accesstoken_common_log.h"
 #include "accesstoken_id_manager.h"
 #include "accesstoken_info_manager.h"
-#ifdef SPM_DATA_ENABLE
 #include "accesstoken_migration_manager.h"
+#ifdef IS_SUPPORT_HAP_RUNNING
+#include "bundle_verify_helper.h"
 #endif
 #include "add_spm_data_task.h"
 #include "data_translator.h"
@@ -53,6 +54,27 @@
 namespace OHOS {
 namespace Security {
 namespace AccessToken {
+
+// Constructor is in the common section: the executor is needed in both variants.
+BootVerifyScheduler::BootVerifyScheduler()
+    : executor_(std::make_unique<AsyncVerifyExecutor>("boot_verify"))
+{
+    // The boot batch is one-shot: the worker exits as soon as the queue drains, releasing
+    // the whole migrated context right after the batch-complete callback runs.
+    executor_->SetIdleExitSeconds(0);
+}
+
+void BootVerifyScheduler::SetVerifyFinishedFunc(std::function<void()> func)
+{
+    handleVerifyFinishedFunc_ = func;
+    executor_->SetHandleThreadExitFunc(handleVerifyFinishedFunc_);
+}
+
+bool BootVerifyScheduler::IsVerifyFinished()
+{
+    return executor_->IsThreadFinished();
+}
+
 #if !defined(IS_SUPPORT_HAP_RUNNING)
 BootVerifyScheduler& BootVerifyScheduler::GetInstance()
 {
@@ -77,9 +99,7 @@ int32_t BootVerifyScheduler::PreVerifyBundle(const std::string& bundleName)
 
 int32_t BootVerifyScheduler::PreVerifyBundle(const std::string& bundleName, int32_t instIndex)
 {
-    (void)bundleName;
-    (void)instIndex;
-    return RET_SUCCESS;
+    return executor_->PreVerifyBundle(bundleName, instIndex);
 }
 
 int32_t BootVerifyScheduler::PreVerifyBundle(uint32_t tokenID)
@@ -93,118 +113,34 @@ int32_t BootVerifyScheduler::PreVerifyBundle(int32_t appUid)
     (void)appUid;
     return RET_SUCCESS;
 }
+
+bool BootVerifyScheduler::IsBootAsyncVerifyCompleted() const
+{
+    return true;
+}
+
+bool BootVerifyScheduler::GetBootVerifyTokenIdentities(std::vector<HapTokenIdentity>& infos)
+{
+    (void)infos;
+    // Verify capability not enabled: the boot source is unavailable, the caller serves from
+    // the AccessTokenInfoManager cache.
+    return false;
+}
 #else
 namespace {
 constexpr uint32_t VERIFY_THREAD_COUNT = 4;
 constexpr AccessTokenID INVALID_TOKEN_ID = 0;
-constexpr uint32_t IS_KERNEL_EFFECT = (0x1 << 0);
-constexpr uint32_t HAS_VALUE = (0x1 << 1);
-constexpr uint32_t API_VERSION_SUFFIX_LEN = 3;
 constexpr int32_t INVALID_UID = -1;
 constexpr int32_t VERIFY_WAIT_TIMEOUT_SECONDS = 3;
+// The upper 32 bits of the full token id are tokenAttr; the low 32 bits are the token id.
+constexpr int32_t TOKEN_ATTR_SHIFT_BITS = 32;
 const std::string APP_DISTRIBUTION_TYPE_ENTERPRISE_MDM = "enterprise_mdm";
 const std::string APP_DISTRIBUTION_TYPE_ENTERPRISE_NORMAL = "enterprise_normal";
 const std::string APP_DISTRIBUTION_TYPE_NONE = "none";
-#ifdef SPM_DATA_ENABLE
-const std::string BMS_DB_DIR_PATH = "/data/service/el1/public/bms/bundle_manager_service/";
-const std::string BMS_DB_FILE_NAME = "bmsdb.db";
-const std::string BMS_SLAVE_DB_FILE_NAME = "bmsdb_slave.db";
-#endif
-
-#ifdef SPM_DATA_ENABLE
-bool IsBmsDbExisted()
-{
-    for (const auto& dbPath : { BMS_DB_DIR_PATH + BMS_DB_FILE_NAME, BMS_DB_DIR_PATH + BMS_SLAVE_DB_FILE_NAME }) {
-        if (access(dbPath.c_str(), F_OK) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-#endif
 
 #if defined(IS_SUPPORT_HAP_RUNNING)
-// Rebuild database phase: merge the pre-authorized permissions from install_list_permissions.json into brief perm data,
-// so that permission_state_table is persisted as the default permission state (granted + system_fixed).
-void MergePreAuthPermissions(const PreAuthBundleInfo* preAuthInfo, std::vector<BriefPermData>& briefData, bool& isFixed)
-{
-    if (preAuthInfo == nullptr || preAuthInfo->permissions.empty()) {
-        return;
-    }
-    for (auto& brief : briefData) {
-        std::string permissionName = TransferOpcodeToPermission(brief.permCode);
-        if (permissionName.empty()) {
-            continue;
-        }
-        auto iter = preAuthInfo->permissions.find(permissionName);
-        // Pre-authorization applies only to permissions already declared by the app (in its brief perm data);
-        // skip undeclared ones.
-        if (iter == preAuthInfo->permissions.end()) {
-            continue;
-        }
-        // Following PermissionDataBrief::UpdatePermStatus (update app): the pre-authorization initialized state
-        // is applied only when the old state is still un-operated; otherwise keep the user-operated state.
-        BriefPermData newPerm = brief;
-        newPerm.status = static_cast<int8_t>(PERMISSION_GRANTED);
-        newPerm.flag = iter->second ? PERMISSION_PRE_AUTHORIZED_CANCELABLE : PERMISSION_SYSTEM_FIXED;
-        PermissionDataBrief::GetInstance().UpdatePermStatus(brief, newPerm);
-        if (brief.status != newPerm.status || brief.flag != newPerm.flag) {
-            brief = newPerm;
-            isFixed = true;
-        }
-    }
-}
-
-// Verify the app signature against install_list_permissions.json app_signature before using
-// pre-authorization data.
-bool VerifyPreAuthSignature(const PreAuthBundleInfo* preAuthInfo, std::vector<TrustedBundleInfoInner>& trustedInfos)
-{
-    if (preAuthInfo == nullptr || preAuthInfo->appSignature.empty()) {
-        return false;
-    }
-    // Parse the complete provision data (fingerprint/appId/appIdentifier) before matching.
-    HapSignVerifyManager& verifyManager = HapSignVerifyManager::GetInstance();
-    for (auto& trustedInfo : trustedInfos) {
-        if (verifyManager.ParseProvision(trustedInfo) == RET_SUCCESS &&
-            trustedInfo.MatchAppSignature(preAuthInfo->appSignature)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// Fill permissions declared by the hap but not defined (or disabled) in the current permission definition,
-// following PermissionManager::FillUndefinedPermVector.
-void FillUndefPerms(const BundleParam& param, const HapPolicy& policy, std::vector<GenericValues>& undefValues)
-{
-    for (const auto& status : policy.permStateList) {
-        PermissionBriefDef briefDef;
-        if (GetPermissionBriefDef(status.permissionName, briefDef) && briefDef.isEnable) {
-            continue;
-        }
-        GenericValues value;
-        value.Put(TokenFiledConst::FIELD_PERMISSION_NAME, status.permissionName);
-        value.Put(TokenFiledConst::FIELD_APP_DISTRIBUTION_TYPE,
-            Verify::AppDistTypeToString(static_cast<Verify::AppDistType>(param.distributionType)));
-        auto aclIter = std::find(policy.aclRequestedList.begin(), policy.aclRequestedList.end(), status.permissionName);
-        value.Put(TokenFiledConst::FIELD_ACL, aclIter != policy.aclRequestedList.end() ? 1 : 0);
-        auto extendIter = policy.aclExtendedMap.find(status.permissionName);
-        if (extendIter != policy.aclExtendedMap.end()) {
-            value.Put(TokenFiledConst::FIELD_VALUE, extendIter->second);
-        }
-        undefValues.emplace_back(value);
-    }
-}
-#endif
-
-int32_t GetStoredApiVersion(int32_t apiVersion)
-{
-    std::string apiStr = std::to_string(apiVersion);
-    if (apiStr.length() <= API_VERSION_SUFFIX_LEN) {
-        return apiVersion;
-    }
-    return std::atoi(apiStr.substr(apiStr.length() - API_VERSION_SUFFIX_LEN).c_str());
-}
+// Rebuild database phase: merge the pre-authorized permissions from
+// install_list_permissions.json into brief perm data (signature-verified first).
 
 void ReportNormalBundleVerifyFinish(uint32_t hapSize)
 {
@@ -213,137 +149,81 @@ void ReportNormalBundleVerifyFinish(uint32_t hapSize)
     ReportSysEventServiceStart(dfxInfo);
 }
 
-void ReportPreVerifyAddHapEvent(const std::string& key,
-    const std::map<std::string, std::shared_ptr<BundleInfoInner>>& bundleInfoMap,
-    const std::map<int, HapTokenInfoItem>& hapTokenInfoMap)
-{
-    AccessTokenID tokenId = INVALID_TOKEN_ID;
-    const HapTokenInfoItem* hapInfo = nullptr;
-    auto bundleIter = bundleInfoMap.find(key);
-    if (bundleIter != bundleInfoMap.end() && bundleIter->second != nullptr &&
-        !bundleIter->second->tokenIds.empty()) {
-        tokenId = bundleIter->second->tokenIds[0];
-        auto hapIter = hapTokenInfoMap.find(tokenId);
-        if (hapIter != hapTokenInfoMap.end()) {
-            hapInfo = &(hapIter->second);
-        }
-    }
-
-    HapDfxInfo dfxInfo = {};
-    dfxInfo.sceneCode = AddHapSceneCode::PRE_VERIFY;
-    dfxInfo.bundleName = key;
-    dfxInfo.tokenId = tokenId;
-    dfxInfo.oriTokenId = tokenId;
-    dfxInfo.tokenIdEx.tokenIdExStruct.tokenID = tokenId;
-    if (hapInfo != nullptr) {
-        // HapDfxInfo.userID keeps its historical field name but carries the app-level uid (identity)
-        dfxInfo.userID = hapInfo->appUid;
-        dfxInfo.instIndex = hapInfo->instIndex;
-        dfxInfo.dlpType = static_cast<HapDlpType>(hapInfo->dlpType);
-        dfxInfo.tokenIdEx.tokenIdExStruct.tokenAttr = hapInfo->tokenAttr;
-    }
-    ReportSysEventAddHap(RET_SUCCESS, dfxInfo, false);
-}
-
-void MergeBriefPermData(std::vector<BriefPermData>& permBriefDataList, const BriefPermData& data)
-{
-    for (auto& item : permBriefDataList) {
-        if (item.permCode == data.permCode) {
-            item.status = data.status;
-            item.flag = data.flag;
-            item.type = data.type;
-            return;
-        }
-    }
-    permBriefDataList.emplace_back(data);
-}
-
-void BuildExtendedPermListFromPolicy(const HapPolicy& policy, std::vector<PermissionWithValue>& extendPermList)
-{
-    extendPermList.clear();
-    for (const auto& [permissionName, value] : policy.aclExtendedMap) {
-        PermissionBriefDef permissionBriefDef;
-        if (!GetPermissionBriefDef(permissionName, permissionBriefDef) || !permissionBriefDef.isEnable) {
-            continue;
-        }
-        PermissionWithValue item;
-        item.permissionName = permissionName;
-        item.value = value;
-        extendPermList.emplace_back(item);
-    }
-}
-
-void ConvertBriefPermDataToGenericValues(AccessTokenID tokenId,
-    const std::vector<BriefPermData>& briefPermDataList, std::vector<GenericValues>& genericValuesList)
-{
-    uint64_t currentTimestamp = static_cast<uint64_t>(TimeUtil::GetCurrentTimestamp());
-    for (const auto& data : briefPermDataList) {
-        std::string permissionName = TransferOpcodeToPermission(data.permCode);
-        if (permissionName.empty()) {
-            LOGE(ATM_DOMAIN, ATM_TAG, "TransferOpcodeToPermission failed code=%{public}d", data.permCode);
-            continue;
-        }
-        GenericValues value;
-        value.Put(TokenFiledConst::FIELD_TOKEN_ID, static_cast<int32_t>(tokenId));
-        value.Put(TokenFiledConst::FIELD_PERMISSION_NAME, permissionName);
-        value.Put(TokenFiledConst::FIELD_DEVICE_ID, "PHONE-001");
-        value.Put(TokenFiledConst::FIELD_GRANT_IS_GENERAL, 1);
-        value.Put(TokenFiledConst::FIELD_GRANT_STATE, static_cast<int32_t>(data.status));
-        value.Put(TokenFiledConst::FIELD_GRANT_FLAG, static_cast<int32_t>(data.flag));
-        value.Put(TokenFiledConst::FIELD_TIMESTAMP, static_cast<int64_t>(currentTimestamp));
-        genericValuesList.emplace_back(value);
-    }
-}
-
-bool IsExtendedPermListEqual(const std::vector<PermissionWithValue>& dbPerms,
-    const std::vector<PermissionWithValue>& hapPerms)
-{
-    if (dbPerms.size() != hapPerms.size()) {
-        return false;
-    }
-    std::map<std::string, std::string> dbPermMap;
-    std::map<std::string, std::string> hapPermMap;
-    for (const auto& perm : dbPerms) {
-        dbPermMap[perm.permissionName] = perm.value;
-    }
-    for (const auto& perm : hapPerms) {
-        hapPermMap[perm.permissionName] = perm.value;
-    }
-    return dbPermMap == hapPermMap;
-}
-
-void ConvertExtendPermToGenericValues(AccessTokenID tokenId,
-    const std::vector<PermissionWithValue>& extendPermList, std::vector<GenericValues>& genericValuesList)
-{
-    for (const auto& extendPerm : extendPermList) {
-        GenericValues value;
-        value.Put(TokenFiledConst::FIELD_TOKEN_ID, static_cast<int32_t>(tokenId));
-        value.Put(TokenFiledConst::FIELD_PERMISSION_NAME, extendPerm.permissionName);
-        value.Put(TokenFiledConst::FIELD_VALUE, extendPerm.value);
-        genericValuesList.emplace_back(value);
-    }
-}
-
-HapTokenInfo ConvertToHapTokenInfo(const HapTokenInfoItem& item)
-{
-    HapTokenInfo hapInfo;
-    hapInfo.tokenID = item.tokenId;
-    hapInfo.userID = static_cast<int32_t>(item.userId);
-    hapInfo.bundleName = item.bundleName;
-    hapInfo.instIndex = static_cast<int32_t>(item.instIndex);
-    hapInfo.dlpType = item.dlpType;
-    hapInfo.apiVersion = GetStoredApiVersion(item.apiVersion);
-    hapInfo.uid = item.appUid;
-    hapInfo.ver = static_cast<char>(item.version);
-    hapInfo.tokenAttr = item.tokenAttr;
-    return hapInfo;
-}
-}
+} // namespace
 
 BootVerifyScheduler& BootVerifyScheduler::GetInstance()
 {
     static BootVerifyScheduler instance;
     return instance;
+}
+
+AsyncVerifyExecutor& BootVerifyScheduler::GetExecutor()
+{
+    return *executor_;
+}
+
+VerifyContext& BootVerifyScheduler::GetContext()
+{
+    return context_;
+}
+
+bool BootVerifyScheduler::CheckAndSetVerifyState(const std::vector<std::string>& keys)
+{
+    if (keys.empty()) {
+        return true;
+    }
+    std::vector<std::string> pendingKeys = keys;
+    constexpr int32_t MAX_CLAIM_ATTEMPTS = 3;
+    for (int32_t attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; ++attempt) {
+        std::vector<std::string> inFlightKeys;
+        executor_->CheckAndSetVerifyState(pendingKeys, inFlightKeys);
+        if (inFlightKeys.empty()) {
+            return true;
+        }
+        // Only the still in-flight keys are waited on (bounded per key, the wait returns
+        // early once the boot verify notifies); the others were already claimed.
+        for (const auto& key : inFlightKeys) {
+            executor_->WaitForNotVerifying(key, VERIFY_WAIT_TIMEOUT_SECONDS);
+        }
+        pendingKeys = std::move(inFlightKeys);
+    }
+    LOGE(ATM_DOMAIN, ATM_TAG, "Boot verify still in-flight after wait, keyNum=%{public}zu.",
+        pendingKeys.size());
+    return false;
+}
+
+bool BootVerifyScheduler::IsBootAsyncVerifyCompleted() const
+{
+    return isAllHapBundlesVerified_.load();
+}
+
+bool BootVerifyScheduler::GetBootVerifyTokenIdentities(std::vector<HapTokenIdentity>& infos)
+{
+    if (isAllHapBundlesVerified_) {
+        return false;
+    }
+    infos.clear();
+    // Read from BOTH contexts: before the whole-map migration all data is in the
+    // scheduler's context; after it, in the executor's until the worker releases it.
+    {
+        std::lock_guard<std::mutex> lock(executor_->context_.verifyMutex);
+        for (const auto& item : executor_->context_.hapTokenInfoMap) {
+            const HapTokenInfoItem& tokenItem = item.second;
+            if (tokenItem.bundleName.empty() || tokenItem.reserved != ReservedType::NONE) {
+                continue;
+            }
+            HapTokenIdentity info;
+            info.baseInfo.userID = static_cast<int32_t>(tokenItem.userId);
+            info.baseInfo.bundleName = tokenItem.bundleName;
+            info.baseInfo.instIndex = static_cast<int32_t>(tokenItem.instIndex);
+            info.identity.tokenId = (static_cast<uint64_t>(tokenItem.tokenAttr) << TOKEN_ATTR_SHIFT_BITS) |
+                tokenItem.tokenId;
+            info.identity.uid = -1;
+            info.identity.appUid = tokenItem.appUid;
+            infos.emplace_back(info);
+        }
+    }
+    return true;
 }
 
 int32_t BootVerifyScheduler::LoadVerifyDataFromDb()
@@ -358,19 +238,10 @@ int32_t BootVerifyScheduler::LoadVerifyDataFromDb()
         return ret;
     }
 #if defined(SPM_DATA_ENABLE) && defined(IS_SUPPORT_HAP_RUNNING)
-    bool migrationCompleted = AccessTokenMigrationManager::GetInstance().IsMigrationCompleted();
-    if (!migrationCompleted && hapTokenRes.empty() && !IsBmsDbExisted()) {
-        LOGI(ATM_DOMAIN, ATM_TAG, "Access token database is empty and BMS database does not exist, "
-            "mark migration completed.");
-        int32_t markRet = AccessTokenMigrationManager::MarkMigrationCompleted();
-        if (markRet != RET_SUCCESS) {
-            LOGE(ATM_DOMAIN, ATM_TAG, "Mark migration completed failed, ret=%{public}d.", markRet);
-        } else {
-            migrationCompleted = true;
-        }
-    }
-    migrationCompleted_.store(
-        migrationCompleted ? migrationCompleted : AccessTokenMigrationManager::GetInstance().IsMigrationCompleted());
+    // The empty-device migration completion decision runs here on the already-queried
+    // table state; Initialize also settles the manager flags for the rest of the boot chain.
+    AccessTokenMigrationManager::GetInstance().Initialize(hapTokenRes.empty());
+    migrationCompleted_.store(AccessTokenMigrationManager::GetInstance().IsMigrationCompleted());
 #endif
     ret = AccessTokenDbOperator::Find(AtmDataType::ACCESSTOKEN_PERMISSION_STATE, conditionValue, permStateRes);
     if (ret != RET_SUCCESS) {
@@ -402,18 +273,6 @@ int32_t BootVerifyScheduler::InitVerifyDataFromDbResults(const std::vector<Gener
     return InitBundleSignInfoMapFromResults(hapInfoRes);
 }
 
-std::vector<DelInfo> BootVerifyScheduler::BuildDeleteInfos(const std::vector<BundleSignInfo>& infos)
-{
-    std::vector<DelInfo> delInfoVec;
-    for (const auto& info : infos) {
-        GenericValues conditionValue;
-        conditionValue.Put(TokenFiledConst::FIELD_BUNDLE_NAME, info.bundleName);
-        conditionValue.Put(TokenFiledConst::FIELD_MODE, static_cast<int32_t>(info.mode));
-        delInfoVec.emplace_back(DelInfo { AtmDataType::ACCESSTOKEN_HAP_PACKAGE_INFO, conditionValue });
-    }
-    return delInfoVec;
-}
-
 void BootVerifyScheduler::InitBundleVerifyContext(const std::vector<GenericValues>& hapTokenRes,
     const std::vector<GenericValues>& permStateRes, const std::vector<GenericValues>& extendedPermRes)
 {
@@ -426,19 +285,14 @@ void BootVerifyScheduler::InitBundleVerifyContext(const std::vector<GenericValue
 
 void BootVerifyScheduler::ClearBundleVerifyContext()
 {
-    std::lock_guard<std::mutex> lock(verifyMutex_);
-    bundleInfoMap_.clear();
-    bundleNoCachedInfoMap_.clear();
-    hapTokenInfoMap_.clear();
-    requestedPermData_.clear();
-    extendedPermMap_.clear();
-    undefinedPermMap_.clear();
-    isVerifiedMap_.clear();
-    isVerifyingMap_.clear();
+    std::lock_guard<std::mutex> lock(context_.verifyMutex);
+    context_.ReleaseData();
     highPrivilegeBundleList_.clear();
     normalBundleList_.clear();
-    bundleSignInfoMap_.clear();
     appUidSet_.clear();
+#ifdef SPM_DATA_ENABLE
+    pendingReassignTokens_.clear();
+#endif
 }
 
 void BootVerifyScheduler::InitPermStateContext(const std::vector<GenericValues>& permStateRes,
@@ -466,7 +320,7 @@ void BootVerifyScheduler::InitExtendedPermContext(const std::vector<GenericValue
                 perm.permissionName.c_str(), tokenId);
             continue;
         }
-        extendedPermMap_[tokenId].emplace_back(perm);
+        context_.extendedPermMap[tokenId].emplace_back(perm);
     }
 }
 
@@ -481,7 +335,8 @@ void BootVerifyScheduler::InitHapTokenContext(const std::vector<GenericValues>& 
     }
 }
 
-bool BootVerifyScheduler::InitHapInfoAppUid(const std::string& bundleName, AccessTokenID tokenId, int32_t appUid)
+bool BootVerifyScheduler::InitHapInfoAppUid(const std::string& bundleName, AccessTokenID tokenId,
+    int32_t appUid)
 {
     if (appUid <= 0) {
         return true;
@@ -492,10 +347,102 @@ bool BootVerifyScheduler::InitHapInfoAppUid(const std::string& bundleName, Acces
         AccessTokenIDManager::GetInstance().InitSingleBundleIdCache(appUid);
         return true;
     }
-    LOGC(ATM_DOMAIN, ATM_TAG, "Duplicate appUid found for tokenId=%{public}u, appUid=%{public}d.", tokenId, appUid);
+    LOGC(ATM_DOMAIN, ATM_TAG,
+        "Duplicate appUid found for bundleName=%{public}s, tokenId=%{public}u, appUid=%{public}d.",
+        bundleName.c_str(), tokenId, appUid);
     ReportSysCommonEventError(AccessTokenServiceStartSceneCode::REGISTER_UID,
         AccessTokenServiceStartErrorCode::UID_CONFLICT);
+    // No inline reassignment: the caller defers this token and the fresh uid is allocated
+    // in CompletePendingAppUidReassign after the whole db read registers all uids.
     return false;
+}
+
+#ifdef SPM_DATA_ENABLE
+void BootVerifyScheduler::DeferDuplicateAppUidToken(const std::string& bundleName, AccessTokenID tokenId,
+    const GenericValues& tokenValue, bool isReservedToken, const std::vector<BriefPermData>& briefPermData)
+{
+    PendingReassignToken pending;
+    pending.bundleName = bundleName;
+    pending.tokenId = tokenId;
+    pending.userId = tokenValue.GetInt(TokenFiledConst::FIELD_USER_ID);
+    pending.oldAppUid = tokenValue.GetInt(TokenFiledConst::FIELD_UID);
+    pending.isReservedToken = isReservedToken;
+    pending.tokenValue = tokenValue;
+    pending.briefPermData = briefPermData;
+    pendingReassignTokens_.emplace_back(pending);
+}
+
+void BootVerifyScheduler::PersistReassignedTokenUid(AccessTokenID tokenId, const GenericValues& tokenValue)
+{
+    GenericValues condition;
+    condition.Put(TokenFiledConst::FIELD_TOKEN_ID, static_cast<int32_t>(tokenId));
+    std::vector<DelInfo> delInfoVec;
+    delInfoVec.emplace_back(DelInfo { AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, condition });
+    std::vector<GenericValues> addValues;
+    addValues.emplace_back(tokenValue);
+    std::vector<AddInfo> addInfoVec;
+    addInfoVec.emplace_back(AddInfo { AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, addValues });
+    if (AccessTokenDbOperator::DeleteAndInsertValues(delInfoVec, addInfoVec) == RET_SUCCESS) {
+        return;
+    }
+    // Keep the in-memory reassign for this boot; the old row makes the conflict
+    // reappear on the next boot.
+    LOGC(ATM_DOMAIN, ATM_TAG, "Persist reassigned uid failed, tokenId=%{public}u.", tokenId);
+    ReportSysCommonEventError(AccessTokenServiceStartSceneCode::PERSIST_BUNDLE_DATA, RET_FAILED);
+}
+
+void BootVerifyScheduler::CompletePendingAppUidReassign()
+{
+    for (const auto& pending : pendingReassignTokens_) {
+        int32_t newAppUid = pending.oldAppUid;
+        if (AccessTokenIDManager::GetInstance().AllocAppUid(pending.userId, newAppUid) != RET_SUCCESS) {
+            LOGE(ATM_DOMAIN, ATM_TAG,
+                "Reassign appUid failed, fallback to skip, bundleName=%{public}s, tokenId=%{public}u.",
+                pending.bundleName.c_str(), pending.tokenId);
+            continue;
+        }
+        LOGI(ATM_DOMAIN, ATM_TAG, "Duplicate appUid reassigned, tokenId=%{public}u, appUid=%{public}d.",
+            pending.tokenId, newAppUid);
+        GenericValues tokenValue = pending.tokenValue;
+        tokenValue.Remove(TokenFiledConst::FIELD_UID);
+        tokenValue.Put(TokenFiledConst::FIELD_UID, newAppUid);
+        // Persist-first: a uid-only change never sets needPersistHapInfo in the verify
+        // pipeline, so the row is durable here (Kernel→DB→Cache order).
+        PersistReassignedTokenUid(pending.tokenId, tokenValue);
+        if (pending.isReservedToken) {
+            // Reserved tokens stay out of the verify context; only the uid slot matters.
+            continue;
+        }
+        HapTokenInfoItem hapTokenInfoItem;
+        if (!BuildHapTokenInfoItemFromDb(pending.tokenId, tokenValue, hapTokenInfoItem)) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Build hap token info failed, tokenId=%{public}u.", pending.tokenId);
+            continue;
+        }
+        context_.hapTokenInfoMap[pending.tokenId] = hapTokenInfoItem;
+        context_.requestedPermData[pending.tokenId] = pending.briefPermData;
+        UpdateBundleVerifyContext(pending.bundleName, pending.tokenId, tokenValue, pending.briefPermData);
+    }
+    pendingReassignTokens_.clear();
+}
+#endif
+
+// Consume a reserved token row from the db read: register the reserved info (and defer
+// the duplicate-uid case under SPM). True when the caller must skip this row.
+bool BootVerifyScheduler::ConsumeReservedToken(const std::string& bundleName,
+    AccessTokenID tokenId, const GenericValues& tokenValue)
+{
+    bool isReservedToken = false;
+    AccessTokenInfoManager::GetInstance().AddReservedHapInfoFromDbValues(tokenValue, isReservedToken);
+    if (!isReservedToken) {
+        return false;
+    }
+#ifdef SPM_DATA_ENABLE
+    int32_t appUid = tokenValue.GetInt(TokenFiledConst::FIELD_UID);
+    if (!InitHapInfoAppUid(bundleName, tokenId, appUid)) {
+        DeferDuplicateAppUidToken(bundleName, tokenId, tokenValue, true, {});
+    }
+#endif
+    return true;
 }
 
 bool BootVerifyScheduler::InitSingleHapTokenContext(const GenericValues& tokenValue,
@@ -509,13 +456,7 @@ bool BootVerifyScheduler::InitSingleHapTokenContext(const GenericValues& tokenVa
             bundleName.c_str(), tokenId);
         return false;
     }
-    bool isReservedToken = false;
-    AccessTokenInfoManager::GetInstance().AddReservedHapInfoFromDbValues(tokenValue, isReservedToken);
-    if (isReservedToken) {
-#ifdef SPM_DATA_ENABLE
-        int32_t appUid = tokenValue.GetInt(TokenFiledConst::FIELD_UID);
-        (void)InitHapInfoAppUid(bundleName, tokenId, appUid);
-#endif
+    if (ConsumeReservedToken(bundleName, tokenId, tokenValue)) {
         return false;
     }
 
@@ -528,7 +469,7 @@ bool BootVerifyScheduler::InitSingleHapTokenContext(const GenericValues& tokenVa
     auto permStateIter = permStateMap.find(tokenId);
     std::vector<BriefPermData> briefPermData;
     const auto& permStateValues = (permStateIter == permStateMap.end()) ? emptyPermState : permStateIter->second;
-    BuildBriefPermDataFromDb(permStateValues, briefPermData);
+    BundleVerifyHelper::BuildBriefPermDataFromDb(permStateValues, briefPermData);
 
     int32_t ret = AccessTokenIDManager::GetInstance().RegisterTokenId(tokenId, TOKEN_HAP);
     if (ret != RET_SUCCESS) {
@@ -539,11 +480,12 @@ bool BootVerifyScheduler::InitSingleHapTokenContext(const GenericValues& tokenVa
     }
 #if SPM_DATA_ENABLE
     if (!InitHapInfoAppUid(bundleName, tokenId, hapTokenInfoItem.appUid)) {
+        DeferDuplicateAppUidToken(bundleName, tokenId, tokenValue, false, briefPermData);
         return false;
     }
 #endif
-    hapTokenInfoMap_[tokenId] = hapTokenInfoItem;
-    requestedPermData_[tokenId] = briefPermData;
+    context_.hapTokenInfoMap[tokenId] = hapTokenInfoItem;
+    context_.requestedPermData[tokenId] = briefPermData;
 
     UpdateBundleVerifyContext(bundleName, tokenId, tokenValue, briefPermData);
     return true;
@@ -588,49 +530,18 @@ bool BootVerifyScheduler::BuildHapTokenInfoItemFromDb(AccessTokenID tokenId, con
     return true;
 }
 
-void BootVerifyScheduler::BuildBriefPermDataFromDb(const std::vector<GenericValues>& permStateValues,
-    std::vector<BriefPermData>& briefPermData)
-{
-    briefPermData.clear();
-    for (const auto& stateValue : permStateValues) {
-        PermissionStatus state;
-        if (DataTranslator::TranslationIntoPermissionStatus(stateValue, state) != RET_SUCCESS) {
-            continue;
-        }
-        uint32_t permCode = 0;
-        PermissionBriefDef briefDef;
-        if (!GetPermissionBriefDef(state.permissionName, briefDef, permCode) || !briefDef.isEnable) {
-            LOGW(ATM_DOMAIN, ATM_TAG, "Permission %{public}s is invalid or disabled, skip.",
-                state.permissionName.c_str());
-            continue;
-        }
-
-        BriefPermData data {};
-        data.status = static_cast<int8_t>(state.grantStatus);
-        data.permCode = static_cast<uint16_t>(permCode);
-        data.flag = state.grantFlag;
-        if (briefDef.isKernelEffect) {
-            data.type |= IS_KERNEL_EFFECT;
-        }
-        if (briefDef.hasValue) {
-            data.type |= HAS_VALUE;
-        }
-        MergeBriefPermData(briefPermData, data);
-    }
-}
-
 void BootVerifyScheduler::UpdateBundleVerifyContext(const std::string& bundleName, AccessTokenID tokenId,
     const GenericValues& tokenValue, const std::vector<BriefPermData>& briefPermData)
 {
     int32_t mode = static_cast<int32_t>(
         MultipleModeUtils::GetTokenMode(tokenValue.GetInt(TokenFiledConst::FIELD_INST_INDEX)));
     std::string key = MultipleModeUtils::GetBundleModeKey(bundleName, mode);
-    auto& bundleInfo = bundleInfoMap_[key];
+    auto& bundleInfo = context_.bundleInfoMap[key];
     if (bundleInfo == nullptr) {
         bundleInfo = std::make_shared<BundleInfoInner>();
     }
     bundleInfo->tokenIds.emplace_back(tokenId);
-    bundleNoCachedInfoMap_[key].apl =
+    context_.bundleNoCachedInfoMap[key].apl =
         static_cast<ATokenAplEnum>(tokenValue.GetInt(TokenFiledConst::FIELD_APL));
     for (const auto& permData : briefPermData) {
         if (std::find(bundleInfo->permCodeList.begin(), bundleInfo->permCodeList.end(), permData.permCode) ==
@@ -652,10 +563,10 @@ void BootVerifyScheduler::BuildPriorityBundleList()
 
 void BootVerifyScheduler::CollectBundleKeySet(std::set<std::string>& bundleKeySet)
 {
-    for (const auto& item : bundleSignInfoMap_) {
+    for (const auto& item : context_.bundleSignInfoMap) {
         bundleKeySet.insert(item.first);
     }
-    for (const auto& item : hapTokenInfoMap_) {
+    for (const auto& item : context_.hapTokenInfoMap) {
         if (item.second.bundleName.empty()) {
             continue;
         }
@@ -667,11 +578,11 @@ void BootVerifyScheduler::CollectBundleKeySet(std::set<std::string>& bundleKeySe
 
 void BootVerifyScheduler::ClassifyBundle(const std::string& key)
 {
-    if (bundleInfoMap_[key] == nullptr) {
-        bundleInfoMap_[key] = std::make_shared<BundleInfoInner>();
+    if (context_.bundleInfoMap[key] == nullptr) {
+        context_.bundleInfoMap[key] = std::make_shared<BundleInfoInner>();
     }
-    isVerifiedMap_[key] = false;
-    isVerifyingMap_[key] = false;
+    context_.isVerifiedMap[key] = false;
+    context_.isVerifyingMap[key] = false;
 #if defined(SPM_DATA_ENABLE) && defined(IS_SUPPORT_HAP_RUNNING)
     if (!migrationCompleted_.load()) {
         // Migration not completed, verify all bundles with high priority.
@@ -680,8 +591,8 @@ void BootVerifyScheduler::ClassifyBundle(const std::string& key)
     }
 #endif
 
-    auto signInfoIter = bundleSignInfoMap_.find(key);
-    if (signInfoIter == bundleSignInfoMap_.end()) {
+    auto signInfoIter = context_.bundleSignInfoMap.find(key);
+    if (signInfoIter == context_.bundleSignInfoMap.end()) {
         // only has hap token info, no sign info, treat as high privilege bundle
         highPrivilegeBundleList_.emplace_back(key);
         return;
@@ -698,13 +609,13 @@ void BootVerifyScheduler::SortPriorityBundleList()
     // sort the bundle list by the number of paths in descending order, and then by bundle key in ascending order
     auto bundleComparator = [this](const std::string& left, const std::string& right) {
         size_t leftCount = 0;
-        auto leftIter = bundleSignInfoMap_.find(left);
-        if (leftIter != bundleSignInfoMap_.end()) {
+        auto leftIter = context_.bundleSignInfoMap.find(left);
+        if (leftIter != context_.bundleSignInfoMap.end()) {
             leftCount = leftIter->second.pathList.size();
         }
         size_t rightCount = 0;
-        auto rightIter = bundleSignInfoMap_.find(right);
-        if (rightIter != bundleSignInfoMap_.end()) {
+        auto rightIter = context_.bundleSignInfoMap.find(right);
+        if (rightIter != context_.bundleSignInfoMap.end()) {
             rightCount = rightIter->second.pathList.size();
         }
         if (leftCount != rightCount) {
@@ -726,7 +637,7 @@ int32_t BootVerifyScheduler::InitBundleSignInfoMapFromResults(const std::vector<
             mode = 0;
         }
         std::string key = MultipleModeUtils::GetBundleModeKey(bundleName, mode);
-        auto& info = bundleSignInfoMap_[key];
+        auto& info = context_.bundleSignInfoMap[key];
         int32_t bundleType = result.GetInt(TokenFiledConst::FIELD_BUNDLE_TYPE);
         if (bundleType != static_cast<int32_t>(AppExecFwk::Spm::BundleType::APP) &&
             bundleType != static_cast<int32_t>(AppExecFwk::Spm::BundleType::ATOMIC_SERVICE) &&
@@ -749,327 +660,16 @@ int32_t BootVerifyScheduler::InitBundleSignInfoMapFromResults(const std::vector<
     return RET_SUCCESS;
 }
 
-void BootVerifyScheduler::CommitBundleCacheLocked(const std::string& key)
-{
-    auto bundleIter = bundleInfoMap_.find(key);
-    if (bundleIter == bundleInfoMap_.end() || bundleIter->second == nullptr) {
-        return;
-    }
-
-    std::vector<AccessTokenInfoManager::HapTokenRestoreData> tokenRestoreDataList;
-    for (const auto tokenId : bundleIter->second->tokenIds) {
-        auto hapIter = hapTokenInfoMap_.find(tokenId);
-        if (hapIter == hapTokenInfoMap_.end()) {
-            continue;
-        }
-
-        (void)PermissionKernelUtils::AddHapPermToKernel(tokenId, requestedPermData_[tokenId]);
-
-        AccessTokenInfoManager::HapTokenRestoreData restoreData;
-        restoreData.hapTokenInfoItem = hapIter->second;
-        restoreData.requestedPermData = requestedPermData_[tokenId];
-        auto extendedPermIter = extendedPermMap_.find(tokenId);
-        if (extendedPermIter != extendedPermMap_.end()) {
-            restoreData.extendedPermList = extendedPermIter->second;
-        }
-        tokenRestoreDataList.emplace_back(restoreData);
-    }
-
-    AccessTokenInfoManager::GetInstance().RestoreHapCache(tokenRestoreDataList);
-}
-
 bool BootVerifyScheduler::IsAllBundlesVerified() const
 {
     return isAllHapBundlesVerified_.load();
 }
 
-void BootVerifyScheduler::UpdateBundleSignInfoByTrustedInfos(BundleSignInfo& signInfo,
-    const std::vector<uint32_t>& changedIndexList, const std::vector<TrustedBundleInfoInner>& trustedInfos)
-{
-    const size_t infoSize = trustedInfos.size();
-    if (infoSize != signInfo.persistDataList.size() || infoSize != signInfo.moduleNameList.size() ||
-        infoSize != signInfo.bundleType.size()) {
-        return;
-    }
-
-    for (const auto& index : changedIndexList) {
-        if (index >= infoSize || trustedInfos[index].bootstrapInfo == nullptr) {
-            continue;
-        }
-        std::unique_ptr<uint8_t[]> dumpData(trustedInfos[index].bootstrapInfo->Dump());
-        uint64_t dumpSize = trustedInfos[index].bootstrapInfo->GetSize();
-        if (dumpData == nullptr || dumpSize == 0) {
-            continue;
-        }
-        signInfo.persistDataList[index] = std::vector<uint8_t>(dumpData.get(), dumpData.get() + dumpSize);
-        signInfo.moduleNameList[index] = trustedInfos[index].GetModuleName();
-        signInfo.bundleType[index] = static_cast<uint32_t>(trustedInfos[index].GetBundleType());
-    }
-}
-
-int32_t BootVerifyScheduler::VerifyHapsSignInfo(const std::string& key, const BundleSignInfo& updatedInfo,
-    std::vector<TrustedBundleInfoInner>& trustedInfos,
-    std::vector<uint32_t>& changedIndexList)
-{
-    HapSignVerifyManager& verifyManager = HapSignVerifyManager::GetInstance();
-    trustedInfos.reserve(updatedInfo.pathList.size());
-    for (uint32_t i = 0; i < updatedInfo.pathList.size(); ++i) {
-        TrustedBundleInfoInner trustedInfo;
-        bool isChanged = false;
-        trustedInfo.bootstrapInfo = std::make_shared<Security::Verify::BootstrapInfo>();
-        trustedInfo.bootstrapInfo->Load(
-            const_cast<uint8_t *>(updatedInfo.persistDataList[i].data()), updatedInfo.persistDataList[i].size());
-        int32_t ret = verifyManager.CheckHapsSignInfo(
-            HapSignVerifyManager::MakeVerifyParams(updatedInfo.pathList[i], Verify::VerifyType::Fast, -1),
-            true, trustedInfo, isChanged);
-        if (ret != RET_SUCCESS) {
-            LOGC(ATM_DOMAIN, ATM_TAG,
-                "Check hap sign info failed, bundleName=%{public}s, path=%{public}s, ret=%{public}d.",
-                key.c_str(), updatedInfo.pathList[i].c_str(), ret);
-            return ERR_HAP_SIGN_VERIFY_FAILED;
-        }
-        trustedInfos.emplace_back(trustedInfo);
-        if (isChanged) {
-            changedIndexList.emplace_back(i);
-        }
-    }
-    return RET_SUCCESS;
-}
-
 int32_t BootVerifyScheduler::VerifySingleBundle(const std::string& key, BundleSignInfo& updatedInfo,
     VerifiedBundleState& state)
 {
-    state.bundleName = updatedInfo.bundleName;
-    HapSignVerifyManager& verifyManager = HapSignVerifyManager::GetInstance();
-    std::vector<TrustedBundleInfoInner> trustedInfos;
-    std::vector<uint32_t> changedIndexList;
-    int32_t ret = VerifyHapsSignInfo(key, updatedInfo, trustedInfos, changedIndexList);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-
-    ret = verifyManager.CheckMultipleHaps(trustedInfos);
-    if (ret != RET_SUCCESS) {
-        LOGC(ATM_DOMAIN, ATM_TAG, "Check multiple haps failed, bundleName=%{public}s, ret=%{public}d.",
-            key.c_str(), ret);
-        return ret;
-    }
-    if (!trustedInfos.empty() && updatedInfo.bundleName != trustedInfos[0].GetBundleName()) {
-        LOGC(ATM_DOMAIN, ATM_TAG, "Bundle name mismatch, bundleName=%{public}s, trustedBundleName=%{public}s.",
-            key.c_str(), trustedInfos[0].GetBundleName().c_str());
-        return ERR_HAP_SIGN_VERIFY_FAILED;
-    }
-
-    UpdateVerifiedSignInfo(key, updatedInfo, changedIndexList, trustedInfos, state);
-
-    HapPolicy policy;
-    BundleParam param;
-    ret = verifyManager.BuildHapPolicy(trustedInfos, policy, param);
-    if (ret != RET_SUCCESS) {
-        LOGC(ATM_DOMAIN, ATM_TAG, "BuildHapPolicy failed, bundleName=%{public}s, ret=%{public}d.",
-            key.c_str(), ret);
-        return ret;
-    }
-
-    return ReconcileVerifiedBundleCache(key, policy, param, trustedInfos, state);
-}
-
-void BootVerifyScheduler::UpdateVerifiedSignInfo(const std::string& key, BundleSignInfo& updatedInfo,
-    const std::vector<uint32_t>& changedIndexList, const std::vector<TrustedBundleInfoInner>& trustedInfos,
-    VerifiedBundleState& state)
-{
-    if (changedIndexList.empty()) {
-        return;
-    }
-    UpdateBundleSignInfoByTrustedInfos(updatedInfo, changedIndexList, trustedInfos);
-    state.needUpdateSignInfo = true;
-    std::lock_guard<std::mutex> lock(verifyMutex_);
-    bundleSignInfoMap_[key] = updatedInfo;
-}
-
-int32_t BootVerifyScheduler::ReconcileVerifiedBundleCache(
-    const std::string& key, const HapPolicy& policy, const BundleParam& param,
-    std::vector<TrustedBundleInfoInner>& trustedInfos, VerifiedBundleState& state)
-{
-    std::shared_ptr<BundleInfoInner> bundleInfo = nullptr;
-    BundleNoCachedInfo noCachedInfo;
-    AccessTokenInfoUtils::BuildBundleFullInfo(param, policy, bundleInfo, noCachedInfo);
-    std::vector<PermissionWithValue> fixedExtendPerms;
-    BuildExtendedPermListFromPolicy(policy, fixedExtendPerms);
-    std::vector<GenericValues> undefValues;
-    FillUndefPerms(param, policy, undefValues);
-
-    std::lock_guard<std::mutex> lock(verifyMutex_);
-    auto bundleIter = bundleInfoMap_.find(key);
-    if (bundleIter == bundleInfoMap_.end() || bundleIter->second == nullptr) {
-        LOGC(ATM_DOMAIN, ATM_TAG, "Bundle info not exist, bundleName=%{public}s.", key.c_str());
-        return ERR_BUNDLE_NOT_EXIST;
-    }
-    const auto tokenIds = bundleIter->second->tokenIds;
-
-    for (const auto tokenId : tokenIds) {
-        if (hapTokenInfoMap_.find(tokenId) == hapTokenInfoMap_.end()) {
-            LOGC(ATM_DOMAIN, ATM_TAG, "Hap token info not exist, tokenId=%{public}u.", tokenId);
-            return ERR_TOKENID_NOT_EXIST;
-        }
-        ReconcileHapTokenInfo(tokenId, param, policy, state);
-        ReconcilePermData(tokenId, bundleInfo, param.bundleName, trustedInfos, state);
-        ReconcileExtendPerm(tokenId, fixedExtendPerms, state);
-        ReconcileUndefPerm(tokenId, undefValues, state);
-    }
-    bundleNoCachedInfoMap_[key] = noCachedInfo;
-    bundleInfo->tokenIds = tokenIds;
-    bundleInfoMap_[key] = bundleInfo;
-    return RET_SUCCESS;
-}
-
-void BootVerifyScheduler::ReconcileHapTokenInfo(AccessTokenID tokenId, const BundleParam& param,
-    const HapPolicy& policy, VerifiedBundleState& state)
-{
-    HapTokenInfoItem fixedItem = hapTokenInfoMap_[tokenId];
-    bool hapInfoFixed = false;
-    // FixPersistentHapInfo fills apiVersion/apl/tokenAttr/isSideload from hap parsed values.
-    PermissionConstraintCheck::FixPersistentHapInfo(param, policy, fixedItem, hapInfoFixed);
-    if (hapInfoFixed) {
-        hapTokenInfoMap_[tokenId] = fixedItem;
-        state.needPersistHapInfo = true;
-    }
-}
-
-void BootVerifyScheduler::ReconcilePermData(AccessTokenID tokenId, const std::shared_ptr<BundleInfoInner>& bundleInfo,
-    const std::string& bundleName, std::vector<TrustedBundleInfoInner>& trustedInfos, VerifiedBundleState& state)
-{
-    std::vector<BriefPermData> fixedPermBriefData = requestedPermData_[tokenId];
-    bool briefDataFixed = false;
-    PermissionConstraintCheck::FixBriefPermData(
-        *bundleInfo, hapTokenInfoMap_[tokenId].dlpType, fixedPermBriefData, briefDataFixed);
-    // Use pre-authorization data to set the flag for permissions missing from the database
-    // (hap has them, db does not); verify app_signature (parse complete provision data) before merging.
-    const PreAuthBundleInfo* preAuthInfo = PreAuthorizationParser::GetInstance().GetPreAuthBundleInfo(bundleName);
-    if (VerifyPreAuthSignature(preAuthInfo, trustedInfos)) {
-        MergePreAuthPermissions(preAuthInfo, fixedPermBriefData, briefDataFixed);
-    }
-    if (briefDataFixed) {
-        requestedPermData_[tokenId] = fixedPermBriefData;
-        state.needPersistPermState = true;
-    }
-}
-
-void BootVerifyScheduler::ReconcileExtendPerm(AccessTokenID tokenId,
-    const std::vector<PermissionWithValue>& fixedExtendPerms, VerifiedBundleState& state)
-{
-    bool needUpdateExtendPerm = false;
-    auto extendIter = extendedPermMap_.find(tokenId);
-    if (extendIter == extendedPermMap_.end()) {
-        needUpdateExtendPerm = !fixedExtendPerms.empty();
-    } else {
-        needUpdateExtendPerm = !IsExtendedPermListEqual(extendIter->second, fixedExtendPerms);
-    }
-    if (needUpdateExtendPerm) {
-        extendedPermMap_[tokenId] = fixedExtendPerms;
-        state.needUpdateExtendPerm = true;
-    }
-}
-
-void BootVerifyScheduler::ReconcileUndefPerm(AccessTokenID tokenId, const std::vector<GenericValues>& undefValues,
-    VerifiedBundleState& state)
-{
-    if (undefValues.empty()) {
-        return;
-    }
-    std::vector<GenericValues> tokenUndefValues = undefValues;
-    AccessTokenInfoUtils::AddTokenIdToUndefValues(tokenId, tokenUndefValues);
-    undefinedPermMap_[tokenId] = tokenUndefValues;
-    state.needUpdateUndefineInfo = true;
-}
-
-int32_t BootVerifyScheduler::BuildVerifyBundleData(const std::string& key, BundleSignInfo& signInfo, bool isPreVerify)
-{
-    std::unique_lock<std::mutex> lock(verifyMutex_);
-    auto verifiedIter = isVerifiedMap_.find(key);
-    if (verifiedIter == isVerifiedMap_.end()) {
-        return ERR_BUNDLE_NOT_EXIST;
-    }
-    if (IsAllBundlesVerified() || verifiedIter->second) {
-        return RET_SUCCESS;
-    }
-
-    if (isPreVerify && isVerifyingMap_[key]) {
-        bool finished = verifyCondition_.wait_for(lock, std::chrono::seconds(VERIFY_WAIT_TIMEOUT_SECONDS),
-            [this, &key]() {
-                return !isVerifyingMap_[key];
-            });
-        if (isVerifiedMap_[key]) {
-            return RET_SUCCESS;
-        }
-        if (!finished) {
-            LOGE(ATM_DOMAIN, ATM_TAG, "Wait for verify timeout, bundleName=%{public}s.", key.c_str());
-            return ERR_SERVICE_ABNORMAL;
-        }
-    }
-
-    auto signInfoIter = bundleSignInfoMap_.find(key);
-    if (signInfoIter == bundleSignInfoMap_.end()) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Build verify bundle data failed, sign info not exist, bundleName=%{public}s.",
-            key.c_str());
-        return ERR_BUNDLE_NOT_EXIST;
-    }
-    signInfo = signInfoIter->second;
-    isVerifyingMap_[key] = true;
-
-    return RET_SUCCESS;
-}
-
-int32_t BootVerifyScheduler::VerifyBundleWithState(const std::string& key, bool isPreVerify)
-{
-    if (IsAllBundlesVerified()) {
-        return RET_SUCCESS;
-    }
-    BundleSignInfo updatedInfo;
-    VerifiedBundleState state;
-    int32_t ret = BuildVerifyBundleData(key, updatedInfo, isPreVerify);
-    if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Build verify bundle data failed, bundleName=%{public}s, ret=%{public}d.",
-            key.c_str(), ret);
-        return ret;
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(verifyMutex_);
-        if (isVerifiedMap_[key]) {
-            LOGD(ATM_DOMAIN, ATM_TAG, "Bundle already verified, bundleName=%{public}s.", key.c_str());
-            return RET_SUCCESS;
-        }
-        if (ShouldSkipVerifyLocked(key)) {
-            FinishSkippedBundleVerifyLocked(key);
-            verifyCondition_.notify_all();
-            return RET_SUCCESS;
-        }
-    }
-
-    ret = VerifySingleBundle(key, updatedInfo, state);
-    if (ret != RET_SUCCESS) {
-        LOGC(ATM_DOMAIN, ATM_TAG, "Verify single bundle failed, bundleName=%{public}s, ret=%{public}d.",
-            key.c_str(), ret);
-        ChangeTokenIdToUntrustedStatus(key);
-        if (!AccessTokenInfoUtils::IsSystemSpmEnforcing()) {
-            std::lock_guard<std::mutex> lock(verifyMutex_);
-            FinishCommitBundleVerifyLocked(key);
-            verifyCondition_.notify_all();
-        } else {
-            HandleVerifyBundleFailure(key, ret);
-        }
-        ReportSysCommonEventError(AccessTokenServiceStartSceneCode::VERIFY_HAP, ret);
-    }
-
-    if (ret == RET_SUCCESS) {
-        ret = AddSpmDataAndCommitCache(key, { state });
-        if (ret == RET_SUCCESS && isPreVerify) {
-            ReportPreVerifyAddHapEvent(key, bundleInfoMap_, hapTokenInfoMap_);
-        }
-    }
-    verifyCondition_.notify_all();
-    return ret;
+    // Delegate to the pure utility class with the shared context.
+    return BundleVerifyHelper::VerifySingleBundle(context_, key, updatedInfo, state);
 }
 
 void BootVerifyScheduler::ChangeTokenIdToUntrustedStatus(const std::string& key)
@@ -1077,8 +677,8 @@ void BootVerifyScheduler::ChangeTokenIdToUntrustedStatus(const std::string& key)
     if (!AccessTokenInfoUtils::IsSystemSpmEnforcing()) {
         return;
     }
-    auto bundleIter = bundleInfoMap_.find(key);
-    if (bundleIter == bundleInfoMap_.end() || bundleIter->second == nullptr) {
+    auto bundleIter = context_.bundleInfoMap.find(key);
+    if (bundleIter == context_.bundleInfoMap.end() || bundleIter->second == nullptr) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Change tokenId status failed, bundle info not exist, bundleName=%{public}s.",
             key.c_str());
         return;
@@ -1098,44 +698,58 @@ void BootVerifyScheduler::StartVerifyNormalBundleListAsync()
     if (normalBundleList_.empty()) {
         isAllHapBundlesVerified_.store(true);
         ClearBundleVerifyContext();
-        PreAuthorizationParser::GetInstance().Clear();
-        AccessTokenInfoUtils::AccessTokenServiceAppVerifyParamSet();
+        // Empty batch: no worker thread will spawn, so the registered verify-finished
+        // judge runs here instead of from the worker-thread exit.
+        if (handleVerifyFinishedFunc_) {
+            handleVerifyFinishedFunc_();
+        }
         AccessTokenDbOperator::ClearCache();
         ReportNormalBundleVerifyFinish(hapSize);
         return;
     }
-    std::thread([this, hapSize]() {
-        VerifyNormalBundleListAsync();
-        ReportNormalBundleVerifyFinish(hapSize);
-        AccessTokenDbOperator::ClearCache();
-    }).detach();
+    // Migrate all verify data to the executor's context, then enqueue — the async
+    // verify pipeline works on its own context.
+    MoveVerifyDataToExecutor();
+    // Register the boot completion handler: called by the executor when the queue drains;
+    // it sets the verified flag, clears the context and notifies all waiters.
+    executor_->SetHandleBatchCompleteFunc([this]() { HandleNormalBundleVerifiyFinish(); });
+    executor_->Enqueue(normalBundleList_);
 }
 
-void BootVerifyScheduler::VerifyNormalBundleListAsync()
+void BootVerifyScheduler::HandleNormalBundleVerifiyFinish()
 {
-    for (const auto& key : normalBundleList_) {
-        {
-            std::lock_guard<std::mutex> lock(verifyMutex_);
-            if (IsAllBundlesVerified()) {
-                break;
-            }
-            auto iter = isVerifiedMap_.find(key);
-            if (iter == isVerifiedMap_.end() || iter->second) {
-                continue;
-            }
-        }
-
-        int32_t ret = VerifyBundleWithState(key);
-        if (ret != RET_SUCCESS) {
-            LOGE(ATM_DOMAIN, ATM_TAG, "Verify normal bundle failed, bundleName=%{public}s, ret=%{public}d.",
-                key.c_str(), ret);
-        }
-    }
+    // Called by the executor's batch-complete callback when the queue drains. The
+    // app-verify param is set later by the registered verify-finished judge, once the
+    // worker thread exits and every async verify flow has ended.
     isAllHapBundlesVerified_.store(true);
     ClearBundleVerifyContext();
-    PreAuthorizationParser::GetInstance().Clear();
-    verifyCondition_.notify_all();
-    AccessTokenInfoUtils::AccessTokenServiceAppVerifyParamSet();
+    context_.verifyCondition.notify_all();
+}
+
+// Boot-time database recovery: when the hap token table is empty while the bms db
+// exists, run the rebuild-database flow and reload the verify context from its results.
+void BootVerifyScheduler::TryRebuildDatabaseIfNeeded()
+{
+    std::lock_guard<std::mutex> lock(context_.verifyMutex);
+    // Both db files were corrupted and rebuilt as empty tables: enter the rebuild flow,
+    // which flags ReconcileVerifiedBundleCache to fill from hap parsed values.
+    if (!context_.hapTokenInfoMap.empty() || !AccessTokenInfoUtils::IsBmsDbExisted()) {
+        return;
+    }
+    ReportSysEventDbException(AccessTokenDbSceneCode::AT_DB_HAP_DATA_EMPTY, EIO,
+        "hap_token_info_table: empty");
+    RebuildDatabaseData rebuildDatabaseData;
+    int32_t rebuildDatabaseRet =
+        RebuildDatabaseScheduler::GetInstance().StartRebuildDatabase(rebuildDatabaseData);
+    if (rebuildDatabaseRet != RET_SUCCESS) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Rebuild database failed, ret=%{public}d.", rebuildDatabaseRet);
+    }
+    // Mark migration completed after the rebuild lands in db; otherwise sign verification
+    // would be skipped, leaving the parsed permission list unpersisted.
+    (void)AccessTokenMigrationManager::MarkMigrationCompleted();
+    migrationCompleted_.store(true);
+    (void)InitVerifyDataFromDbResults(rebuildDatabaseData.hapTokenInfoRes, rebuildDatabaseData.permStateRes,
+        rebuildDatabaseData.extendedPermRes, rebuildDatabaseData.hapSignInfoRes);
 }
 
 int32_t BootVerifyScheduler::VerifyBundleSignInfoWhenStart(uint32_t& hapSize)
@@ -1148,43 +762,48 @@ int32_t BootVerifyScheduler::VerifyBundleSignInfoWhenStart(uint32_t& hapSize)
         return ret;
     }
 #if defined(IS_SUPPORT_HAP_RUNNING)
-    {
-        std::lock_guard<std::mutex> lock(verifyMutex_);
-        // access_token.db master and replica are both corrupted and rebuilt as empty tables (hap data empty):
-        // enter the rebuild database flow.
-        // The rebuild flow sets a flag so that ReconcileVerifiedBundleCache skips the hap-vs-db comparison
-        // and fills from hap parsed values.
-        if (hapTokenInfoMap_.empty() && IsBmsDbExisted()) {
-            ReportSysEventDbException(
-                AccessTokenDbSceneCode::AT_DB_HAP_DATA_EMPTY, EIO, "hap_token_info_table: empty");
-            RebuildDatabaseData rebuildDatabaseData;
-            int32_t rebuildDatabaseRet =
-            RebuildDatabaseScheduler::GetInstance().StartRebuildDatabase(rebuildDatabaseData);
-            if (rebuildDatabaseRet != RET_SUCCESS) {
-                LOGE(ATM_DOMAIN, ATM_TAG, "Rebuild database failed, ret=%{public}d.", rebuildDatabaseRet);
-            }
-            // Mark migration completed after rebuild lands in db; otherwise ShouldSkipVerifyLocked would skip sign
-            // verification because migration is incomplete, leaving the parsed permission list
-            // (permission_state_table) unpersisted.
-            (void)AccessTokenMigrationManager::MarkMigrationCompleted();
-            migrationCompleted_.store(true);
-            // Rebuild records are produced by StartRebuildDatabase; load verification context from results directly
-            // to avoid re-reading the db.
-            (void)InitVerifyDataFromDbResults(rebuildDatabaseData.hapTokenInfoRes, rebuildDatabaseData.permStateRes,
-                rebuildDatabaseData.extendedPermRes, rebuildDatabaseData.hapSignInfoRes);
-        }
-    }
+    TryRebuildDatabaseIfNeeded();
     PreAuthorizationParser::GetInstance().Init();
+    // Stage the parsed local pre-auth into the verify context (bundleName key): the boot
+    // pipeline consumes it from the context in ReconcilePermData; the parser storage is
+    // released right after the copy.
+    context_.preAuthBootMap = PreAuthorizationParser::GetInstance().GetAllPreAuthBundleInfo();
+    PreAuthorizationParser::GetInstance().Clear();
 #endif
 
     (void)AccessTokenIDManager::GetInstance().InitBundleIdConfig();
+#ifdef SPM_DATA_ENABLE
+    // Reassign the deferred duplicate uids only now: every uid from the db read is registered
+    // and the allocator is seeded, so each fresh uid is final (no cascading rewrites).
+    CompletePendingAppUidReassign();
+#endif
 
     BuildPriorityBundleList();
     hapSize = static_cast<uint32_t>(highPrivilegeBundleList_.size());
     std::map<std::string, VerifiedBundleState> stateList;
     VerifyHighPrivilegeBundleList(stateList);
     HandleHighPrivilegeBundleSpmData(stateList);
+
     return RET_SUCCESS;
+}
+
+void BootVerifyScheduler::MoveVerifyDataToExecutor()
+{
+    // Move ALL verify data to the executor's context with map-level moves under both
+    // locks; the data is quiescent since the high-priority batch verify has finished.
+    std::lock_guard<std::mutex> schedLock(context_.verifyMutex);
+    std::lock_guard<std::mutex> execLock(executor_->context_.verifyMutex);
+    executor_->context_.hapTokenInfoMap = std::move(context_.hapTokenInfoMap);
+    executor_->context_.bundleInfoMap = std::move(context_.bundleInfoMap);
+    executor_->context_.bundleNoCachedInfoMap = std::move(context_.bundleNoCachedInfoMap);
+    executor_->context_.requestedPermData = std::move(context_.requestedPermData);
+    executor_->context_.extendedPermMap = std::move(context_.extendedPermMap);
+    executor_->context_.undefinedPermMap = std::move(context_.undefinedPermMap);
+    executor_->context_.bundleSignInfoMap = std::move(context_.bundleSignInfoMap);
+    executor_->context_.preAuthBootMap = std::move(context_.preAuthBootMap);
+    executor_->context_.preAuthReconcileMap = std::move(context_.preAuthReconcileMap);
+    executor_->context_.isVerifiedMap = std::move(context_.isVerifiedMap);
+    executor_->context_.isVerifyingMap = std::move(context_.isVerifyingMap);
 }
 
 void BootVerifyScheduler::VerifyHighPrivilegeBundleList(std::map<std::string, VerifiedBundleState>& stateList)
@@ -1200,22 +819,20 @@ void BootVerifyScheduler::VerifyHighPrivilegeBundleList(std::map<std::string, Ve
 void BootVerifyScheduler::VerifyBundleList(std::atomic_size_t& nextBundleIndex,
     std::map<std::string, VerifiedBundleState>& stateList)
 {
-    while (true) {
-        const size_t bundleIndex = nextBundleIndex.fetch_add(1);
-        if (bundleIndex >= highPrivilegeBundleList_.size()) {
-            break;
-        }
-
+    const size_t bundleCount = highPrivilegeBundleList_.size();
+    for (size_t bundleIndex = nextBundleIndex.fetch_add(1); bundleIndex < bundleCount;
+        bundleIndex = nextBundleIndex.fetch_add(1)) {
         const std::string& key = highPrivilegeBundleList_[bundleIndex];
         BundleSignInfo updatedInfo;
         VerifiedBundleState state;
         {
-            std::lock_guard<std::mutex> lock(verifyMutex_);
+            std::lock_guard<std::mutex> lock(context_.verifyMutex);
             if (!PrepareBundleForBatchVerifyLocked(key, updatedInfo)) {
                 continue;
             }
         }
-        int32_t ret = VerifySingleBundle(key, updatedInfo, state);
+        // The batch verify calls BundleVerifyHelper directly (same path as the async pipeline).
+        int32_t ret = BundleVerifyHelper::VerifySingleBundle(context_, key, updatedInfo, state);
         if (ret != RET_SUCCESS) {
             ChangeTokenIdToUntrustedStatus(key);
             HandleVerifyBundleFailure(key, ret);
@@ -1248,40 +865,35 @@ void BootVerifyScheduler::RunHighPrivilegeBundleVerifyTasks(
 
 void BootVerifyScheduler::HandleHighPrivilegeBundleSpmData(const std::map<std::string, VerifiedBundleState>& stateMap)
 {
-    std::vector<std::pair<std::string, VerifiedBundleState>> bundleStatesToPersist;
+    // The batch SPM/persist/finish calls BundleVerifyHelper directly; after each
+    // high-priority bundle is done, its context data is no longer needed.
     for (const auto& key : highPrivilegeBundleList_) {
         auto stateIter = stateMap.find(key);
         if (stateIter == stateMap.end()) {
             // verify failed, skip persist and commit, but still need to notify the waiting threads
-            std::lock_guard<std::mutex> lock(verifyMutex_);
+            std::lock_guard<std::mutex> lock(context_.verifyMutex);
             if (!AccessTokenInfoUtils::IsSystemSpmEnforcing()) {
-                FinishCommitBundleVerifyLocked(key);
+                BundleVerifyHelper::FinishCommitBundleVerifyLocked(context_, key);
             }
             continue;
         }
-        bundleStatesToPersist.emplace_back(key, stateIter->second);
-        int32_t ret = AddSpmDataForBundle(key);
+        // SPM to kernel
+        int32_t ret = BundleVerifyHelper::AddSpmDataForBundle(context_, key);
         if (ret != RET_SUCCESS) {
             LOGE(ATM_DOMAIN, ATM_TAG, "Add spm data failed, bundleName=%{public}s, ret=%{public}d.",
                 key.c_str(), ret);
         }
-    }
-
-    // Boot-time database correction: a failed DB write is not rolled back.
-    // The kernel SPM data and in-memory cache are already committed; on failure
-    // only the event is reported, the bundles are still marked verified and the
-    // DB row is re-corrected by the next boot uid refresh.
-    int32_t ret = PersistVerifiedBundleStates(bundleStatesToPersist);
-    if (ret != RET_SUCCESS) {
-        LOGC(ATM_DOMAIN, ATM_TAG, "Persist verified bundle states failed, ret=%{public}d.", ret);
-        ReportSysCommonEventError(AccessTokenServiceStartSceneCode::PERSIST_BUNDLE_DATA, ret);
-    }
-
-    for (const auto& [key, state] : bundleStatesToPersist) {
-        (void)state;
+        // Persist to DB
+        ret = BundleVerifyHelper::PersistVerifiedBundleState(context_, key, stateIter->second);
+        if (ret != RET_SUCCESS) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Persist failed, bundleName=%{public}s, ret=%{public}d.",
+                key.c_str(), ret);
+            ReportSysCommonEventError(AccessTokenServiceStartSceneCode::PERSIST_BUNDLE_DATA, ret);
+        }
+        // Mark done + cache commit
         {
-            std::lock_guard<std::mutex> lock(verifyMutex_);
-            FinishCommitBundleVerifyLocked(key);
+            std::lock_guard<std::mutex> lock(context_.verifyMutex);
+            BundleVerifyHelper::FinishCommitBundleVerifyLocked(context_, key);
             LOGI(ATM_DOMAIN, ATM_TAG, "Fast verify finished, bundleName=%{public}s.", key.c_str());
         }
     }
@@ -1295,17 +907,17 @@ bool BootVerifyScheduler::ShouldSkipVerifyLocked(const std::string& key) const
         return true;
     }
 #endif
-    auto bundleIter = bundleInfoMap_.find(key);
-    if (bundleIter == bundleInfoMap_.end() || bundleIter->second == nullptr || bundleIter->second->tokenIds.empty()) {
+    auto bundleIter = context_.bundleInfoMap.find(key);
+    if (bundleIter == context_.bundleInfoMap.end() || bundleIter->second == nullptr ||
+        bundleIter->second->tokenIds.empty()) {
         return true;
     }
-    // Skip verification only when all tokens in the bundle are present in the cache and
-    // carry an unassigned appUid; a half-assigned token still enters verification so
-    // BuildSpmParams reports it through the UID_INVALID path.
+    // Skip verification only when all tokens in the bundle carry an unassigned appUid; a
+    // half-assigned token still enters verification (reported via the UID_INVALID path).
     bool allUidInvalid = true;
     for (const auto tokenId : bundleIter->second->tokenIds) {
-        auto hapIter = hapTokenInfoMap_.find(tokenId);
-        if (hapIter == hapTokenInfoMap_.end()) {
+        auto hapIter = context_.hapTokenInfoMap.find(tokenId);
+        if (hapIter == context_.hapTokenInfoMap.end()) {
             continue;
         }
         if (hapIter->second.appUid != INVALID_UID) {
@@ -1316,424 +928,78 @@ bool BootVerifyScheduler::ShouldSkipVerifyLocked(const std::string& key) const
     if (allUidInvalid) {
         return true;
     }
-    return bundleSignInfoMap_.find(key) == bundleSignInfoMap_.end();
+    return context_.bundleSignInfoMap.find(key) == context_.bundleSignInfoMap.end();
 }
 
 void BootVerifyScheduler::FinishSkippedBundleVerifyLocked(const std::string& key)
 {
-    FinishCommitBundleVerifyLocked(key);
+    BundleVerifyHelper::FinishCommitBundleVerifyLocked(context_, key);
     LOGI(ATM_DOMAIN, ATM_TAG, "Skip fast verify finished, bundleName=%{public}s.", key.c_str());
 }
 
-int32_t BootVerifyScheduler::BuildSpmParams(const std::string& key, BundleNoCachedInfo& noCachedInfo,
-    std::vector<HapTokenInfo>& hapInfoCache, std::vector<std::vector<BriefPermData>>& permBriefDataListCache,
-    std::vector<std::vector<PermissionWithValue>>& extendPermListCache, std::vector<SpmDataParam>& params)
-{
-    params.clear();
-    hapInfoCache.clear();
-    permBriefDataListCache.clear();
-    extendPermListCache.clear();
-    std::lock_guard<std::mutex> lock(verifyMutex_);
-    auto bundleIter = bundleInfoMap_.find(key);
-    auto noCachedIter = bundleNoCachedInfoMap_.find(key);
-    if (bundleIter == bundleInfoMap_.end() || bundleIter->second == nullptr ||
-        noCachedIter == bundleNoCachedInfoMap_.end()) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Build spm params failed, bundleName=%{public}s.", key.c_str());
-        return ERR_BUNDLE_NOT_EXIST;
-    }
-    noCachedInfo = noCachedIter->second;
-    const auto tokenIds = bundleIter->second->tokenIds;
-    hapInfoCache.reserve(tokenIds.size());
-    permBriefDataListCache.reserve(tokenIds.size());
-    extendPermListCache.reserve(tokenIds.size());
-    params.reserve(tokenIds.size());
-    for (const auto tokenId : tokenIds) {
-        auto hapIter = hapTokenInfoMap_.find(tokenId);
-        auto permIter = requestedPermData_.find(tokenId);
-        if (hapIter == hapTokenInfoMap_.end() || permIter == requestedPermData_.end()) {
-            LOGE(ATM_DOMAIN, ATM_TAG, "Build spm params failed, tokenId=%{public}u.", tokenId);
-            return ERR_TOKENID_NOT_EXIST;
-        }
-        if (hapIter->second.appUid == INVALID_UID) {
-            LOGC(ATM_DOMAIN, ATM_TAG,
-                "bundleName=%{public}s, tokenId=%{public}u skip load to kernel.", key.c_str(), tokenId);
-            ReportSysCommonEventError(AccessTokenServiceStartSceneCode::LOAD_SPM_DATA_TO_KERNEL,
-                AccessTokenServiceStartErrorCode::UID_INVALID);
-            continue;
-        }
-        hapInfoCache.emplace_back(ConvertToHapTokenInfo(hapIter->second));
-        permBriefDataListCache.emplace_back(permIter->second);
-        extendPermListCache.emplace_back(extendedPermMap_[tokenId]);
-        params.emplace_back(SpmDataParam { hapInfoCache.back(), noCachedInfo, permBriefDataListCache.back(),
-            extendPermListCache.back() });
-    }
-    return RET_SUCCESS;
-}
-
-int32_t BootVerifyScheduler::GetBundleTokenIds(const std::string& key, std::vector<AccessTokenID>& tokenIds)
-{
-    std::lock_guard<std::mutex> lock(verifyMutex_);
-    auto bundleIter = bundleInfoMap_.find(key);
-    if (bundleIter == bundleInfoMap_.end() || bundleIter->second == nullptr) {
-        return ERR_BUNDLE_NOT_EXIST;
-    }
-    tokenIds = bundleIter->second->tokenIds;
-    return RET_SUCCESS;
-}
-
-void BootVerifyScheduler::BuildBundlePersistInfos(AccessTokenID tokenId, const VerifiedBundleState& state,
-    std::vector<DelInfo>& delInfoVec, std::vector<AddInfo>& addInfoVec)
-{
-    GenericValues condition;
-    condition.Put(TokenFiledConst::FIELD_TOKEN_ID, static_cast<int32_t>(tokenId));
-    if (state.needPersistHapInfo) {
-        delInfoVec.emplace_back(DelInfo { AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, condition });
-        std::vector<GenericValues> hapInfoValues;
-        {
-            std::lock_guard<std::mutex> lock(verifyMutex_);
-            hapTokenInfoMap_[tokenId].BuildAddValue(hapInfoValues);
-        }
-        if (!hapInfoValues.empty()) {
-            addInfoVec.emplace_back(AddInfo { AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, hapInfoValues });
-        }
-    }
-    if (state.needPersistPermState) {
-        delInfoVec.emplace_back(DelInfo { AtmDataType::ACCESSTOKEN_PERMISSION_STATE, condition });
-        std::vector<BriefPermData> permData;
-        std::vector<GenericValues> permStateValues;
-        {
-            std::lock_guard<std::mutex> lock(verifyMutex_);
-            permData = requestedPermData_[tokenId];
-        }
-        ConvertBriefPermDataToGenericValues(tokenId, permData, permStateValues);
-        addInfoVec.emplace_back(AddInfo { AtmDataType::ACCESSTOKEN_PERMISSION_STATE, permStateValues });
-    }
-    if (state.needUpdateExtendPerm) {
-        delInfoVec.emplace_back(DelInfo { AtmDataType::ACCESSTOKEN_PERMISSION_EXTEND_VALUE, condition });
-        std::vector<PermissionWithValue> extendPermList;
-        std::vector<GenericValues> extendPermValues;
-        {
-            std::lock_guard<std::mutex> lock(verifyMutex_);
-            extendPermList = extendedPermMap_[tokenId];
-        }
-        ConvertExtendPermToGenericValues(tokenId, extendPermList, extendPermValues);
-        if (!extendPermValues.empty()) {
-            addInfoVec.emplace_back(AddInfo { AtmDataType::ACCESSTOKEN_PERMISSION_EXTEND_VALUE, extendPermValues });
-        }
-    }
-    if (state.needUpdateUndefineInfo) {
-        delInfoVec.emplace_back(DelInfo { AtmDataType::ACCESSTOKEN_HAP_UNDEFINE_INFO, condition });
-        std::vector<GenericValues> undefValues;
-        {
-            std::lock_guard<std::mutex> lock(verifyMutex_);
-            undefValues = undefinedPermMap_[tokenId];
-        }
-        if (!undefValues.empty()) {
-            addInfoVec.emplace_back(AddInfo { AtmDataType::ACCESSTOKEN_HAP_UNDEFINE_INFO, undefValues });
-        }
-    }
-}
-
-void BootVerifyScheduler::BuildSignInfoPersistInfo(
-    const std::string& key, std::vector<DelInfo>& delInfoVec, std::vector<AddInfo>& addInfoVec)
-{
-    BundleSignInfo bundleSignInfo;
-    {
-        std::lock_guard<std::mutex> lock(verifyMutex_);
-        bundleSignInfo = bundleSignInfoMap_[key];
-    }
-    auto signInfoDelInfos = BuildDeleteInfos({ bundleSignInfo });
-    delInfoVec.insert(delInfoVec.end(), signInfoDelInfos.begin(), signInfoDelInfos.end());
-    std::vector<GenericValues> values;
-    bundleSignInfo.ToGenericValues(values);
-    if (!values.empty()) {
-        addInfoVec.emplace_back(AddInfo { AtmDataType::ACCESSTOKEN_HAP_PACKAGE_INFO, values });
-    }
-}
-
-int32_t BootVerifyScheduler::PersistVerifiedBundleState(
-    const std::string& key, const VerifiedBundleState& state)
-{
-    if (!state.needUpdateSignInfo && !state.needPersistHapInfo &&
-        !state.needPersistPermState && !state.needUpdateExtendPerm && !state.needUpdateUndefineInfo) {
-        return RET_SUCCESS;
-    }
-    std::vector<DelInfo> delInfoVec;
-    std::vector<AddInfo> addInfoVec;
-    int32_t ret = BuildVerifiedBundlePersistInfo(key, state, delInfoVec, addInfoVec);
-    if (ret != RET_SUCCESS) {
-        HandleVerifyBundleFailure(key, ret);
-        return ret;
-    }
-
-    ret = AccessTokenDbOperator::DeleteAndInsertValues(delInfoVec, addInfoVec);
-    if (ret != RET_SUCCESS) {
-        HandleVerifyBundleFailure(key, ret);
-        return ret;
-    }
-    return ret;
-}
-
-int32_t BootVerifyScheduler::BuildVerifiedBundlePersistInfo(const std::string& key,
-    const VerifiedBundleState& state, std::vector<DelInfo>& delInfoVec, std::vector<AddInfo>& addInfoVec)
-{
-    delInfoVec.clear();
-    addInfoVec.clear();
-    std::vector<AccessTokenID> tokenIds;
-    int32_t ret = GetBundleTokenIds(key, tokenIds);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-
-    for (const auto tokenId : tokenIds) {
-        BuildBundlePersistInfos(tokenId, state, delInfoVec, addInfoVec);
-    }
-    if (state.needUpdateSignInfo) {
-        BuildSignInfoPersistInfo(key, delInfoVec, addInfoVec);
-    }
-    return RET_SUCCESS;
-}
-
-int32_t BootVerifyScheduler::PersistVerifiedBundleStates(
-    const std::vector<std::pair<std::string, VerifiedBundleState>>& bundleStates)
-{
-    if (bundleStates.empty()) {
-        return RET_SUCCESS;
-    }
-    std::vector<DelInfo> delInfoVec;
-    std::vector<AddInfo> addInfoVec;
-    for (const auto& [key, state] : bundleStates) {
-        std::vector<DelInfo> currentDelInfoVec;
-        std::vector<AddInfo> currentAddInfoVec;
-        int32_t ret = BuildVerifiedBundlePersistInfo(key, state, currentDelInfoVec, currentAddInfoVec);
-        if (ret != RET_SUCCESS) {
-            HandleVerifyBundleFailure(key, ret);
-            LOGC(ATM_DOMAIN, ATM_TAG, "Failed to build persist info %{public}s", key.c_str());
-            continue;
-        }
-        delInfoVec.insert(delInfoVec.end(), currentDelInfoVec.begin(), currentDelInfoVec.end());
-        addInfoVec.insert(addInfoVec.end(), currentAddInfoVec.begin(), currentAddInfoVec.end());
-    }
-    int32_t ret = AccessTokenDbOperator::DeleteAndInsertValues(delInfoVec, addInfoVec);
-    if (ret != RET_SUCCESS) {
-        LOGC(ATM_DOMAIN, ATM_TAG, "Failed to persist verified bundle states, ret=%{public}d.", ret);
-        for (const auto& [key, state] : bundleStates) {
-            (void)state;
-            HandleVerifyBundleFailure(key, ret);
-        }
-    }
-    return ret;
-}
-
-void BootVerifyScheduler::FinishCommitBundleVerifyLocked(const std::string& key)
-{
-    if (isVerifiedMap_[key]) {
-        return;
-    }
-    CommitBundleCacheLocked(key);
-    isVerifiedMap_[key] = true;
-    isVerifyingMap_[key] = false;
-}
-
-int32_t BootVerifyScheduler::AddSpmDataAndCommitCache(
-    const std::string& key, const VerifiedBundleState& state)
-{
-    int32_t ret = AddSpmDataForBundle(key);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-
-    ret = PersistVerifiedBundleState(key, state);
-    if (ret != RET_SUCCESS) {
-        LOGC(ATM_DOMAIN, ATM_TAG, "Failed to modify database, bundleName=%{public}s.", key.c_str());
-        ReportSysCommonEventError(AccessTokenServiceStartSceneCode::PERSIST_BUNDLE_DATA, ret);
-        return ret;
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(verifyMutex_);
-        FinishCommitBundleVerifyLocked(key);
-    }
-    verifyCondition_.notify_all();
-
-    LOGI(ATM_DOMAIN, ATM_TAG, "Fast verify finished, bundleName=%{public}s.", key.c_str());
-    return RET_SUCCESS;
-}
-
-int32_t BootVerifyScheduler::AddSpmDataForBundle(const std::string& key)
-{
-    if (!PermissionKernelUtils::IsKernelSupportSpm() || AccessTokenInfoUtils::IsSystemAppVerified()) {
-        return RET_SUCCESS;
-    }
-
-    BundleNoCachedInfo noCachedInfo;
-    std::vector<HapTokenInfo> hapInfoCache;
-    std::vector<std::vector<BriefPermData>> permBriefDataListCache;
-    std::vector<std::vector<PermissionWithValue>> extendPermListCache;
-    std::vector<SpmDataParam> params;
-    int32_t ret = BuildSpmParams(
-        key, noCachedInfo, hapInfoCache, permBriefDataListCache, extendPermListCache, params);
-    if (ret != RET_SUCCESS) {
-        HandleVerifyBundleFailure(key, ret);
-        return ret;
-    }
-    if (hapInfoCache.empty()) {
-        LOGW(ATM_DOMAIN, ATM_TAG, "No valid hap info found, bundleName=%{public}s.", key.c_str());
-        return RET_SUCCESS;
-    }
-
-#ifdef SPM_DATA_ENABLE
-    KernelAndDBWriteTransaction txn;
-    ret = txn.StageKernelAdd(params);
-    if (ret != RET_SUCCESS && ret != ERR_DATA_CONFLICT_WITH_KERNEL) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Add spm data failed, bundleName=%{public}s, ret=%{public}d.",
-            key.c_str(), ret);
-        HandleVerifyBundleFailure(key, ret);
-        return ret;
-    }
-    txn.Commit();
-#endif
-    return RET_SUCCESS;
-}
-
-bool BootVerifyScheduler::PrepareBundleForBatchVerifyLocked(
-    const std::string& key, BundleSignInfo& updatedInfo)
+bool BootVerifyScheduler::PrepareBundleForBatchVerifyLocked(const std::string& key, BundleSignInfo& updatedInfo)
 {
     if (ShouldSkipVerifyLocked(key)) {
         FinishSkippedBundleVerifyLocked(key);
         return false;
     }
-    if (isVerifyingMap_[key] || isVerifiedMap_[key]) {
+    if (context_.isVerifyingMap[key] || context_.isVerifiedMap[key]) {
         LOGD(ATM_DOMAIN, ATM_TAG, "Bundle is already being verified, bundleName=%{public}s.", key.c_str());
         return false;
     }
 
-    auto signInfoIter = bundleSignInfoMap_.find(key);
-    if (signInfoIter == bundleSignInfoMap_.end()) {
+    auto signInfoIter = context_.bundleSignInfoMap.find(key);
+    if (signInfoIter == context_.bundleSignInfoMap.end()) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Prepare batch verify failed, bundleName=%{public}s.", key.c_str());
         return false;
     }
     updatedInfo = signInfoIter->second;
-    isVerifyingMap_[key] = true;
+    context_.isVerifyingMap[key] = true;
     return true;
 }
 
 void BootVerifyScheduler::HandleVerifyBundleFailure(const std::string& key, int32_t ret)
 {
     {
-        std::lock_guard<std::mutex> lock(verifyMutex_);
-        isVerifyingMap_[key] = false;
+        std::lock_guard<std::mutex> lock(context_.verifyMutex);
+        context_.isVerifyingMap[key] = false;
     }
     LOGE(ATM_DOMAIN, ATM_TAG, "Verify bundle failed, bundleName=%{public}s, ret=%{public}d.",
         key.c_str(), ret);
-    verifyCondition_.notify_all();
+    context_.verifyCondition.notify_all();
 }
 
 int32_t BootVerifyScheduler::PreVerifyBundle(const std::string& bundleName)
 {
-    if (IsAllBundlesVerified() || bundleInfoMap_.empty()) {
+    if (IsAllBundlesVerified()) {
         return RET_SUCCESS;
     }
-
-    bool found = false;
-    int32_t result = RET_SUCCESS;
-    for (int32_t mode = 0; mode <= 1; ++mode) {
-        std::string key = MultipleModeUtils::GetBundleModeKey(bundleName, mode);
-        {
-            std::lock_guard<std::mutex> lock(verifyMutex_);
-            if (bundleInfoMap_.find(key) == bundleInfoMap_.end()) {
-                continue;
-            }
-            found = true;
-        }
-        int32_t ret = PreVerifyBundleInner(key);
-        if (ret != RET_SUCCESS) {
-            result = ret;
-        }
-    }
-    if (!found) {
-        LOGW(ATM_DOMAIN, ATM_TAG,
-            "Pre verify skipped, bundle not exist, bundleName=%{public}s.", bundleName.c_str());
-        return RET_SUCCESS;
-    }
-    return result;
+    // The mode-finding and per-key pre-verify logic lives in the executor.
+    return executor_->PreVerifyBundle(bundleName);
 }
 
 int32_t BootVerifyScheduler::PreVerifyBundle(const std::string& bundleName, int32_t instIndex)
 {
-    if (IsAllBundlesVerified() || bundleInfoMap_.empty()) {
+    if (IsAllBundlesVerified()) {
         return RET_SUCCESS;
     }
-
-    std::string key = MultipleModeUtils::GetBundleModeKey(bundleName,
-        static_cast<int32_t>(MultipleModeUtils::GetTokenMode(instIndex)));
-    {
-        std::lock_guard<std::mutex> lock(verifyMutex_);
-        if (bundleInfoMap_.find(key) == bundleInfoMap_.end()) {
-            LOGW(ATM_DOMAIN, ATM_TAG,
-                "Pre verify skipped, bundle not exist, bundleName=%{public}s, mode=%{public}d.",
-                bundleName.c_str(), static_cast<int32_t>(MultipleModeUtils::GetTokenMode(instIndex)));
-            return RET_SUCCESS;
-        }
-    }
-    return PreVerifyBundleInner(key);
-}
-
-int32_t BootVerifyScheduler::PreVerifyBundleInner(const std::string& key)
-{
-    return VerifyBundleWithState(key, true);
+    return executor_->PreVerifyBundle(bundleName, instIndex);
 }
 
 int32_t BootVerifyScheduler::PreVerifyBundle(uint32_t tokenID)
 {
-    if (IsAllBundlesVerified() || hapTokenInfoMap_.empty()) {
-        return RET_SUCCESS;
-    }
-
-    std::string bundleName;
-    int32_t mode = 0;
-    {
-        std::lock_guard<std::mutex> lock(verifyMutex_);
-        auto tokenIter = hapTokenInfoMap_.find(tokenID);
-        if (tokenIter == hapTokenInfoMap_.end()) {
-            LOGW(ATM_DOMAIN, ATM_TAG, "Pre verify skipped, token not exist, tokenId=%{public}u.", tokenID);
-            return RET_SUCCESS;
-        }
-        bundleName = tokenIter->second.bundleName;
-        mode = static_cast<int32_t>(MultipleModeUtils::GetTokenMode(static_cast<int32_t>(tokenIter->second.instIndex)));
-    }
-    if (bundleName.empty()) {
-        LOGW(ATM_DOMAIN, ATM_TAG, "Pre verify skipped, bundle name empty, tokenId=%{public}u.", tokenID);
-        return RET_SUCCESS;
-    }
-    return PreVerifyBundleInner(MultipleModeUtils::GetBundleModeKey(bundleName, mode));
+    return executor_->PreVerifyBundle(tokenID);
 }
 
 int32_t BootVerifyScheduler::PreVerifyBundle(int32_t appUid)
 {
-    if (appUid <= 0 || IsAllBundlesVerified() || hapTokenInfoMap_.empty()) {
+    if (appUid <= 0 || IsAllBundlesVerified()) {
         return RET_SUCCESS;
     }
 
-    std::string bundleName;
-    int32_t mode = 0;
-    {
-        std::lock_guard<std::mutex> lock(verifyMutex_);
-        for (const auto& entry : hapTokenInfoMap_) {
-            if (entry.second.appUid != appUid) {
-                continue;
-            }
-            bundleName = entry.second.bundleName;
-            mode = static_cast<int32_t>(MultipleModeUtils::GetTokenMode(static_cast<int32_t>(entry.second.instIndex)));
-            break;
-        }
-    }
-    if (bundleName.empty()) {
-        LOGW(ATM_DOMAIN, ATM_TAG, "Pre verify skipped, appUid not exist, appUid=%{public}d.", appUid);
-        return RET_SUCCESS;
-    }
-    return PreVerifyBundleInner(MultipleModeUtils::GetBundleModeKey(bundleName, mode));
+    return executor_->PreVerifyBundle(appUid);
 }
+#endif
 #endif
 } // namespace AccessToken
 } // namespace Security

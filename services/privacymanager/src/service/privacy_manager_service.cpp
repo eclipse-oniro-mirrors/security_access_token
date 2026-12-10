@@ -15,6 +15,7 @@
 
 #include "privacy_manager_service.h"
 
+#include <atomic>
 #include <cinttypes>
 #include <cstring>
 #include <stack>
@@ -65,6 +66,7 @@ static const int32_t SA_ID_PRIVACY_MANAGER_SERVICE = 3505;
 static constexpr int32_t MAX_PERMISSION_NAME_LENGTH = 256;
 static const uint32_t PERM_LIST_SIZE_MAX = 1024;
 static const int32_t RETRY_COUNT = 50;
+
 bool IsValidCallbackRegisterType(int32_t type)
 {
     return (type == static_cast<int32_t>(CallbackRegisterType::ALL)) ||
@@ -76,8 +78,11 @@ static const int32_t ASYNC_RETRY_COUNT = 43200; // 30d * 24h * 60m
 static const int32_t ASYNC_RETRY_TIMES_MS = 60 * 1000; // 1min
 static const int32_t ASYNC_RETRY_DFX_COUNT = 60;
 static const int32_t PUBLISH_ERROR_CODE = -1;
+static constexpr int32_t SA_LISTENER_ERROR = -2;
 std::mutex g_accessTokenRunningMutex;
 bool g_isAccessTokenRunning = false;
+// Publish retry thread gate: ensure at most one async retry thread is running
+static std::atomic<bool> g_publishRetryRunning = false;
 
 #ifdef HICOLLIE_ENABLE
 constexpr uint32_t TIMEOUT = 40; // 40s
@@ -101,6 +106,8 @@ int32_t ResolveToggleUserId(int32_t userID)
     return (callingUserId == 0) ? userID : callingUserId;
 }
 }
+
+static void KickOffPublishRetry();
 
 const bool REGISTER_RESULT =
     SystemAbility::MakeAndRegisterAbility(DelayedSingleton<PrivacyManagerService>::GetInstance().get());
@@ -126,12 +133,21 @@ void PrivacyManagerService::OnStart()
         LOGI(PRI_DOMAIN, PRI_TAG, "PrivacyManagerService has already started!");
         return;
     }
+    if (state_ == ServiceRunningState::STATE_PUBLISH_FAILED) {
+        LOGI(PRI_DOMAIN, PRI_TAG, "PrivacyManagerService publish failed before, kick off publish retry");
+        KickOffPublishRetry();
+        return;
+    }
 
     LOGI(PRI_DOMAIN, PRI_TAG, "PrivacyManagerService is starting");
+    if (!AddSystemAbilityListener(ACCESS_TOKEN_MANAGER_SERVICE_ID)) {
+        LOGE(PRI_DOMAIN, PRI_TAG, "Failed to add access token manager listener!");
+        NotifyOnStartFailed(SA_LISTENER_ERROR);
+        return;
+    }
     PermissionRecordManager::GetInstance().Init();
     state_ = ServiceRunningState::STATE_INITIALIZED;
 
-    AddSystemAbilityListener(ACCESS_TOKEN_MANAGER_SERVICE_ID);
     AddSystemAbilityListener(COMMON_EVENT_SERVICE_ID);
     AddSystemAbilityListener(SCREENLOCK_SERVICE_ID);
     AddSystemAbilityListener(POWER_MANAGER_SERVICE_ID);
@@ -781,6 +797,12 @@ int32_t PrivacyManagerService::UnRegisterPermDisablePolicyCallback(const sptr<IR
 
 bool PrivacyManagerService::RetryPublishInner()
 {
+    {
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        if (state_ == ServiceRunningState::STATE_RUNNING) {
+            return true;
+        }
+    }
     bool ret = Publish(DelayedSingleton<PrivacyManagerService>::GetInstance().get());
     if (ret) {
         std::lock_guard<std::mutex> lock(stateMutex_);
@@ -795,6 +817,7 @@ static void RetryPublish()
 {
     for (int32_t i = 1; i <= ASYNC_RETRY_COUNT; i++) {
         if (DelayedSingleton<PrivacyManagerService>::GetInstance()->RetryPublishInner()) {
+            g_publishRetryRunning = false;
             return;
         }
 
@@ -805,6 +828,24 @@ static void RetryPublish()
                 "ERROR_CODE", PUBLISH_ERROR_CODE, "ERROR_MSG", "privacy_service Publish failed");
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(ASYNC_RETRY_TIMES_MS));
+    }
+    DelayedSingleton<PrivacyManagerService>::GetInstance()->NotifyOnStartFailed(PUBLISH_ERROR_CODE);
+    g_publishRetryRunning = false;
+}
+
+static void KickOffPublishRetry()
+{
+    if (g_publishRetryRunning.exchange(true)) {
+        return;
+    }
+    std::thread publishThread(RetryPublish);
+    publishThread.detach();
+}
+
+void PrivacyManagerService::NotifyOnStartFailed(int32_t errCode)
+{
+    if (!OnStartFail(errCode)) {
+        LOGE(PRI_DOMAIN, PRI_TAG, "Failed to notify samgr of OnStart failure, errCode: %{public}d", errCode);
     }
 }
 
@@ -850,8 +891,8 @@ void PrivacyManagerService::OnAddSystemAbility(int32_t systemAbilityId, const st
         }
         if (state_ != ServiceRunningState::STATE_RUNNING) {
             LOGE(PRI_DOMAIN, PRI_TAG, "Publish retry all failed!");
-            std::thread publishThread(RetryPublish);
-            publishThread.detach();
+            state_ = ServiceRunningState::STATE_PUBLISH_FAILED;
+            KickOffPublishRetry();
             return;
         }
         LOGI(PRI_DOMAIN, PRI_TAG, "Congratulations, PrivacyManagerService start successfully!");

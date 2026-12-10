@@ -45,7 +45,6 @@ public:
     void DeleteTestHapToken(AccessTokenID tokenId);
 
     AccessTokenID testTokenId_ = INVALID_TOKENID;
-    std::vector<std::string> testChallenges_;
 };
 
 } // namespace AccessToken

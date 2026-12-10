@@ -4786,12 +4786,12 @@ HWTEST_F(PermissionRecordManagerTest, GetPermissionUsedRecords_AutomationControl
 }
 
 /**
- * @tc.name: RemovePermissionUsedRecords_AlsoCleanTargetTokenId
- * @tc.desc: Remove records by tokenId, verify target_token_id matching records are also deleted.
+ * @tc.name: RemovePermissionUsedRecords_NotCleanTargetTokenId
+ * @tc.desc: Remove records by targetTokenId, verify target_token_id matching records are NOT deleted.
  * @tc.type: FUNC
  * @tc.require: AC-3.1
  */
-HWTEST_F(PermissionRecordManagerTest, RemovePermissionUsedRecords_AlsoCleanTargetTokenId, TestSize.Level0)
+HWTEST_F(PermissionRecordManagerTest, RemovePermissionUsedRecords_NotCleanTargetTokenId, TestSize.Level0)
 {
     AccessTokenID tokenId = GetBundleATokenId();
     ASSERT_NE(INVALID_TOKENID, tokenId);
@@ -4814,16 +4814,19 @@ HWTEST_F(PermissionRecordManagerTest, RemovePermissionUsedRecords_AlsoCleanTarge
     PermissionRecordManager::GetInstance().FlushPendingTasks();
 
     PermissionUsedResult resultAfter = QueryUsedRecords(tokenId);
-    EXPECT_EQ(0, static_cast<int32_t>(resultAfter.bundleRecords.size()));
+    EXPECT_EQ(1, static_cast<int32_t>(resultAfter.bundleRecords.size()));
+
+    PermissionRecordManager::GetInstance().RemovePermissionUsedRecords(tokenId);
+    PermissionRecordManager::GetInstance().FlushPendingTasks();
 }
 
 /**
- * @tc.name: RemovePermissionUsedRecords_WithEnhancedIdentity_TargetTokenId
- * @tc.desc: Remove with enhancedIdentity non-empty, verify target_token_id cleanup is skipped
+ * @tc.name: RemoveHistoryPermissionUsedRecords_NotCleanTargetCache
+ * @tc.desc: RemoveHistoryPermissionUsedRecords does NOT clean entries where targetTokenId matches.
  * @tc.type: FUNC
- * @tc.require: AC-3.5
+ * @tc.require:
  */
-HWTEST_F(PermissionRecordManagerTest, RemovePermissionUsedRecords_WithEnhancedIdentity_TargetTokenId, TestSize.Level0)
+HWTEST_F(PermissionRecordManagerTest, RemoveHistoryPermissionUsedRecords_NotCleanTargetCache, TestSize.Level0)
 {
     AccessTokenID tokenId = GetBundleATokenId();
     ASSERT_NE(INVALID_TOKENID, tokenId);
@@ -4831,56 +4834,6 @@ HWTEST_F(PermissionRecordManagerTest, RemovePermissionUsedRecords_WithEnhancedId
         g_InfoParms2.userID, g_InfoParms2.bundleName, g_InfoParms2.instIndex).tokenIdExStruct.tokenID;
     ASSERT_NE(INVALID_TOKENID, targetTokenId);
     ASSERT_NE(tokenId, targetTokenId);
-
-    AddPermParamInfo infoA;
-    infoA.tokenId = tokenId;
-    infoA.permissionName = "ohos.permission.AUTOMATION_CONTROL";
-    infoA.successCount = 1;
-    infoA.targetTokenId = targetTokenId;
-    infoA.enhancedIdentity = "identityA";
-    ASSERT_EQ(RET_SUCCESS, PermissionRecordManager::GetInstance().AddPermissionUsedRecord(infoA));
-
-    AddPermParamInfo infoB;
-    infoB.tokenId = tokenId;
-    infoB.permissionName = "ohos.permission.AUTOMATION_CONTROL";
-    infoB.successCount = 1;
-    infoB.targetTokenId = targetTokenId;
-    infoB.enhancedIdentity = "identityB";
-    ASSERT_EQ(RET_SUCCESS, PermissionRecordManager::GetInstance().AddPermissionUsedRecord(infoB));
-
-    EXPECT_EQ(RET_SUCCESS, PermissionRecordManager::GetInstance().RemovePermissionUsedRecords(targetTokenId,
-        "identityA"));
-    PermissionRecordManager::GetInstance().FlushPendingTasks();
-
-    PermissionUsedResult result = QueryUsedRecords(tokenId);
-    bool hasIdentityB = false;
-    bool hasIdentityA = false;
-    for (const auto& bundleRecord : result.bundleRecords) {
-        for (const auto& permRecord : bundleRecord.permissionRecords) {
-            if (permRecord.enhancedIdentity == "identityA") {
-                hasIdentityA = true;
-            }
-            if (permRecord.enhancedIdentity == "identityB") {
-                hasIdentityB = true;
-            }
-        }
-    }
-    EXPECT_TRUE(hasIdentityA);
-    EXPECT_TRUE(hasIdentityB);
-}
-
-/**
- * @tc.name: RemoveHistoryPermissionUsedRecords_AlsoCleanTargetCache
- * @tc.desc: RemoveHistoryPermissionUsedRecords cleans cache entries where targetTokenId matches.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(PermissionRecordManagerTest, RemoveHistoryPermissionUsedRecords_AlsoCleanTargetCache, TestSize.Level0)
-{
-    AccessTokenID tokenId = GetBundleATokenId();
-    ASSERT_NE(INVALID_TOKENID, tokenId);
-    AccessTokenID targetTokenId = GetBundleATokenId();
-    ASSERT_NE(INVALID_TOKENID, targetTokenId);
 
     AddPermParamInfo info;
     info.tokenId = tokenId;
@@ -4894,9 +4847,13 @@ HWTEST_F(PermissionRecordManagerTest, RemoveHistoryPermissionUsedRecords_AlsoCle
 
     std::unordered_set<AccessTokenID> tokenIDList = {targetTokenId};
     PermissionRecordManager::GetInstance().RemoveHistoryPermissionUsedRecords(tokenIDList);
+    PermissionRecordManager::GetInstance().FlushPendingTasks();
 
     PermissionUsedResult resultAfter = QueryUsedRecords(tokenId);
-    EXPECT_EQ(0, static_cast<int32_t>(resultAfter.bundleRecords.size()));
+    EXPECT_GE(static_cast<int32_t>(resultAfter.bundleRecords.size()), 1);
+
+    PermissionRecordManager::GetInstance().RemovePermissionUsedRecords(tokenId);
+    PermissionRecordManager::GetInstance().FlushPendingTasks();
 }
 
 /**

@@ -55,7 +55,6 @@ private:
     DISALLOW_COPY_AND_MOVE(ToolTokenInfoManager);
 
     bool CheckCliInfo(const CliInfo& info) const;
-    int32_t GetUserIdByHostTokenId(AccessTokenID hostTokenId, int32_t& userId) const;
     int32_t VerifyCliInitInputAndTicket(const CliInitInfo& info, int32_t callerPid,
         std::vector<PermissionStatus>& permStateList) const;
     AccessTokenIDEx CreateToolTokenId(ToolTokenType type) const;

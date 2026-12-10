@@ -395,55 +395,6 @@ uint32_t PermissionDataBrief::GetFlagWroteToDb(uint32_t grantFlag)
     return ConstantCommon::GetFlagWithoutSpecifiedElement(grantFlag, PERMISSION_COMPONENT_SET);
 }
 
-int32_t PermissionDataBrief::TranslationIntoAclExtendedMap(AccessTokenID tokenId,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes,
-    std::map<std::string, std::string>& aclExtendedMap)
-{
-    auto iter = extendedPermRes.find(tokenId);
-    if (iter == extendedPermRes.end()) {
-        return RET_SUCCESS;
-    }
-    for (const GenericValues& permValue : iter->second) {
-        PermissionWithValue perm;
-        int ret = DataTranslator::TranslationIntoExtendedPermission(permValue, perm);
-        if (ret != RET_SUCCESS) {
-            return ret;
-        }
-        aclExtendedMap[perm.permissionName] = perm.value;
-    }
-    return RET_SUCCESS;
-}
-
-void PermissionDataBrief::RestorePermissionBriefData(AccessTokenID tokenId,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& permStateRes,
-    const std::unordered_map<AccessTokenID, std::vector<GenericValues>>& extendedPermRes)
-{
-    std::unique_lock<std::shared_mutex> infoGuard(this->permissionStateDataLock_);
-    std::vector<BriefPermData> list;
-    std::map<std::string, std::string> aclExtendedMap;
-    int result = TranslationIntoAclExtendedMap(tokenId, extendedPermRes, aclExtendedMap);
-    if (result != RET_SUCCESS) {
-        return;
-    }
-    auto stateIter = permStateRes.find(tokenId);
-    if (stateIter != permStateRes.end()) {
-        for (const GenericValues& stateValue : stateIter->second) {
-            PermissionStatus state;
-            int ret = DataTranslator::TranslationIntoPermissionStatus(stateValue, state);
-            if (ret != RET_SUCCESS) {
-                LOGE(ATM_DOMAIN, ATM_TAG, "TokenId 0x%{public}x permState is wrong.", tokenId);
-                continue;
-            }
-            BriefPermData data = {0};
-            if (!GetPermissionBriefData(tokenId, state, aclExtendedMap, data)) {
-                continue;
-            }
-            MergePermBriefData(list, data);
-        }
-    }
-    AddBriefPermDataByTokenId(tokenId, list);
-}
-
 void PermissionDataBrief::MergePermBriefData(std::vector<BriefPermData>& permBriefDataList,
     BriefPermData& data)
 {

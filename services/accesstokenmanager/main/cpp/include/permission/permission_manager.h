@@ -30,7 +30,6 @@
 #include "nocopyable.h"
 #include "permission_def.h"
 #include "permission_constraint_check.h"
-#include "permission_grant_event.h"
 #include "permission_list_state.h"
 #include "permission_list_state_parcel.h"
 #include "permission_map.h"
@@ -93,7 +92,6 @@ public:
     int32_t RemovePermStateChangeCallback(const sptr<IRemoteObject>& callback);
     bool LocationPermissionSpecialHandle(AccessTokenID tokenID, std::vector<PermissionListStateParcel>& reqPermList,
         std::vector<PermissionStatus>& permsList, int32_t apiVersion);
-    void NotifyPermGrantStoreResult(bool result, uint64_t timestamp);
     void NotifyUpdatedPermList(const std::vector<std::string>& grantedPermListBefore,
         const std::vector<std::string>& grantedPermListAfter, AccessTokenID tokenID);
     void NotifyWhenPermissionStateUpdated(const std::string& permissionName,
@@ -133,7 +131,6 @@ private:
     std::shared_ptr<LibraryLoader> GetAbilityManager();
     bool HandlePermissionDeniedCase(uint32_t goalGrantFlag, PermissionListState& permState);
 
-    PermissionGrantEvent grantEvent_;
     static std::recursive_mutex mutex_;
     static PermissionManager* implInstance_;
 

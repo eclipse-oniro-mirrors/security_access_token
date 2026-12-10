@@ -77,55 +77,6 @@ export default namespace abilityAccessCtrl {
         grantTimestamp?: long;
     }
 
-    export enum PermissionDecisionStatus {
-        NEED_PERMISSION_DIALOG = 0,
-        NO_DIALOG_DENIED = 1,
-        NO_DIALOG_RESTRICTED = 2,
-        NO_DIALOG_GRANTED = 3,
-        NO_DIALOG_NOT_DECLARED = 4,
-        NO_DIALOG_CLI_PERMISSION_RESOLVED = 5,
-    }
-
-    export interface CliInfo {
-        cliName: string;
-        subCliName: string;
-    }
-
-    export interface PermissionDialogDetail {
-        needPermissionDialog: boolean;
-        permissionNameList: Array<Permissions>;
-        statusList: Array<PermissionDecisionStatus>;
-        authResult: string;
-    }
-
-    export interface PermissionDialogResult {
-        detailList: Array<PermissionDialogDetail>;
-    }
-
-    export interface CliPermissionDetail {
-        requiredCliPermission: Permissions;
-        cliPermissionStatus: PermissionDecisionStatus;
-        usedPermissions: Array<Permissions>;
-    }
-
-    export interface CliCommandPermissionResult {
-        requiredCliPermissions: Array<CliPermissionDetail>;
-    }
-
-    export interface CliPermissionsResult {
-        permList: Array<CliCommandPermissionResult>;
-    }
-
-    export interface CliAuthInfo {
-        cliInfo: CliInfo;
-        permissionNames: Array<Permissions>;
-        authorizationResults: Array<boolean>;
-    }
-
-    export interface ToolAuthResult {
-        authResults: Array<string>;
-    }
-
     export interface AutomationControlTargetParam {
         targetTokenID: int;
         status: AutomationControlStatus;
@@ -180,29 +131,6 @@ export default namespace abilityAccessCtrl {
         grantStatus: GrantStatus;
         grantFlags: int;
         grantTimestamp?: long;
-    }
-    class PermissionDialogDetailInner implements PermissionDialogDetail {
-        needPermissionDialog: boolean;
-        permissionNameList: Array<Permissions>;
-        statusList: Array<PermissionDecisionStatus>;
-        authResult: string;
-    }
-    class PermissionDialogResultInner implements PermissionDialogResult {
-        detailList: Array<PermissionDialogDetail>;
-    }
-    class CliPermissionDetailInner implements CliPermissionDetail {
-        requiredCliPermission: Permissions;
-        cliPermissionStatus: PermissionDecisionStatus;
-        usedPermissions: Array<Permissions>;
-    }
-    class CliCommandPermissionResultInner implements CliCommandPermissionResult {
-        requiredCliPermissions: Array<CliPermissionDetail>;
-    }
-    class CliPermissionsResultInner implements CliPermissionsResult {
-        permList: Array<CliCommandPermissionResult>;
-    }
-    class ToolAuthResultInner implements ToolAuthResult {
-        authResults: Array<string>;
     }
     class AutomationControlTargetResultInner implements AutomationControlTargetResult {
         targetTokenID: int;
@@ -376,11 +304,6 @@ export default namespace abilityAccessCtrl {
         native isPermissionSupportedExecute(permissionName: Permissions): boolean;
         native queryStatusByPermissionExecute(permissionList: Array<Permissions>): Array<PermissionStatusInfo>;
         native queryStatusByTokenIDExecute(tokenIDList: Array<int>): Array<PermissionStatusInfo>;
-        native getCliPermissionRequestInfoExecute(agentID: string, cliList: Array<CliInfo>): PermissionDialogResult;
-        native getCliPermissionsExecute(hostTokenID: int, agentID: string, cliInfoList: Array<CliInfo>):
-            CliPermissionsResult;
-        native generateCliAuthResultExecute(hostTokenID: int, agentID: string, authInfoList: Array<CliAuthInfo>):
-            ToolAuthResult;
         native setAutomationControlStatusExecute(controllerTokenID: int,
             targetList: Array<AutomationControlTargetParam>): Array<AutomationControlSetResult>;
         native getAutomationControlTargetsExecute(controllerTokenID: int): Array<AutomationControlTargetResult>;

@@ -52,6 +52,7 @@ public:
 
 private:
     bool Initialize();
+    void NotifyOnStartFailed(int32_t errCode);
 
 #ifdef EVENTHANDLER_ENABLE
     std::shared_ptr<AppExecFwk::EventRunner> sendRunner_;
