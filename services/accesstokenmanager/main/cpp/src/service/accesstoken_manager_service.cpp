@@ -2294,6 +2294,7 @@ void AccessTokenManagerService::DoAsyncInitializingTasks(const InitDfxInfo& dfxI
         }
 #endif
         ReportAccessTokenRdbFileInfo();
+        AccessTokenDbOperator::ClearCache();
     });
     initAsyncThread.detach();
 }
@@ -2358,9 +2359,9 @@ void AccessTokenManagerService::HandleVerifyFinished()
     }
 #ifdef IS_SUPPORT_HAP_RUNNING
     if (!ReconcileVerifyWorker::GetInstance().IsVerifyFinished()) {
-        // Wait for the reconcile: if no worker starts within 60s, the timer clears
+        // Wait for the reconcile: if no worker starts within 300s, the timer clears
         // pending and re-runs this judge.
-        constexpr int32_t RECONCILE_START_TIMEOUT_SECONDS = 60;
+        constexpr int32_t RECONCILE_START_TIMEOUT_SECONDS = 300;
         ReconcileVerifyWorker::GetInstance().StartTimeoutTimer(RECONCILE_START_TIMEOUT_SECONDS, []() {
             DelayedSingleton<AccessTokenManagerService>::GetInstance()->HandleVerifyFinished();
         });

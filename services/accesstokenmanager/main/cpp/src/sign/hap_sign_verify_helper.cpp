@@ -263,7 +263,7 @@ void HapSignVerifyHelper::ResolveSharedUidFlag(const std::vector<TrustedBundleIn
             return AccessTokenInfoUtils::IsSharedUid(info.moduleData.sharedUID,
                 info.moduleData.deviceTypes, hasCustomSandbox);
         });
-    LOGI(ATM_DOMAIN, ATM_TAG, "Uid switch decision for bundle %{public}s: moduleCount=%{public}zu, "
+    LOGD(ATM_DOMAIN, ATM_TAG, "Uid switch decision for bundle %{public}s: moduleCount=%{public}zu, "
         "hasCustomSandbox=%{public}d, shouldSwitch=%{public}d.",
         param.bundleName.c_str(), sortedInfos.size(), hasCustomSandbox, param.isSharedUid);
 }

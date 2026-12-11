@@ -177,24 +177,9 @@ int32_t AsyncVerifyExecutor::PreVerifyBundle(const std::string& bundleName)
     return RET_SUCCESS;
 }
 
-bool AsyncVerifyExecutor::IsVerifiedLocked(const std::string& key) const
-{
-    return context_.isVerifiedMap.count(key) > 0 && context_.isVerifiedMap.at(key);
-}
-
-void AsyncVerifyExecutor::SetVerifiedLocked(const std::string& key, bool verified)
-{
-    context_.isVerifiedMap[key] = verified;
-}
-
 bool AsyncVerifyExecutor::IsVerifyingLocked(const std::string& key) const
 {
     return context_.isVerifyingMap.count(key) > 0 && context_.isVerifyingMap.at(key);
-}
-
-void AsyncVerifyExecutor::SetVerifyingLocked(const std::string& key, bool verifying)
-{
-    context_.isVerifyingMap[key] = verifying;
 }
 
 bool AsyncVerifyExecutor::HasKeyLocked(const std::string& key) const
@@ -212,30 +197,6 @@ void AsyncVerifyExecutor::ClearStateLocked()
 {
     context_.isVerifiedMap.clear();
     context_.isVerifyingMap.clear();
-}
-
-bool AsyncVerifyExecutor::IsVerified(const std::string& key)
-{
-    std::lock_guard<std::mutex> lock(context_.verifyMutex);
-    return IsVerifiedLocked(key);
-}
-
-void AsyncVerifyExecutor::SetVerified(const std::string& key, bool verified)
-{
-    std::lock_guard<std::mutex> lock(context_.verifyMutex);
-    SetVerifiedLocked(key, verified);
-}
-
-bool AsyncVerifyExecutor::IsVerifying(const std::string& key)
-{
-    std::lock_guard<std::mutex> lock(context_.verifyMutex);
-    return IsVerifyingLocked(key);
-}
-
-void AsyncVerifyExecutor::SetVerifying(const std::string& key, bool verifying)
-{
-    std::lock_guard<std::mutex> lock(context_.verifyMutex);
-    SetVerifyingLocked(key, verifying);
 }
 
 bool AsyncVerifyExecutor::WaitForNotVerifying(const std::string& key, int32_t timeoutSeconds)
@@ -291,12 +252,12 @@ bool AsyncVerifyExecutor::PrepareSignInfo(const std::string& key, BundleSignInfo
     }
     context_.isVerifyingMap[key] = true;
     if (context_.bundleSignInfoMap.empty()) {
-        LOGW(ATM_DOMAIN, ATM_TAG, "bundleSignInfoMap is empty, skip, bundleName=%{public}s.", key.c_str());
+        LOGD(ATM_DOMAIN, ATM_TAG, "bundleSignInfoMap is empty, skip, bundleName=%{public}s.", key.c_str());
         return false;
     }
     auto signIter = context_.bundleSignInfoMap.find(key);
     if (signIter == context_.bundleSignInfoMap.end()) {
-        LOGW(ATM_DOMAIN, ATM_TAG, "Key not found in bundleSignInfoMap, skip, bundleName=%{public}s.", key.c_str());
+        LOGD(ATM_DOMAIN, ATM_TAG, "Key not found in bundleSignInfoMap, skip, bundleName=%{public}s.", key.c_str());
         return false;
     }
     updatedInfo = signIter->second;

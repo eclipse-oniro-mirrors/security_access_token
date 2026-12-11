@@ -98,6 +98,7 @@ static constexpr int32_t INDEX_THREE = 3;
 static constexpr int32_t MAX_PERMISSION_SIZE = 1024;
 static constexpr int32_t API_VERSION_9 = 9;
 static constexpr int32_t RANDOM_TOKENID = 123;
+static constexpr int32_t SLEEP_TIME_SECONDS = 3;
 static constexpr uid_t NON_ROOT_UID = 2000;
 static constexpr uid_t CALLER_APP_UID_WITH_USER_SEGMENT = 20010001;
 static constexpr const char* INVALID_DB_PATH = "/data/123456/invalid_db";
@@ -444,6 +445,7 @@ void AccessTokenManagerServiceTest::SetUpTestCase()
 
 void AccessTokenManagerServiceTest::TearDownTestCase()
 {
+    sleep(SLEEP_TIME_SECONDS); // Ensure all async operations are completed before resetting the test environment
     TestCommon::ResetTestEvironment();
 }
 

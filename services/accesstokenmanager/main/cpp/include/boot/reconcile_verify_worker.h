@@ -89,12 +89,6 @@ public:
     // the pending marker and run onTimeout.
     void StartTimeoutTimer(int32_t timeoutSeconds, std::function<void()> onTimeout);
 
-#ifdef ATM_TEST_ENABLE
-    // Test-only synchronous entry running the same flow on the caller thread for
-    // deterministic assertions; production code always goes through StartAsyncVerify.
-    void ReconcileBundleListForTest(const std::vector<ReconcileParam>& params);
-#endif
-
 private:
     ReconcileVerifyWorker();
     ~ReconcileVerifyWorker() = default;

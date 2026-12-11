@@ -18,9 +18,11 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <fstream>
 #include <filesystem>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "access_token_error.h"
@@ -138,6 +140,12 @@ public:
         PermissionDataBrief::GetInstance().DeleteBriefPermDataByTokenId(TEST_TOKEN_ID_3);
         auto& scheduler = BootVerifyScheduler::GetInstance();
         scheduler.ClearBundleVerifyContext();
+        {
+            // The async verify window holds live data in the executor's context: reset it
+            // too, otherwise entries seeded by earlier cases leak into the later ones.
+            std::lock_guard<std::mutex> lock(scheduler.executor_->context_.verifyMutex);
+            scheduler.executor_->context_.ReleaseData();
+        }
         scheduler.context_.bundleSignInfoMap.clear();
         scheduler.isAllHapBundlesVerified_.store(false);
         scheduler.appUidSet_.clear();
@@ -416,24 +424,10 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart004, TestSize.Lev
 
 /**
  * @tc.name: VerifyBundleSignInfoWhenStart005
- * @tc.desc: Verify non-preinstalled bundle is classified into normal bundle list at startup.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart005, TestSize.Level1)
-{
-    uint32_t hapSize = 0;
-    PrepareVerifyDb(false);
-    EXPECT_EQ(RET_SUCCESS, BootVerifyScheduler::GetInstance().VerifyBundleSignInfoWhenStart(hapSize));
-    EXPECT_TRUE(BootVerifyScheduler::GetInstance().highPrivilegeBundleList_.empty());
-    EXPECT_TRUE(BootVerifyScheduler::GetInstance().normalBundleList_.size() == 1);
-}
-
-/**
- * @tc.name: VerifyBundleSignInfoWhenStart006
  * @tc.desc: Verify startup verification skips SPM persistence for bundle not in bundle sign information.
  * @tc.type: FUNC
  */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart006, TestSize.Level1)
+HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart005, TestSize.Level1)
 {
     uint32_t hapSize = 0;
     PrepareVerifyDb(true, static_cast<uint32_t>(INVALID_UID), false);
@@ -445,11 +439,11 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart006, TestSize.Lev
 }
 
 /**
- * @tc.name: VerifyBundleSignInfoWhenStart007
+ * @tc.name: VerifyBundleSignInfoWhenStart006
  * @tc.desc: Verify startup verification persists bundle package info when verified sign data changes.
  * @tc.type: FUNC
  */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart007, TestSize.Level1)
+HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart006, TestSize.Level1)
 {
     uint32_t hapSize = 0;
     PrepareVerifyDb(true);
@@ -468,12 +462,12 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart007, TestSize.Lev
 }
 
 /**
- * @tc.name: VerifyBundleSignInfoWhenStart008
+ * @tc.name: VerifyBundleSignInfoWhenStart007
  * @tc.desc: Verify startup verification keeps a non-preinstalled bundle in normal bundle flow
  *           without marking it verified during the high-privilege stage.
  * @tc.type: FUNC
  */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart008, TestSize.Level1)
+HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart007, TestSize.Level1)
 {
     uint32_t hapSize = 0;
     PrepareVerifyDb(false);
@@ -491,12 +485,12 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart008, TestSize.Lev
 }
 
 /**
- * @tc.name: VerifyBundleSignInfoWhenStart009
+ * @tc.name: VerifyBundleSignInfoWhenStart008
  * @tc.desc: Verify all bundles including a preinstalled third-party bundle and a preinstalled bundle are
  *           classified as high privilege and skip verification when migration is not completed.
  * @tc.type: FUNC
  */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart009, TestSize.Level1)
+HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart008, TestSize.Level1)
 {
     uint32_t hapSize = 0;
     // Seed one non-preinstalled third-party bundle and one preinstalled bundle.
@@ -2245,7 +2239,606 @@ HWTEST_F(BootVerifySchedulerTest, ResolveHapUidSwitchDecision001, TestSize.Level
     EXPECT_EQ(INVALID_UID, AccessTokenInfoUtils::ResolveHapUid(INVALID_UID, false));
 }
 
-#endif // IS_SUPPORT_HAP_RUNNING
+/**
+ * @tc.name: ExecutorEnqueueBranches001
+ * @tc.desc: Enqueue skips empty keys and queues without spawning while the worker is alive.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ExecutorEnqueueBranches001, TestSize.Level1)
+{
+    auto& executor = BootVerifyScheduler::GetInstance().executor_;
+    // Empty keys: nothing queued, no worker spawned.
+    executor->Enqueue({});
+    EXPECT_FALSE(executor->workerAlive_);
+    {
+        std::lock_guard<std::mutex> lock(executor->queueMutex_);
+        EXPECT_TRUE(executor->queue_.empty());
+        // Alive worker: needSpawn stays false, keys queued without a new thread.
+        executor->workerAlive_ = true;
+    }
+    executor->Enqueue({ GetBundleModeKey(TEST_BUNDLE_NAME, 0) });
+    EXPECT_TRUE(executor->workerAlive_);
+    {
+        std::lock_guard<std::mutex> lock(executor->queueMutex_);
+        EXPECT_EQ(1U, executor->queue_.size());
+        executor->queue_.clear();
+        executor->workerAlive_ = false;
+    }
+}
+
+/**
+ * @tc.name: ExecutorPreVerifyBundleBranches001
+ * @tc.desc: PreVerifyBundle skips token-miss, empty bundle name and empty-name overloads.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ExecutorPreVerifyBundleBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    // Token miss: only another token is cached.
+    execCtx.hapTokenInfoMap.clear();
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2);
+    EXPECT_EQ(RET_SUCCESS, scheduler.executor_->PreVerifyBundle(TEST_TOKEN_ID));
+    // Token hit with an empty bundle name.
+    execCtx.hapTokenInfoMap.clear();
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID, "");
+    EXPECT_EQ(RET_SUCCESS, scheduler.executor_->PreVerifyBundle(TEST_TOKEN_ID));
+    execCtx.hapTokenInfoMap.clear();
+    // (bundleName, instIndex) with an empty name.
+    EXPECT_EQ(RET_SUCCESS, scheduler.executor_->PreVerifyBundle("", 0));
+    // (bundleName) with an empty name.
+    EXPECT_EQ(RET_SUCCESS, scheduler.executor_->PreVerifyBundle(std::string("")));
+}
+
+/**
+ * @tc.name: ExecutorStateHelpers001
+ * @tc.desc: IsVerifyingLocked covers absent/present keys; WaitForNotVerifying covers the
+ *           immediate, woken and timeout paths.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ExecutorStateHelpers001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    execCtx.isVerifyingMap.erase(key);
+    EXPECT_FALSE(scheduler.executor_->IsVerifyingLocked(key));
+    // Already not verifying: true immediately.
+    EXPECT_TRUE(scheduler.executor_->WaitForNotVerifying(key, 1));
+    // In-flight, cleared and notified by a flipper: the wait wakes up true.
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap[key] = true;
+    }
+    std::thread flipper([&execCtx, &key]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap[key] = false;
+        execCtx.verifyCondition.notify_all();
+    });
+    EXPECT_TRUE(scheduler.executor_->WaitForNotVerifying(key, 2));
+    flipper.join();
+    // In-flight with nobody clearing: bounded wait times out false.
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap[key] = true;
+    }
+    EXPECT_FALSE(scheduler.executor_->WaitForNotVerifying(key, 1));
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap.erase(key);
+    }
+}
+
+/**
+ * @tc.name: ExecutorPrepareSignInfoMiss001
+ * @tc.desc: PrepareSignInfo returns false when the key is absent from bundleSignInfoMap.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ExecutorPrepareSignInfoMiss001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    const std::string otherKey = GetBundleModeKey(TEST_BUNDLE_NAME_2, 0);
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap[key] = false;
+        execCtx.bundleSignInfoMap[otherKey] = BuildSignInfo(TEST_BUNDLE_NAME_2);
+    }
+    BundleSignInfo updatedInfo;
+    EXPECT_FALSE(scheduler.executor_->PrepareSignInfo(key, updatedInfo));
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap.erase(key);
+        execCtx.bundleSignInfoMap.erase(otherKey);
+    }
+}
+
+/**
+ * @tc.name: RunVerifyPipelineCommitSuccess001
+ * @tc.desc: RunVerifyPipeline commits a verified bundle (AddSpmDataAndCommitCache success).
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, RunVerifyPipelineCommitSuccess001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    execCtx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    execCtx.bundleSignInfoMap[key] = BuildSignInfo();
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    execCtx.requestedPermData[TEST_TOKEN_ID] = {};
+    execCtx.extendedPermMap[TEST_TOKEN_ID] = {};
+    execCtx.isVerifiedMap[key] = false;
+    execCtx.isVerifyingMap[key] = false;
+
+    scheduler.executor_->RunVerifyPipeline(key);
+    // Commit succeeded: the markers settle without the break-path marking.
+    EXPECT_TRUE(execCtx.isVerifiedMap[key]);
+    EXPECT_FALSE(execCtx.isVerifyingMap[key]);
+    execCtx.hapTokenInfoMap.erase(TEST_TOKEN_ID);
+    execCtx.requestedPermData.erase(TEST_TOKEN_ID);
+    execCtx.extendedPermMap.erase(TEST_TOKEN_ID);
+}
+
+/**
+ * @tc.name: SchedulerCheckAndSetVerifyStateBranches001
+ * @tc.desc: The scheduler claim wrapper: empty keys pass, an in-flight key is waited for
+ *           and claimed on the retry.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, SchedulerCheckAndSetVerifyStateBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& bootCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    // Empty keys: true without touching the context.
+    EXPECT_TRUE(scheduler.CheckAndSetVerifyState({}));
+    // In-flight: a flipper clears it during the wait, the retry claims it.
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifyingMap[key] = true;
+        bootCtx.isVerifiedMap[key] = false;
+    }
+    std::thread flipper([&bootCtx, &key]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifyingMap[key] = false;
+        bootCtx.verifyCondition.notify_all();
+    });
+    EXPECT_TRUE(scheduler.CheckAndSetVerifyState({ key }));
+    flipper.join();
+    EXPECT_TRUE(bootCtx.isVerifiedMap[key]);
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifiedMap.erase(key);
+        bootCtx.isVerifyingMap.erase(key);
+    }
+}
+
+/**
+ * @tc.name: SchedulerCheckAndSetVerifyStateTimeout001
+ * @tc.desc: The scheduler claim wrapper returns false when a key stays in-flight through
+ *           all the bounded wait rounds (~9s).
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, SchedulerCheckAndSetVerifyStateTimeout001, TestSize.Level2)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& bootCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifyingMap[key] = true;
+        bootCtx.isVerifiedMap[key] = false;
+    }
+    EXPECT_FALSE(scheduler.CheckAndSetVerifyState({ key }));
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifiedMap.erase(key);
+        bootCtx.isVerifyingMap.erase(key);
+    }
+}
+
+/**
+ * @tc.name: GetBootVerifyTokenIdentitiesBranches001
+ * @tc.desc: GetBootVerifyTokenIdentities: empty context, filtered entries and the completed
+ *           early return.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, GetBootVerifyTokenIdentitiesBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    execCtx.hapTokenInfoMap.clear();
+    std::vector<HapTokenIdentity> infos;
+    // Window open with an empty executor context: true with an empty list.
+    EXPECT_TRUE(scheduler.GetBootVerifyTokenIdentities(infos));
+    EXPECT_TRUE(infos.empty());
+    // Only the normal entry survives the empty-name and reserved filters.
+    HapTokenInfoItem reservedItem = BuildHapTokenInfoItem(TEST_TOKEN_ID_3, TEST_BUNDLE_NAME_2);
+    reservedItem.reserved = ReservedType::RESERVED_DATA;
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2, "");
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID_3] = reservedItem;
+    EXPECT_TRUE(scheduler.GetBootVerifyTokenIdentities(infos));
+    ASSERT_EQ(1U, infos.size());
+    EXPECT_EQ(TEST_BUNDLE_NAME, infos[0].baseInfo.bundleName);
+    // Completed: false, the caller serves from the cache.
+    scheduler.isAllHapBundlesVerified_.store(true);
+    EXPECT_FALSE(scheduler.GetBootVerifyTokenIdentities(infos));
+    scheduler.isAllHapBundlesVerified_.store(false);
+    execCtx.hapTokenInfoMap.clear();
+}
+
+#ifdef SPM_DATA_ENABLE
+/**
+ * @tc.name: CompletePendingAppUidReassignBranches001
+ * @tc.desc: CompletePendingAppUidReassign: the non-reserved path persists the new uid,
+ *           seeds the context and syncs the cache; an invalid row skips the context build.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, CompletePendingAppUidReassignBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    uint32_t dbCalls = GetMockDbState().deleteAndInsertCallCount;
+    GenericValues tokenValue = BuildHapInfoValue(TEST_TOKEN_ID_2, TEST_BUNDLE_NAME, TEST_UID);
+    scheduler.DeferDuplicateAppUidToken(TEST_BUNDLE_NAME, TEST_TOKEN_ID_2, tokenValue, false,
+        { BriefPermData { .permCode = GetPermCode("ohos.permission.CAMERA"),
+            .status = PERMISSION_DENIED, .flag = PERMISSION_DEFAULT_FLAG, .type = 0 } });
+    scheduler.CompletePendingAppUidReassign();
+    EXPECT_TRUE(scheduler.pendingReassignTokens_.empty());
+    // The reassigned row is durable.
+    EXPECT_EQ(dbCalls + 1, GetMockDbState().deleteAndInsertCallCount);
+    // The context carries the new uid and the bundle entry.
+    ASSERT_NE(0U, scheduler.context_.hapTokenInfoMap.count(TEST_TOKEN_ID_2));
+    int32_t newAppUid = scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID_2].appUid;
+    EXPECT_NE(TEST_UID, newAppUid);
+    EXPECT_GT(newAppUid, 0);
+    EXPECT_NE(0U, scheduler.context_.bundleInfoMap.count(key));
+    EXPECT_NE(0U, scheduler.context_.requestedPermData.count(TEST_TOKEN_ID_2));
+    // Kernel→DB→Cache: the reassign persists the new uid row and stages it in the verify
+    // context; the runtime cache sync happens later at the verify-commit stage
+    // (FinishCommitBundleVerifyLocked→RestoreHapCache), not inside the reassign.
+    ASSERT_EQ(1U, GetMockDbState().lastAddInfos.size());
+    ASSERT_EQ(1U, GetMockDbState().lastAddInfos[0].addValues.size());
+    EXPECT_EQ(newAppUid,
+        GetMockDbState().lastAddInfos[0].addValues[0].GetInt(TokenFiledConst::FIELD_UID));
+
+    // Invalid row (empty bundle name): the persist still runs, the context build is skipped.
+    uint32_t dbCalls2 = GetMockDbState().deleteAndInsertCallCount;
+    GenericValues badValue = BuildHapInfoValue(TEST_TOKEN_ID_3, "", TEST_UID);
+    scheduler.DeferDuplicateAppUidToken("", TEST_TOKEN_ID_3, badValue, false, {});
+    scheduler.CompletePendingAppUidReassign();
+    EXPECT_EQ(dbCalls2 + 1, GetMockDbState().deleteAndInsertCallCount);
+    EXPECT_EQ(0U, scheduler.context_.hapTokenInfoMap.count(TEST_TOKEN_ID_3));
+}
+
+/**
+ * @tc.name: CompletePendingAppUidReassignAllocFail001
+ * @tc.desc: CompletePendingAppUidReassign skips the token when AllocAppUid fails.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, CompletePendingAppUidReassignAllocFail001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    auto& idManager = AccessTokenIDManager::GetInstance();
+    bool savedMigrationDone = idManager.migrationDone_;
+    idManager.migrationDone_ = false;
+    GenericValues tokenValue = BuildHapInfoValue(TEST_TOKEN_ID_2, TEST_BUNDLE_NAME, TEST_UID);
+    scheduler.DeferDuplicateAppUidToken(TEST_BUNDLE_NAME, TEST_TOKEN_ID_2, tokenValue, false, {});
+    uint32_t dbCalls = GetMockDbState().deleteAndInsertCallCount;
+    scheduler.CompletePendingAppUidReassign();
+    idManager.migrationDone_ = savedMigrationDone;
+    EXPECT_TRUE(scheduler.pendingReassignTokens_.empty());
+    EXPECT_EQ(0U, scheduler.context_.hapTokenInfoMap.count(TEST_TOKEN_ID_2));
+    EXPECT_EQ(dbCalls, GetMockDbState().deleteAndInsertCallCount);
+}
+
+/**
+ * @tc.name: ConsumeReservedTokenDuplicateUid001
+ * @tc.desc: ConsumeReservedToken defers a reserved token whose appUid is already taken.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ConsumeReservedTokenDuplicateUid001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    scheduler.appUidSet_.insert(static_cast<int32_t>(TEST_UID));
+    GenericValues tokenValue = BuildHapInfoValue(TEST_TOKEN_ID, TEST_BUNDLE_NAME, TEST_UID,
+        APL_NORMAL, 0, true, ReservedType::RESERVED_DATA);
+    EXPECT_TRUE(scheduler.ConsumeReservedToken(TEST_BUNDLE_NAME, TEST_TOKEN_ID, tokenValue));
+    EXPECT_EQ(1U, scheduler.pendingReassignTokens_.size());
+    scheduler.pendingReassignTokens_.clear();
+}
+#endif
+
+/**
+ * @tc.name: PrepareBundleForBatchVerifyLockedNoSignInfo001
+ * @tc.desc: PrepareBundleForBatchVerifyLocked fails and skip-finishes when the sign info is
+ *           missing from the context.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, PrepareBundleForBatchVerifyLockedNoSignInfo001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    scheduler.context_.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.bundleSignInfoMap.erase(key);
+    scheduler.context_.isVerifiedMap[key] = false;
+    scheduler.context_.isVerifyingMap[key] = false;
+
+    BundleSignInfo updatedInfo;
+    EXPECT_FALSE(scheduler.PrepareBundleForBatchVerifyLocked(key, updatedInfo));
+    // Missing sign info is skip-finished: marked done without verifying.
+    EXPECT_TRUE(scheduler.context_.isVerifiedMap[key]);
+}
+
+/**
+ * @tc.name: ReconcilePermDataBranches001
+ * @tc.desc: ReconcilePermData: null bundle info, the pushed pre-auth grant, an empty pushed
+ *           permission list and an unmapped perm code.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ReconcilePermDataBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string modeKey = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    VerifyPipelineData data;
+    data.param.bundleName = TEST_BUNDLE_NAME;
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.requestedPermData[TEST_TOKEN_ID] = { BriefPermData {
+        .permCode = GetPermCode("ohos.permission.CAMERA"), .status = PERMISSION_DENIED,
+        .flag = PERMISSION_DEFAULT_FLAG, .type = 0 } };
+    auto bundleInfo = std::make_shared<BundleInfoInner>();
+    bundleInfo->tokenIds = { TEST_TOKEN_ID };
+    bundleInfo->permCodeList = { GetPermCode("ohos.permission.CAMERA") };
+
+    // Null bundle info: early return, no state change.
+    VerifiedBundleState state;
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, nullptr, state);
+    EXPECT_FALSE(state.needPersistPermState);
+
+    // Pushed pre-auth (reconcile map): grants the declared permission.
+    PreAuthBundleInfo pushed;
+    pushed.permissions["ohos.permission.CAMERA"] = true;
+    ctx.preAuthReconcileMap[modeKey] = pushed;
+    state = VerifiedBundleState();
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_TRUE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_GRANTED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+
+    // Empty pushed permission list: the merge is a no-op.
+    PreAuthBundleInfo empty;
+    ctx.preAuthReconcileMap[modeKey] = empty;
+    ctx.requestedPermData[TEST_TOKEN_ID][0].status = PERMISSION_DENIED;
+    state = VerifiedBundleState();
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_FALSE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_DENIED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+
+    // Unmapped perm code: the brief maps to no permission name and is skipped by the merge.
+    bundleInfo->permCodeList = { 0xFFFF };
+    ctx.preAuthReconcileMap[modeKey] = pushed;
+    ctx.requestedPermData[TEST_TOKEN_ID] = { BriefPermData { .permCode = 0xFFFF,
+        .status = PERMISSION_DENIED, .flag = PERMISSION_DEFAULT_FLAG, .type = 0 } };
+    state = VerifiedBundleState();
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_FALSE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_DENIED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+    ctx.preAuthReconcileMap.erase(modeKey);
+}
+
+/**
+ * @tc.name: ReconcilePermDataPreAuthBootBranches001
+ * @tc.desc: The boot pre-auth entry is used directly with an empty appSignature, and the
+ *           signature gate rejects a non-matching entry.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ReconcilePermDataPreAuthBootBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    VerifyPipelineData data;
+    data.param.bundleName = TEST_BUNDLE_NAME;
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.requestedPermData[TEST_TOKEN_ID] = { BriefPermData {
+        .permCode = GetPermCode("ohos.permission.CAMERA"), .status = PERMISSION_DENIED,
+        .flag = PERMISSION_DEFAULT_FLAG, .type = 0 } };
+    auto bundleInfo = std::make_shared<BundleInfoInner>();
+    bundleInfo->tokenIds = { TEST_TOKEN_ID };
+    bundleInfo->permCodeList = { GetPermCode("ohos.permission.CAMERA") };
+
+    // Empty appSignature: the permissions are used directly.
+    PreAuthBundleInfo bootEntry;
+    bootEntry.permissions["ohos.permission.CAMERA"] = true;
+    ctx.preAuthBootMap[TEST_BUNDLE_NAME] = bootEntry;
+    VerifiedBundleState state;
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_TRUE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_GRANTED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+    ctx.preAuthBootMap.erase(TEST_BUNDLE_NAME);
+
+    // Non-empty appSignature with no matching trusted info: the merge is skipped.
+    PreAuthBundleInfo signedEntry;
+    signedEntry.appSignature = { "non.matching.signature" };
+    signedEntry.permissions["ohos.permission.CAMERA"] = true;
+    ctx.preAuthBootMap[TEST_BUNDLE_NAME] = signedEntry;
+    ctx.requestedPermData[TEST_TOKEN_ID][0].status = PERMISSION_DENIED;
+    state = VerifiedBundleState();
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_FALSE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_DENIED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+    ctx.preAuthBootMap.erase(TEST_BUNDLE_NAME);
+}
+
+/**
+ * @tc.name: UpdateBundleSignInfoSizeMismatch001
+ * @tc.desc: A changed sign info with mismatched list sizes is left unmodified by the
+ *           trusted-info update.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, UpdateBundleSignInfoSizeMismatch001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    ctx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.requestedPermData[TEST_TOKEN_ID] = {};
+    ctx.extendedPermMap[TEST_TOKEN_ID] = {};
+    ctx.bundleSignInfoMap.erase(key);
+
+    adapter_->moduleName_ = "feature";
+    BundleSignInfo updatedInfo = BuildSignInfo();
+    // Two persist entries against one module entry: size mismatch, update skipped.
+    updatedInfo.persistDataList.push_back(BuildPersistData(TEST_BUNDLE_NAME, TEST_BUNDLE_NAME));
+    adapter_->verifyIsChanged_ = true;
+    VerifiedBundleState state;
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::VerifySingleBundle(ctx, key, updatedInfo, state));
+    ASSERT_NE(0U, ctx.bundleSignInfoMap.count(key));
+    EXPECT_EQ(1U, ctx.bundleSignInfoMap[key].moduleNameList.size());
+    EXPECT_EQ("entry", ctx.bundleSignInfoMap[key].moduleNameList[0]);
+    adapter_->verifyIsChanged_ = false;
+    adapter_->moduleName_ = "entry";
+}
+
+#ifdef SPM_DATA_ENABLE
+/**
+ * @tc.name: HandleVerifyBundleFailureBranches001
+ * @tc.desc: HandleVerifyBundleFailure: enforcing marks untrusted (with a failing second
+ *           token), a missing bundle info only logs, non-enforcing commits cache-only.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, HandleVerifyBundleFailureBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    const std::string missingKey = GetBundleModeKey(TEST_BUNDLE_NAME_3, 0);
+    SetParameter(ACCESS_TOKEN_SERVICE_SPM_ENFORCING_KEY, "1");
+    // Enforcing: the registered token turns untrusted, the unknown one fails to change.
+    ctx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID, TEST_TOKEN_ID_2 });
+    AccessTokenIDManager::GetInstance().tokenIdSet_.insert(TEST_TOKEN_ID);
+    BundleVerifyHelper::HandleVerifyBundleFailure(ctx, key, ERR_HAP_SIGN_VERIFY_FAILED);
+    EXPECT_NE(0U, AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.count(TEST_TOKEN_ID));
+    EXPECT_EQ(0U, AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.count(TEST_TOKEN_ID_2));
+    EXPECT_FALSE(ctx.isVerifiedMap[key]);
+    // Enforcing with missing bundle info: no untrusted marking.
+    BundleVerifyHelper::HandleVerifyBundleFailure(ctx, missingKey, ERR_HAP_SIGN_VERIFY_FAILED);
+    EXPECT_EQ(1U, AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.size());
+    // Non-enforcing: cache-only commit marks the bundle done.
+    SetParameter(ACCESS_TOKEN_SERVICE_SPM_ENFORCING_KEY, "0");
+    ctx.bundleInfoMap[missingKey] = BuildBundleInfo({ TEST_TOKEN_ID_3 });
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID_3] = BuildHapTokenInfoItem(TEST_TOKEN_ID_3);
+    ctx.requestedPermData[TEST_TOKEN_ID_3] = {};
+    ctx.extendedPermMap[TEST_TOKEN_ID_3] = {};
+    BundleVerifyHelper::HandleVerifyBundleFailure(ctx, missingKey, ERR_HAP_SIGN_VERIFY_FAILED);
+    EXPECT_TRUE(ctx.isVerifiedMap[missingKey]);
+    EXPECT_FALSE(ctx.isVerifyingMap[missingKey]);
+}
+
+/**
+ * @tc.name: AppendExtendPermPersistInfosBranches001
+ * @tc.desc: The extend-perm persist block: absent and empty maps stage no addInfo, a
+ *           non-empty map does.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, AppendExtendPermPersistInfosBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    ctx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.extendedPermMap.erase(TEST_TOKEN_ID);
+    VerifiedBundleState state;
+    state.needUpdateExtendPerm = true;
+    // Absent: delete only.
+    ResetMockDbState();
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::PersistVerifiedBundleState(ctx, key, state));
+    EXPECT_EQ(1U, GetMockDbState().deleteAndInsertCallCount);
+    EXPECT_TRUE(GetMockDbState().lastAddInfos.empty());
+    // Present but empty: still delete only.
+    ctx.extendedPermMap[TEST_TOKEN_ID] = {};
+    ResetMockDbState();
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::PersistVerifiedBundleState(ctx, key, state));
+    EXPECT_EQ(1U, GetMockDbState().deleteAndInsertCallCount);
+    EXPECT_TRUE(GetMockDbState().lastAddInfos.empty());
+    // Non-empty: the extend values are staged.
+    PermissionWithValue perm;
+    perm.permissionName = "ohos.permission.CAMERA";
+    perm.value = "1";
+    ctx.extendedPermMap[TEST_TOKEN_ID] = { perm };
+    ResetMockDbState();
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::PersistVerifiedBundleState(ctx, key, state));
+    ASSERT_EQ(1U, GetMockDbState().lastAddInfos.size());
+    EXPECT_EQ(AtmDataType::ACCESSTOKEN_PERMISSION_EXTEND_VALUE,
+        GetMockDbState().lastAddInfos[0].addType);
+}
+
+/**
+ * @tc.name: BuildSignInfoPersistInfoBranches001
+ * @tc.desc: The sign-info persist block with a missing key: delete only, no addInfo.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, BuildSignInfoPersistInfoBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    ctx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.bundleSignInfoMap.erase(key);
+    VerifiedBundleState state;
+    state.needUpdateSignInfo = true;
+    ResetMockDbState();
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::PersistVerifiedBundleState(ctx, key, state));
+    EXPECT_EQ(1U, GetMockDbState().deleteAndInsertCallCount);
+    EXPECT_TRUE(GetMockDbState().lastAddInfos.empty());
+}
+
+/**
+ * @tc.name: RebuildBundleVerifyContextBranches001
+ * @tc.desc: RebuildBundleVerifyContext: query failure, all-rows-filtered and the valid path
+ *           staging the context.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, RebuildBundleVerifyContextBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    BundleSignInfo signInfo = BuildSignInfo(TEST_BUNDLE_NAME);
+    PreAuthBundleInfo preAuth;
+    preAuth.permissions["ohos.permission.CAMERA"] = true;
+    // Query failure.
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, ERR_DATABASE_OPERATE_FAILED, {});
+    EXPECT_FALSE(BundleVerifyHelper::RebuildBundleVerifyContext(ctx, key, signInfo, preAuth));
+    // All rows filtered (reserved / empty bundle name).
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, RET_SUCCESS, {
+        BuildHapInfoValue(TEST_TOKEN_ID, TEST_BUNDLE_NAME, TEST_UID, APL_NORMAL, 0, true,
+            ReservedType::RESERVED_DATA),
+        BuildHapInfoValue(TEST_TOKEN_ID_2, "", TEST_UID),
+    });
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_PERMISSION_STATE, RET_SUCCESS, {});
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_PERMISSION_EXTEND_VALUE, RET_SUCCESS, {});
+    EXPECT_FALSE(BundleVerifyHelper::RebuildBundleVerifyContext(ctx, key, signInfo, preAuth));
+    // Valid row: the context is staged with the pre-auth under the mode key.
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, RET_SUCCESS,
+        { BuildHapInfoValue(TEST_TOKEN_ID, TEST_BUNDLE_NAME, TEST_UID) });
+    EXPECT_TRUE(BundleVerifyHelper::RebuildBundleVerifyContext(ctx, key, signInfo, preAuth));
+    EXPECT_NE(0U, ctx.hapTokenInfoMap.count(TEST_TOKEN_ID));
+    EXPECT_NE(0U, ctx.bundleSignInfoMap.count(key));
+    ASSERT_NE(0U, ctx.preAuthReconcileMap.count(key));
+    EXPECT_NE(0U, ctx.preAuthReconcileMap[key].permissions.count("ohos.permission.CAMERA"));
+    EXPECT_FALSE(ctx.isVerifiedMap[key]);
+}
+#endif
+#endif
 
 } // namespace AccessToken
 } // namespace Security

@@ -38,6 +38,10 @@ namespace OHOS {
 namespace Security {
 namespace AccessToken {
 
+namespace {
+static constexpr int32_t SLEEP_TIME_SECONDS = 3;
+} // namespace
+
 class PermissionManagerTempPermissionTest : public testing::Test {
 public:
     static void SetUpTestCase()
@@ -52,6 +56,7 @@ public:
 
     static void TearDownTestCase()
     {
+        sleep(SLEEP_TIME_SECONDS); // Ensure all async operations are completed before resetting the test environment
         DelayedSingleton<AccessTokenManagerService>::DestroyInstance();
     }
 

@@ -132,19 +132,10 @@ public:
     VerifyContext context_;
 
     // State management (caller must hold the shared state mutex for Locked variants).
-    bool IsVerifiedLocked(const std::string& key) const;
-    void SetVerifiedLocked(const std::string& key, bool verified);
     bool IsVerifyingLocked(const std::string& key) const;
-    void SetVerifyingLocked(const std::string& key, bool verifying);
     bool HasKeyLocked(const std::string& key) const;
     void RemoveKeyLocked(const std::string& key);
     void ClearStateLocked();
-
-    // Free variants (lock internally).
-    bool IsVerified(const std::string& key);
-    void SetVerified(const std::string& key, bool verified);
-    bool IsVerifying(const std::string& key);
-    void SetVerifying(const std::string& key, bool verifying);
 
     // Wait until the key is no longer being verified (bounded); false on timeout.
     bool WaitForNotVerifying(const std::string& key, int32_t timeoutSeconds);
