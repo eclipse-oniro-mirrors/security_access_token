@@ -348,6 +348,28 @@ int32_t El5FilekeyManagerService::QueryAppKeyState(DataLockType type)
     return service_->QueryAppKeyState(type, isApp);
 }
 
+int32_t El5FilekeyManagerService::LoadUserAppKey(int32_t userId, const LoadOptionIdl &option)
+{
+    LOG_INFO("Load user %{public}d app key, isLoadAllKeys:%{public}d.", userId, option.isLoadAllKeys);
+    if (!VerifyNativeCallingProcess(STORAGE_DAEMON, IPCSkeleton::GetCallingTokenID())) {
+        LOG_ERROR("Load user app key permission denied.");
+        return EFM_ERR_NO_PERMISSION;
+    }
+    if (userId < 0) {
+        LOG_ERROR("UserId is invalid!");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    if (service_ == nullptr) {
+        LOG_ERROR("Failed to get policy.");
+        PostDelayedUnloadTask(API_DELAY_TIME);
+        return EFM_SUCCESS;
+    }
+
+    LoadOption loadOption;
+    loadOption.isLoadAllKeys = option.isLoadAllKeys;
+    return service_->LoadUserAppKey(userId, loadOption);
+}
+
 bool El5FilekeyManagerService::IsSystemApp()
 {
     uint64_t fullTokenId = IPCSkeleton::GetCallingFullTokenID();
