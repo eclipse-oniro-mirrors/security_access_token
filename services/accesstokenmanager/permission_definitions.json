@@ -12027,7 +12027,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["phone", "2in1", "car", "tablet", "tv"]
+            "deviceTypes": ["phone", "2in1", "car", "tablet", "tv", "wearable"]
         },
         {
             "name": "ohos.permission.ENABLE_AGENT_PERMISSION_MGR",
