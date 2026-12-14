@@ -168,6 +168,8 @@ public:
     void SetMaxQueryResultSize(size_t maxSize);
 #endif
 
+    int32_t UpdatePreAuthorizationList(const std::vector<BundlePreAuthorization>& preAuthorizationList);
+
 private:
     struct HapTokenDbContext {
         HapTokenDbContext(const std::string& appIdValue, const HapPolicy& policyValue,

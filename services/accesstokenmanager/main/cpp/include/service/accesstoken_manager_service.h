@@ -211,6 +211,8 @@ public:
     int32_t CallbackEnter(uint32_t code) override;
     int32_t CallbackExit(uint32_t code, int32_t result) override;
 
+    int32_t UpdatePreAuthorizationList(const PreAuthorizationListRawdata& preAuthorizationList) override;
+
 private:
     void GetValidConfigFilePathList(std::vector<std::string>& pathList);
     bool GetConfigGrantValueFromFile(std::string& fileContent);

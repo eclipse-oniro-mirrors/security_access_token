@@ -990,6 +990,14 @@ public:
      * @return error code, see access_token_error.h
      */
     static int32_t ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList);
+    /**
+     * @brief Update pre-authorization status of the listed bundles: the listed user_grant
+     * permissions declared by each bundle are granted without user consent. At most
+     * 2048 bundles can be pushed in one call.
+     * @param preAuthorizationList bundle pre-authorization list
+     * @return error code, see access_token_error.h
+     */
+    static int32_t UpdatePreAuthorizationList(const std::vector<BundlePreAuthorization>& preAuthorizationList);
 };
 } // namespace AccessToken
 } // namespace Security

@@ -204,6 +204,8 @@ public:
         std::vector<AutomationControlAccessDecision>& decisionResults);
 #endif
 
+    int32_t UpdatePreAuthorizationList(const std::vector<BundlePreAuthorization>& preAuthorizationList);
+
 private:
     AccessTokenManagerClient();
     int32_t CreatePermStateChangeCallback(

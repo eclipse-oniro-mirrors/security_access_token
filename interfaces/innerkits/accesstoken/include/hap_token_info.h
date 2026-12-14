@@ -400,6 +400,15 @@ struct HapReconcileInfo final {
     std::vector<PreAuthorizationInfo> preAuthorizationInfo;
     bool isPreinstalled = false;
 };
+
+/**
+ * @brief Bundle pre-authorization info pushed by config system (CCM):
+ * grants the listed user_grant permissions of the bundle without user consent.
+ */
+struct BundlePreAuthorization final {
+    std::string bundleName;
+    std::vector<PreAuthorizationInfo> preAuthorizationInfo;
+};
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

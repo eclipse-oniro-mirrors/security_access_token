@@ -21,6 +21,9 @@
 
 #include "bundle_infos_rawdata_helper.h"
 #include "check_hap_sign_result_rawdata_helper.h"
+#include "message_parcel.h"
+#include "parcel.h"
+#include "pre_authorization_list_rawdata_helper.h"
 #include "rawdata_buffer.h"
 
 using namespace testing::ext;
@@ -41,6 +44,13 @@ static_assert(!std::is_copy_constructible<BundleInfosRawdata>::value, "copy ctor
 static_assert(!std::is_copy_assignable<BundleInfosRawdata>::value, "copy assign must stay deleted");
 static_assert(!std::is_copy_constructible<CheckHapSignResultRawdata>::value, "copy ctor must stay deleted");
 static_assert(!std::is_copy_assignable<CheckHapSignResultRawdata>::value, "copy assign must stay deleted");
+static_assert(!std::is_copy_constructible<PreAuthorizationListRawdata>::value, "copy ctor must stay deleted");
+static_assert(!std::is_copy_assignable<PreAuthorizationListRawdata>::value, "copy assign must stay deleted");
+
+// entry limits (MAX_PRE_AUTH_BUNDLE_SIZE / MAX_PRE_AUTH_PERMISSION_SIZE
+// in pre_authorization_list_rawdata_helper.cpp)
+constexpr uint32_t TEST_PRE_AUTH_BUNDLE_LIMIT = 2048;
+constexpr uint32_t TEST_PRE_AUTH_PERMISSION_LIMIT = 1024;
 
 TrustedBundleInfo BuildBundleInfo(const std::string& suffix)
 {
@@ -71,6 +81,40 @@ void AssertBundleInfoEq(const TrustedBundleInfo& expected, const TrustedBundleIn
     EXPECT_EQ(expected.moduleInfo, actual.moduleInfo);
     EXPECT_EQ(expected.sharedFiles, actual.sharedFiles);
 }
+
+// Alternates user_cancelable so round trips cover both flag values.
+constexpr size_t USER_CANCELABLE_MODULO = 2;
+
+BundlePreAuthorization BuildPreAuthBundle(const std::string& bundleName, size_t permCount)
+{
+    BundlePreAuthorization bundle;
+    bundle.bundleName = bundleName;
+    for (size_t i = 0; i < permCount; ++i) {
+        PreAuthorizationInfo info;
+        info.permissionName = "ohos.permission.P" + std::to_string(i);
+        info.userCancelable = ((i % USER_CANCELABLE_MODULO) == 0);
+        bundle.preAuthorizationInfo.emplace_back(info);
+    }
+    return bundle;
+}
+
+void AssertPreAuthBundleEq(const BundlePreAuthorization& expected, const BundlePreAuthorization& actual)
+{
+    EXPECT_EQ(expected.bundleName, actual.bundleName);
+    ASSERT_EQ(expected.preAuthorizationInfo.size(), actual.preAuthorizationInfo.size());
+    for (size_t i = 0; i < expected.preAuthorizationInfo.size(); ++i) {
+        EXPECT_EQ(expected.preAuthorizationInfo[i].permissionName, actual.preAuthorizationInfo[i].permissionName);
+        EXPECT_EQ(expected.preAuthorizationInfo[i].userCancelable, actual.preAuthorizationInfo[i].userCancelable);
+    }
+}
+
+void FillRawdataFromParcel(MessageParcel& parcel, PreAuthorizationListRawdata& rawData)
+{
+    rawData.size = static_cast<uint32_t>(parcel.GetDataSize());
+    void* bufferPtr = reinterpret_cast<void *>(parcel.GetData());
+    ASSERT_EQ(0, rawData.RawDataCpy(bufferPtr));
+}
+
 } // namespace
 
 class RawdataHelperTest : public testing::Test {
@@ -219,6 +263,141 @@ HWTEST_F(RawdataHelperTest, RawdataBufferCpyGuards005, TestSize.Level0)
     ASSERT_NE(nullptr, buffer.data);
     EXPECT_EQ(0, memcmp(buffer.data, bytes, sizeof(bytes)));
 }
+
+/**
+ * @tc.name: PreAuthListRoundTrip006
+ * @tc.desc: PreAuthorizationListRawdataHelper write->read round trip keeps bundle names and
+ *           both userCancelable values of every pre-authorized permission.
+ * @tc.type: FUNC
+ */
+HWTEST_F(RawdataHelperTest, PreAuthListRoundTrip006, TestSize.Level0)
+{
+    std::vector<BundlePreAuthorization> list;
+    list.emplace_back(BuildPreAuthBundle("com.example.first", 2));  // 2: both flag values
+    list.emplace_back(BuildPreAuthBundle("com.example.second", 1)); // 1: single perm
+
+    PreAuthorizationListRawdata rawData;
+    ASSERT_TRUE(PreAuthorizationListRawdataHelper::WriteToRawData(list, rawData));
+    ASSERT_NE(nullptr, rawData.data);
+    ASSERT_GT(rawData.size, 0u);
+
+    std::vector<BundlePreAuthorization> out;
+    ASSERT_TRUE(PreAuthorizationListRawdataHelper::ReadFromRawData(rawData, out));
+    ASSERT_EQ(list.size(), out.size());
+    for (size_t i = 0; i < list.size(); ++i) {
+        AssertPreAuthBundleEq(list[i], out[i]);
+    }
+}
+
+/**
+ * @tc.name: PreAuthListEmptyRoundTrip007
+ * @tc.desc: An empty pre-authorization list writes and reads back as an empty list.
+ * @tc.type: FUNC
+ */
+HWTEST_F(RawdataHelperTest, PreAuthListEmptyRoundTrip007, TestSize.Level2)
+{
+    std::vector<BundlePreAuthorization> list;
+    PreAuthorizationListRawdata rawData;
+    ASSERT_TRUE(PreAuthorizationListRawdataHelper::WriteToRawData(list, rawData));
+    ASSERT_GT(rawData.size, 0u);
+
+    std::vector<BundlePreAuthorization> out;
+    ASSERT_TRUE(PreAuthorizationListRawdataHelper::ReadFromRawData(rawData, out));
+    EXPECT_TRUE(out.empty());
+}
+
+/**
+ * @tc.name: PreAuthListWriteOverLimit008
+ * @tc.desc: Writing rejects a bundle count over TEST_PRE_AUTH_BUNDLE_LIMIT.
+ * @tc.type: FUNC
+ */
+HWTEST_F(RawdataHelperTest, PreAuthListWriteOverLimit008, TestSize.Level2)
+{
+    std::vector<BundlePreAuthorization> list;
+    for (uint32_t i = 0; i <= TEST_PRE_AUTH_BUNDLE_LIMIT; ++i) {
+        list.emplace_back(BuildPreAuthBundle(std::to_string(i), 1)); // 1: one perm per bundle
+    }
+    PreAuthorizationListRawdata rawData;
+    ASSERT_FALSE(PreAuthorizationListRawdataHelper::WriteToRawData(list, rawData));
+    EXPECT_EQ(nullptr, rawData.data);
+}
+
+/**
+ * @tc.name: PreAuthListWriteAtLimit009
+ * @tc.desc: Writing accepts exactly TEST_PRE_AUTH_BUNDLE_LIMIT bundles and reads them back.
+ * @tc.type: FUNC
+ */
+HWTEST_F(RawdataHelperTest, PreAuthListWriteAtLimit009, TestSize.Level0)
+{
+    std::vector<BundlePreAuthorization> list;
+    for (uint32_t i = 0; i < TEST_PRE_AUTH_BUNDLE_LIMIT; ++i) {
+        list.emplace_back(BuildPreAuthBundle(std::to_string(i), 1)); // 1: one perm per bundle
+    }
+    PreAuthorizationListRawdata rawData;
+    ASSERT_TRUE(PreAuthorizationListRawdataHelper::WriteToRawData(list, rawData));
+
+    std::vector<BundlePreAuthorization> out;
+    ASSERT_TRUE(PreAuthorizationListRawdataHelper::ReadFromRawData(rawData, out));
+    ASSERT_EQ(static_cast<size_t>(TEST_PRE_AUTH_BUNDLE_LIMIT), out.size());
+}
+
+/**
+ * @tc.name: PreAuthListReadCountOverLimit010
+ * @tc.desc: Reading rejects a hand-crafted buffer whose bundle count is over
+ *           TEST_PRE_AUTH_BUNDLE_LIMIT.
+ * @tc.type: FUNC
+ */
+HWTEST_F(RawdataHelperTest, PreAuthListReadCountOverLimit010, TestSize.Level2)
+{
+    MessageParcel parcel;
+    ASSERT_TRUE(parcel.WriteUint32(TEST_PRE_AUTH_BUNDLE_LIMIT + 1));
+    PreAuthorizationListRawdata rawData;
+    FillRawdataFromParcel(parcel, rawData);
+
+    std::vector<BundlePreAuthorization> out;
+    ASSERT_FALSE(PreAuthorizationListRawdataHelper::ReadFromRawData(rawData, out));
+}
+
+/**
+ * @tc.name: PreAuthListReadPermCountOverLimit011
+ * @tc.desc: Reading rejects a hand-crafted buffer whose per-bundle permission count is over
+ *           TEST_PRE_AUTH_PERMISSION_LIMIT.
+ * @tc.type: FUNC
+ */
+HWTEST_F(RawdataHelperTest, PreAuthListReadPermCountOverLimit011, TestSize.Level2)
+{
+    MessageParcel parcel;
+    ASSERT_TRUE(parcel.WriteUint32(1)); // 1: one bundle
+    ASSERT_TRUE(parcel.WriteString("com.example.overperm"));
+    ASSERT_TRUE(parcel.WriteUint32(TEST_PRE_AUTH_PERMISSION_LIMIT + 1));
+    PreAuthorizationListRawdata rawData;
+    FillRawdataFromParcel(parcel, rawData);
+
+    std::vector<BundlePreAuthorization> out;
+    ASSERT_FALSE(PreAuthorizationListRawdataHelper::ReadFromRawData(rawData, out));
+}
+
+/**
+ * @tc.name: PreAuthListMalformedInput012
+ * @tc.desc: Reading rejects a default (null/zero) buffer and a truncated payload
+ *           (bundle count present, no bytes following).
+ * @tc.type: FUNC
+ */
+HWTEST_F(RawdataHelperTest, PreAuthListMalformedInput012, TestSize.Level2)
+{
+    // default constructed: data == nullptr, size == 0
+    PreAuthorizationListRawdata emptyRaw;
+    std::vector<BundlePreAuthorization> out;
+    ASSERT_FALSE(PreAuthorizationListRawdataHelper::ReadFromRawData(emptyRaw, out));
+
+    // truncated: bundle count present, payload missing
+    PreAuthorizationListRawdata truncated;
+    truncated.size = 4; // one uint32 count field only
+    const uint8_t bytes[] = {0x01, 0x00, 0x00, 0x00};
+    ASSERT_EQ(0, truncated.RawDataCpy(bytes));
+    ASSERT_FALSE(PreAuthorizationListRawdataHelper::ReadFromRawData(truncated, out));
+}
+
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

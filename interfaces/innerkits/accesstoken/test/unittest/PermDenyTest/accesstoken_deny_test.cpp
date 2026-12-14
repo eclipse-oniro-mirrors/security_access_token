@@ -496,6 +496,40 @@ HWTEST_F(AccessTokenDenyTest, ClearUserGrantedPermStateByBundle001, TestSize.Lev
         AccessTokenKit::ClearUserGrantedPermStateByBundle(bundleName));
 }
 
+/**
+ * @tc.name: UpdatePreAuthorizationList001
+ * @tc.desc: UpdatePreAuthorizationList with a non-native caller.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenDenyTest, UpdatePreAuthorizationList001, TestSize.Level1)
+{
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "ohos.test.bundle",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
+        AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList002
+ * @tc.desc: UpdatePreAuthorizationList with a native caller without MANAGE_HAP_TOKENID.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenDenyTest, UpdatePreAuthorizationList002, TestSize.Level1)
+{
+    // native caller, but the permission is not granted
+    MockToken mock(g_selfTokenId, "accesstoken_service", false);
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "ohos.test.bundle",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
+        AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+}
+
 class CbCustomizeTest1 : public PermStateChangeCallbackCustomize {
 public:
     explicit CbCustomizeTest1(const PermStateChangeScope &scopeInfo)
