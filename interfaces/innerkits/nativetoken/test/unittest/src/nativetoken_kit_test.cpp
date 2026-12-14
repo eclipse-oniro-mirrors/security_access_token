@@ -3374,3 +3374,44 @@ HWTEST_F(TokenLibKitTest, GetAccessTokenIdKernPerm029, TestSize.Level1)
     FreeKernPermEntry(kernEntry2);
     DeleteAccessTokenId(processName);
 }
+
+/**
+ * @tc.name: GetAccessTokenIdKernPerm030
+ * @tc.desc: Repeat call with identical kernPerms, kernel permission bit must remain set
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(TokenLibKitTest, GetAccessTokenIdKernPerm030, TestSize.Level0)
+{
+    const char *processName = "KernPerm030";
+    PermNameWithValue *kernEntry1 = CreateKernPermEntry(KERN_PERM_VALID, KERN_PERM_TYPE_BOOL, KERN_PERM_GRANTED);
+    NativeTokenInfoParams info1 = {
+        .permsNum = 0, .aclsNum = 0, .dcaps = nullptr, .perms = nullptr, .acls = nullptr,
+        .aplStr = "system_core", .processName = processName,
+        .kernPerms = { .permsNum = 1, .perms = kernEntry1 },
+    };
+    uint64_t tokenId1 = GetAccessTokenId(&info1);
+    ASSERT_NE(tokenId1, 0);
+    FreeKernPermEntry(kernEntry1);
+
+    PermNameWithValue *kernEntry2 = CreateKernPermEntry(KERN_PERM_VALID, KERN_PERM_TYPE_BOOL, KERN_PERM_GRANTED);
+    NativeTokenInfoParams info2 = {
+        .permsNum = 0, .aclsNum = 0, .dcaps = nullptr, .perms = nullptr, .acls = nullptr,
+        .aplStr = "system_core", .processName = processName,
+        .kernPerms = { .permsNum = 1, .perms = kernEntry2 },
+    };
+    uint64_t tokenId2 = GetAccessTokenId(&info2);
+    EXPECT_EQ(tokenId2, tokenId1);
+
+    if (IsKernelSupportSpm()) {
+        uint32_t perms[MAX_PERM_BIT_MAP_SIZE] = {0};
+        uint32_t permsSize = MAX_PERM_BIT_MAP_SIZE;
+        ASSERT_EQ(GetPermissionsFromKernel((uint32_t)tokenId2, perms, permsSize), 0);
+        uint32_t opCode = 0;
+        ASSERT_TRUE(TransferPermissionToOpcode(KERN_PERM_VALID, &opCode));
+        uint32_t index = opCode / KERNEL_PERM_BIT_NUM;
+        EXPECT_TRUE((perms[index] & (1U << (opCode % KERNEL_PERM_BIT_NUM))) != 0);
+    }
+    FreeKernPermEntry(kernEntry2);
+    DeleteAccessTokenId(processName);
+}
