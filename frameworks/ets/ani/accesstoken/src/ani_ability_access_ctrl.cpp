@@ -1005,10 +1005,15 @@ static ani_boolean IsPermissionSupportedExecute([[maybe_unused]] ani_env* env, [
     std::string permissionName;
     if (!ParseAniString(env, aniPermissionName, permissionName)) {
         std::string errMsg = GetParamErrorMsg("permissionName", "Permissions");
+        LOGE(ATM_DOMAIN, ATM_TAG, "IsPermissionSupported failed, errorCode: %{public}d, errorMessage: %{public}s",
+            STS_ERROR_PARAM_ILLEGAL, errMsg.c_str());
         BusinessErrorAni::ThrowError(env, STS_ERROR_PARAM_ILLEGAL, errMsg);
         return static_cast<ani_boolean>(false);
     }
     if (!BusinessErrorAni::ValidatePermissionWithThrowError(env, permissionName)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "IsPermissionSupported failed, errorCode: %{public}d, errorMessage: %{public}s",
+            STS_ERROR_PARAM_INVALID, GetErrorMessage(
+                STS_ERROR_PARAM_INVALID, "The permissionName is empty or exceeds 256 characters.").c_str());
         return static_cast<ani_boolean>(false);
     }
 
@@ -1016,7 +1021,10 @@ static ani_boolean IsPermissionSupportedExecute([[maybe_unused]] ani_env* env, [
     int32_t errCode = AccessTokenKit::IsSupportedPermission(permissionName, result);
     if (errCode != RET_SUCCESS) {
         int32_t stsCode = BusinessErrorAni::GetStsErrorCode(errCode);
-        BusinessErrorAni::ThrowError(env, stsCode, GetErrorMessage(stsCode));
+        std::string errMsg = GetErrorMessage(stsCode);
+        LOGE(ATM_DOMAIN, ATM_TAG, "IsPermissionSupported failed, errorCode: %{public}d, errorMessage: %{public}s",
+            stsCode, errMsg.c_str());
+        BusinessErrorAni::ThrowError(env, stsCode, errMsg);
         return static_cast<ani_boolean>(false);
     }
 
