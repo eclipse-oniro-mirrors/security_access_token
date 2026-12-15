@@ -77,18 +77,10 @@ public:
     // Overload by appUid: triggers pre-verification for the bundle whose cached token matches the given appUid.
     int32_t PreVerifyBundle(int32_t appUid);
 
-    // ==== Reconcile support: read-only access to boot async verify state ====
-    // True when boot async verify fully completed or not enabled — serve from the cache.
-    bool IsBootAsyncVerifyCompleted() const;
-
     // Identity snapshot from the boot verify context: true with the snapshot while the
     // boot async verify is running; false once closed — the caller serves from the cache.
     bool GetBootVerifyTokenIdentities(std::vector<HapTokenIdentity>& infos);
 
-    // Get the shared async verify executor for conflict coordination and priority pre-verify.
-    AsyncVerifyExecutor& GetExecutor();
-    // Get the shared verify context (batch verify writes, async executor reads).
-    VerifyContext& GetContext();
     // Batch claim of the boot async verify state for the reconcile flow: claims every key
     // that is not in-flight right away, waits (bounded, per key) for the in-flight ones and
     // retries only those; false when some key is still in-flight after the bounded rounds.
@@ -143,7 +135,6 @@ private:
     bool ShouldSkipVerifyLocked(const std::string& key) const;
     void FinishSkippedBundleVerifyLocked(const std::string& key);
     bool PrepareBundleForBatchVerifyLocked(const std::string& key, BundleSignInfo& updatedInfo);
-    void HandleVerifyBundleFailure(const std::string& key, int32_t ret);
     void ChangeTokenIdToUntrustedStatus(const std::string& key);
     static bool IsPermissionValid(int32_t hapApl, const PermissionBriefDef& data,
         const std::string& value, bool isAcl);

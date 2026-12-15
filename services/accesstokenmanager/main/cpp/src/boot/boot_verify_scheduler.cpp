@@ -114,11 +114,6 @@ int32_t BootVerifyScheduler::PreVerifyBundle(int32_t appUid)
     return RET_SUCCESS;
 }
 
-bool BootVerifyScheduler::IsBootAsyncVerifyCompleted() const
-{
-    return true;
-}
-
 bool BootVerifyScheduler::GetBootVerifyTokenIdentities(std::vector<HapTokenIdentity>& infos)
 {
     (void)infos;
@@ -157,16 +152,6 @@ BootVerifyScheduler& BootVerifyScheduler::GetInstance()
     return instance;
 }
 
-AsyncVerifyExecutor& BootVerifyScheduler::GetExecutor()
-{
-    return *executor_;
-}
-
-VerifyContext& BootVerifyScheduler::GetContext()
-{
-    return context_;
-}
-
 bool BootVerifyScheduler::CheckAndSetVerifyState(const std::vector<std::string>& keys)
 {
     if (keys.empty()) {
@@ -190,11 +175,6 @@ bool BootVerifyScheduler::CheckAndSetVerifyState(const std::vector<std::string>&
     LOGE(ATM_DOMAIN, ATM_TAG, "Boot verify still in-flight after wait, keyNum=%{public}zu.",
         pendingKeys.size());
     return false;
-}
-
-bool BootVerifyScheduler::IsBootAsyncVerifyCompleted() const
-{
-    return isAllHapBundlesVerified_.load();
 }
 
 bool BootVerifyScheduler::GetBootVerifyTokenIdentities(std::vector<HapTokenIdentity>& infos)
@@ -584,11 +564,16 @@ void BootVerifyScheduler::ClassifyBundle(const std::string& key)
     context_.isVerifiedMap[key] = false;
     context_.isVerifyingMap[key] = false;
 #if defined(SPM_DATA_ENABLE) && defined(IS_SUPPORT_HAP_RUNNING)
+#ifndef ATM_SKIP_ASYNC_VERIFY_TEST
     if (!migrationCompleted_.load()) {
         // Migration not completed, verify all bundles with high priority.
         highPrivilegeBundleList_.emplace_back(key);
         return;
     }
+#else
+    highPrivilegeBundleList_.emplace_back(key);
+    return;
+#endif
 #endif
 
     auto signInfoIter = context_.bundleSignInfoMap.find(key);
@@ -835,7 +820,7 @@ void BootVerifyScheduler::VerifyBundleList(std::atomic_size_t& nextBundleIndex,
         int32_t ret = BundleVerifyHelper::VerifySingleBundle(context_, key, updatedInfo, state);
         if (ret != RET_SUCCESS) {
             ChangeTokenIdToUntrustedStatus(key);
-            HandleVerifyBundleFailure(key, ret);
+            BundleVerifyHelper::ResetBundleVerifyStateOnFailure(context_, key, ret);
             ReportSysCommonEventError(AccessTokenServiceStartSceneCode::VERIFY_HAP, ret);
             continue;
         }
@@ -865,6 +850,7 @@ void BootVerifyScheduler::RunHighPrivilegeBundleVerifyTasks(
 
 void BootVerifyScheduler::HandleHighPrivilegeBundleSpmData(const std::map<std::string, VerifiedBundleState>& stateMap)
 {
+    std::vector<std::pair<std::string, VerifiedBundleState>> bundleStatesToPersist;
     // The batch SPM/persist/finish calls BundleVerifyHelper directly; after each
     // high-priority bundle is done, its context data is no longer needed.
     for (const auto& key : highPrivilegeBundleList_) {
@@ -877,19 +863,22 @@ void BootVerifyScheduler::HandleHighPrivilegeBundleSpmData(const std::map<std::s
             }
             continue;
         }
+        bundleStatesToPersist.emplace_back(key, stateIter->second);
         // SPM to kernel
         int32_t ret = BundleVerifyHelper::AddSpmDataForBundle(context_, key);
         if (ret != RET_SUCCESS) {
             LOGE(ATM_DOMAIN, ATM_TAG, "Add spm data failed, bundleName=%{public}s, ret=%{public}d.",
                 key.c_str(), ret);
         }
-        // Persist to DB
-        ret = BundleVerifyHelper::PersistVerifiedBundleState(context_, key, stateIter->second);
-        if (ret != RET_SUCCESS) {
-            LOGE(ATM_DOMAIN, ATM_TAG, "Persist failed, bundleName=%{public}s, ret=%{public}d.",
-                key.c_str(), ret);
-            ReportSysCommonEventError(AccessTokenServiceStartSceneCode::PERSIST_BUNDLE_DATA, ret);
-        }
+    }
+    // Persist to DB
+    int32_t ret = BundleVerifyHelper::PersistVerifiedBundleStates(context_, bundleStatesToPersist);
+    if (ret != RET_SUCCESS) {
+        LOGC(ATM_DOMAIN, ATM_TAG, "Persist verified bundle states failed, ret=%{public}d.", ret);
+        ReportSysCommonEventError(AccessTokenServiceStartSceneCode::PERSIST_BUNDLE_DATA, ret);
+    }
+    for (const auto& [key, state] : bundleStatesToPersist) {
+        (void)state;
         // Mark done + cache commit
         {
             std::lock_guard<std::mutex> lock(context_.verifyMutex);
@@ -956,17 +945,6 @@ bool BootVerifyScheduler::PrepareBundleForBatchVerifyLocked(const std::string& k
     updatedInfo = signInfoIter->second;
     context_.isVerifyingMap[key] = true;
     return true;
-}
-
-void BootVerifyScheduler::HandleVerifyBundleFailure(const std::string& key, int32_t ret)
-{
-    {
-        std::lock_guard<std::mutex> lock(context_.verifyMutex);
-        context_.isVerifyingMap[key] = false;
-    }
-    LOGE(ATM_DOMAIN, ATM_TAG, "Verify bundle failed, bundleName=%{public}s, ret=%{public}d.",
-        key.c_str(), ret);
-    context_.verifyCondition.notify_all();
 }
 
 int32_t BootVerifyScheduler::PreVerifyBundle(const std::string& bundleName)

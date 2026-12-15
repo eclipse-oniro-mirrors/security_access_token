@@ -71,6 +71,10 @@ public:
     // bundle's tokens untrusted; non-enforcing → cache-only commit. Either way the failed
     // bundle never reaches the kernel SPM push or the db persist.
     static void HandleVerifyBundleFailure(VerifyContext& ctx, const std::string& key, int32_t ret);
+    // Light failure settle shared by the verify and persist pipelines: clear the bundle's
+    // in-flight marker, log and wake the waiters. No trust-status change, no cache commit
+    // and no event report — the caller keeps its own failure policy.
+    static void ResetBundleVerifyStateOnFailure(VerifyContext& ctx, const std::string& key, int32_t ret);
 
     // --- VerifySingleBundle sub-pipeline (internal, exposed for testing/reuse) ---
     static int32_t ReconcileVerifiedBundleCache(VerifyContext& ctx, const std::string& key,
@@ -91,6 +95,8 @@ public:
     static int32_t BuildSpmParams(VerifyContext& ctx, const std::string& key, SpmBuildResult& result);
     static int32_t PersistVerifiedBundleState(VerifyContext& ctx, const std::string& key,
         const VerifiedBundleState& state);
+    static int32_t PersistVerifiedBundleStates(VerifyContext& ctx,
+        const std::vector<std::pair<std::string, VerifiedBundleState>>& bundleStates);
     static int32_t BuildVerifiedBundlePersistInfo(VerifyContext& ctx, const std::string& key,
         const VerifiedBundleState& state, std::vector<DelInfo>& delInfoVec,
         std::vector<AddInfo>& addInfoVec);
@@ -109,8 +115,6 @@ public:
     // Build brief perm data from db rows (shared by Rebuild/BatchRebuild).
     static void BuildBriefPermDataFromDb(const std::vector<GenericValues>& permStateValues,
         std::vector<BriefPermData>& briefPermData);
-    // Clear one bundle's entries from the context after the verify is done.
-    static void ClearBundleContextForKey(VerifyContext& ctx, const std::string& key);
 
 private:
     BundleVerifyHelper() = default;

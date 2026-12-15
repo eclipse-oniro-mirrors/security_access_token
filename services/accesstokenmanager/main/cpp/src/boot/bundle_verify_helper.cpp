@@ -519,6 +519,17 @@ void BundleVerifyHelper::HandleVerifyBundleFailure(VerifyContext& ctx, const std
     }
 }
 
+void BundleVerifyHelper::ResetBundleVerifyStateOnFailure(VerifyContext& ctx, const std::string& key, int32_t ret)
+{
+    {
+        std::lock_guard<std::mutex> lock(ctx.verifyMutex);
+        ctx.isVerifyingMap[key] = false;
+    }
+    LOGE(ATM_DOMAIN, ATM_TAG, "Verify bundle failed, bundleName=%{public}s, ret=%{public}d.",
+        key.c_str(), ret);
+    ctx.verifyCondition.notify_all();
+}
+
 int32_t BundleVerifyHelper::AddSpmDataForBundle(VerifyContext& ctx, const std::string& key,
     bool checkAppVerifyGate)
 {
@@ -610,6 +621,38 @@ int32_t BundleVerifyHelper::PersistVerifiedBundleState(VerifyContext& ctx, const
         return ret;
     }
     return RET_SUCCESS;
+}
+
+int32_t BundleVerifyHelper::PersistVerifiedBundleStates(VerifyContext& ctx,
+    const std::vector<std::pair<std::string, VerifiedBundleState>>& bundleStates)
+{
+    if (bundleStates.empty()) {
+        return RET_SUCCESS;
+    }
+    std::vector<DelInfo> delInfoVec;
+    std::vector<AddInfo> addInfoVec;
+    int32_t ret = RET_SUCCESS;
+    for (const auto& [key, state] : bundleStates) {
+        std::vector<DelInfo> currentDelInfoVec;
+        std::vector<AddInfo> currentAddInfoVec;
+        ret = BuildVerifiedBundlePersistInfo(ctx, key, state, currentDelInfoVec, currentAddInfoVec);
+        if (ret != RET_SUCCESS) {
+            ResetBundleVerifyStateOnFailure(ctx, key, ret);
+            LOGE(ATM_DOMAIN, ATM_TAG, "Failed to build persist info %{public}s.", key.c_str());
+            continue;
+        }
+        delInfoVec.insert(delInfoVec.end(), currentDelInfoVec.begin(), currentDelInfoVec.end());
+        addInfoVec.insert(addInfoVec.end(), currentAddInfoVec.begin(), currentAddInfoVec.end());
+    }
+    ret = AccessTokenDbOperator::DeleteAndInsertValues(delInfoVec, addInfoVec);
+    if (ret != RET_SUCCESS) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Failed to persist verified bundle states, ret=%{public}d.", ret);
+        for (const auto& [key, state] : bundleStates) {
+            (void)state;
+            ResetBundleVerifyStateOnFailure(ctx, key, ret);
+        }
+    }
+    return ret;
 }
 
 int32_t BundleVerifyHelper::BuildVerifiedBundlePersistInfo(VerifyContext& ctx, const std::string& key,
@@ -778,6 +821,7 @@ void BundleVerifyHelper::CommitBundleCacheLocked(VerifyContext& ctx, const std::
             restoreData.extendedPermList = extendedPermIter->second;
         }
         tokenRestoreDataList.emplace_back(restoreData);
+        (void)AccessTokenIDManager::GetInstance().ChangeTokenIdStatus(tokenId, TokenIdStatus::ACTIVE);
     }
     AccessTokenInfoManager::GetInstance().RestoreHapCache(tokenRestoreDataList);
 }
@@ -803,6 +847,7 @@ bool BuildRebuildTokenItem(const GenericValues& tokenValue, const BundleSignInfo
     item.tokenId = static_cast<AccessTokenID>(tokenValue.GetInt(TokenFiledConst::FIELD_TOKEN_ID));
     item.userId = static_cast<uint32_t>(tokenValue.GetInt(TokenFiledConst::FIELD_USER_ID));
     item.bundleName = tokenValue.GetString(TokenFiledConst::FIELD_BUNDLE_NAME);
+    item.reserved = static_cast<ReservedType>(tokenValue.GetInt(TokenFiledConst::FIELD_RESERVED));
     if (item.bundleName.empty() || item.reserved != ReservedType::NONE ||
         mode != static_cast<int32_t>(signInfo.mode)) {
         return false;
@@ -938,26 +983,6 @@ void BundleVerifyHelper::BuildBriefPermDataFromDb(const std::vector<GenericValue
         }
         MergeBriefPermData(briefPermData, data);
     }
-}
-
-void BundleVerifyHelper::ClearBundleContextForKey(VerifyContext& ctx, const std::string& key)
-{
-    std::lock_guard<std::mutex> lock(ctx.verifyMutex);
-    auto bundleIter = ctx.bundleInfoMap.find(key);
-    if (bundleIter != ctx.bundleInfoMap.end() && bundleIter->second != nullptr) {
-        for (const auto tokenId : bundleIter->second->tokenIds) {
-            ctx.hapTokenInfoMap.erase(tokenId);
-            ctx.requestedPermData.erase(tokenId);
-            ctx.extendedPermMap.erase(tokenId);
-            ctx.undefinedPermMap.erase(tokenId);
-        }
-    }
-    ctx.bundleInfoMap.erase(key);
-    ctx.bundleNoCachedInfoMap.erase(key);
-    ctx.bundleSignInfoMap.erase(key);
-    ctx.isVerifiedMap.erase(key);
-    ctx.isVerifyingMap.erase(key);
-    ctx.preAuthReconcileMap.erase(key);
 }
 
 } // namespace AccessToken

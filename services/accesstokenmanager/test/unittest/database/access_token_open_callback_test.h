@@ -34,8 +34,6 @@ public:
     void SetUp();
 
     void TearDown();
-
-    std::shared_ptr<AccessTokenManagerService> atManagerService_;
 };
 } // namespace AccessToken
 } // namespace Security

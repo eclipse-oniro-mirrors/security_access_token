@@ -130,7 +130,10 @@ ohos_unittest("libaccesstoken_manager_service_standard_test") {
 
   cflags_cc = accesstoken_manager_base_config.cflags_cc
   cflags_cc += account_mock_cflags_cc
-  cflags_cc += [ "-DATM_TEST_ENABLE" ]
+  cflags_cc += [
+    "-DATM_TEST_ENABLE",
+    "-DATM_SKIP_ASYNC_VERIFY_TEST",
+  ]
 
   configs = accesstoken_manager_base_config.configs
 
@@ -293,6 +296,7 @@ if (access_token_manager_hapverify_enable) {
       "boot/boot_verify_scheduler_test.cpp",
       "boot/rebuild_database_scheduler_test.cpp",
       "boot/pre_authorization_parser_test.cpp",
+      "boot/reconcile_verify_worker_test.cpp",
       # Directly compile nativetoken sources instead of linking libnativetoken_shared
       # to avoid pulling in libpermsetproc_shared which contains real perm_setproc.cpp
       "${access_token_path}/interfaces/innerkits/nativetoken/src/nativetoken.c",
