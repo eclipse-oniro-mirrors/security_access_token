@@ -673,7 +673,7 @@ public:
      * @param enhance enhance data
      * @return error code, see access_token_error.h
      */
-    static int32_t GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhance);
+    static int32_t GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhance);
 
     /**
      * @brief Store the latest stable security component enhance key.

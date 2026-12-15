@@ -2237,7 +2237,7 @@ int32_t AccessTokenManagerClient::UpdateSecCompEnhance(int32_t pid, uint32_t seq
     return ConvertResult(ret);
 }
 
-int32_t AccessTokenManagerClient::GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhance)
+int32_t AccessTokenManagerClient::GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhance)
 {
     auto proxy = GetProxy();
     if (proxy == nullptr) {
@@ -2245,7 +2245,7 @@ int32_t AccessTokenManagerClient::GetSecCompEnhance(int32_t pid, SecCompEnhanceD
         return AccessTokenError::ERR_SERVICE_ABNORMAL;
     }
     SecCompEnhanceDataParcel parcel;
-    int32_t res = proxy->GetSecCompEnhance(pid, parcel);
+    int32_t res = proxy->GetSecCompEnhance(pid, tokenId, parcel);
     if (res != RET_SUCCESS) {
         return ConvertResult(res);
     }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Huawei Device Co., Ltd.
+ * Copyright (c) 2023-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -240,16 +240,22 @@ int32_t SecCompEnhanceAgent::UpdateSecCompEnhance(int32_t pid, uint32_t seqNum)
     return ERR_PARAM_INVALID;
 }
 
-int32_t SecCompEnhanceAgent::GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhanceData)
+int32_t SecCompEnhanceAgent::GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhanceData)
 {
     std::lock_guard<std::mutex> lock(secCompEnhanceMutex_);
     InitAppObserver();
-    for (auto iter = secCompEnhanceData_.begin(); iter != secCompEnhanceData_.end(); ++iter) {
-        if (iter->pid == pid) {
+    for (auto iter = secCompEnhanceData_.begin(); iter != secCompEnhanceData_.end();) {
+        if (iter->pid != pid) {
+            ++iter;
+            continue;
+        }
+        if (iter->token == tokenId) {
             enhanceData = *iter;
             LOGI(ATM_DOMAIN, ATM_TAG, "Get pid %{public}d data.", pid);
             return RET_SUCCESS;
         }
+        ClearSecCompEnhanceDataKey(*iter);
+        iter = secCompEnhanceData_.erase(iter);
     }
     return ERR_PARAM_INVALID;
 }

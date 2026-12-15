@@ -58,7 +58,9 @@ namespace OHOS {
         FuzzedDataProvider provider(data, size);
         SecCompEnhanceData secData;
 
-        return AccessTokenKit::GetSecCompEnhance(provider.ConsumeIntegral<int32_t>(), secData) == 0;
+        int32_t pid = provider.ConsumeIntegral<int32_t>();
+        uint32_t tokenId = provider.ConsumeIntegral<uint32_t>();
+        return AccessTokenKit::GetSecCompEnhance(pid, tokenId, secData) == 0;
     }
 }
 

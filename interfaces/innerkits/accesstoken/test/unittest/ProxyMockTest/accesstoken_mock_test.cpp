@@ -1872,7 +1872,7 @@ HWTEST_F(AccessTokenMockTest, RegisterSelfPermStateChangeCallback001, TestSize.L
     ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::UnRegisterPermStateChangeCallback(callbackPtr));
 }
 
-#ifdef ATM_BUILD_VARIANT_USER_ENABLE
+#ifndef ATM_BUILD_VARIANT_USER_ENABLE
 /**
  * @tc.name: ReloadNativeTokenInfo001
  * @tc.desc: ReloadNativeTokenInfo with proxy is null
@@ -2253,7 +2253,7 @@ HWTEST_F(AccessTokenMockTest, UpdateSecCompEnhance001, TestSize.Level4)
 HWTEST_F(AccessTokenMockTest, GetSecCompEnhance001, TestSize.Level4)
 {
     SecCompEnhanceData data;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetSecCompEnhance(getpid(), data));
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetSecCompEnhance(getpid(), 0, data));
 }
 
 /**
