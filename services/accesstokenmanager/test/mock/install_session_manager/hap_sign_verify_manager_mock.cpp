@@ -253,12 +253,19 @@ void FillPolicyByInfo(const std::string& str, HapPolicy& policy)
 {
     std::vector<std::string> state = EextractItems(str, "state");
     for (auto& perm : state) {
+        std::string feature;
+        auto colonPos = perm.find(':');
+        if (colonPos != std::string::npos) {
+            feature = perm.substr(colonPos + 1);
+            perm = perm.substr(0, colonPos);
+        }
         PermissionStatus cameraPerm;
         cameraPerm.grantStatus = PERMISSION_DENIED;
         cameraPerm.grantFlag = PERMISSION_DEFAULT_FLAG;
         if (!ConvertPerm(perm, cameraPerm.permissionName)) {
             continue;
         }
+        cameraPerm.feature = feature;
         policy.permStateList.emplace_back(cameraPerm);
     }
 
