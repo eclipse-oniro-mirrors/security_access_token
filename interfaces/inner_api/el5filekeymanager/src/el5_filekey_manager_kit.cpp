@@ -69,6 +69,16 @@ int32_t El5FilekeyManagerKit::LoadUserAppKey(int32_t userId, const LoadOption &o
 {
     return El5FilekeyManagerClient::GetInstance().LoadUserAppKey(userId, option);
 }
+
+int32_t El5FilekeyManagerKit::AcquireUserAccess(int32_t userId)
+{
+    return El5FilekeyManagerClient::GetInstance().AcquireUserAccess(userId);
+}
+
+int32_t El5FilekeyManagerKit::ReleaseUserAccess(int32_t userId)
+{
+    return El5FilekeyManagerClient::GetInstance().ReleaseUserAccess(userId);
+}
 }  // namespace AccessToken
 }  // namespace Security
 }  // namespace OHOS

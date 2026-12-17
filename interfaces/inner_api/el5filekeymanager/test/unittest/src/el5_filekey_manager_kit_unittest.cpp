@@ -224,3 +224,51 @@ HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
     option.isLoadAllKeys = false;
     ASSERT_NE(El5FilekeyManagerKit::LoadUserAppKey(userId, option), EFM_SUCCESS);
 }
+
+/**
+ * @tc.name: AcquireUserAccess001
+ * @tc.desc: Acquire user access without permission.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
+{
+    int32_t userId = 100;
+    ASSERT_NE(El5FilekeyManagerKit::AcquireUserAccess(userId), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: AcquireUserAccess002
+ * @tc.desc: Acquire user access with invalid userId, rejected before success.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
+{
+    int32_t userId = -1;
+    ASSERT_NE(El5FilekeyManagerKit::AcquireUserAccess(userId), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: ReleaseUserAccess001
+ * @tc.desc: Release user access without permission.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
+{
+    int32_t userId = 100;
+    ASSERT_NE(El5FilekeyManagerKit::ReleaseUserAccess(userId), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: ReleaseUserAccess002
+ * @tc.desc: Release user access with invalid userId, rejected before success.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess002, TestSize.Level1)
+{
+    int32_t userId = -1;
+    ASSERT_NE(El5FilekeyManagerKit::ReleaseUserAccess(userId), EFM_SUCCESS);
+}

@@ -124,6 +124,22 @@ int32_t El5FilekeyManagerClient::LoadUserAppKey(int32_t userId, const LoadOption
     return CallProxyWithRetry(func, __FUNCTION__);
 }
 
+int32_t El5FilekeyManagerClient::AcquireUserAccess(int32_t userId)
+{
+    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
+        return proxy->AcquireUserAccess(userId);
+    };
+    return CallProxyWithRetry(func, __FUNCTION__);
+}
+
+int32_t El5FilekeyManagerClient::ReleaseUserAccess(int32_t userId)
+{
+    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
+        return proxy->ReleaseUserAccess(userId);
+    };
+    return CallProxyWithRetry(func, __FUNCTION__);
+}
+
 sptr<El5FilekeyManagerInterface> El5FilekeyManagerClient::GetProxy()
 {
     std::unique_lock<std::mutex> lock(proxyMutex_);

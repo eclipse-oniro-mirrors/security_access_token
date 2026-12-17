@@ -109,6 +109,16 @@ public:
         return EFM_SUCCESS;
     }
 
+    int32_t AcquireUserAccess(int32_t userId)
+    {
+        return EFM_SUCCESS;
+    }
+
+    int32_t ReleaseUserAccess(int32_t userId)
+    {
+        return EFM_SUCCESS;
+    }
+
     int32_t HandleUserCommonEvent(const std::string &eventName, int32_t userId)
     {
         return EFM_SUCCESS;
@@ -707,4 +717,172 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey004, TestSize.Level0)
     LoadOptionIdl option;
     option.isLoadAllKeys = false;
     ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: AcquireUserAccess001
+ * @tc.desc: Acquire user access, service_ is null.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess001, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = nullptr;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: AcquireUserAccess002
+ * @tc.desc: Acquire user access, service_ is not null.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess002, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: AcquireUserAccess003
+ * @tc.desc: Acquire user access without permission.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess003, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = 100;
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: AcquireUserAccess004
+ * @tc.desc: Acquire user access with invalid userId.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess004, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = -1;
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: AcquireUserAccess005
+ * @tc.desc: Acquire user access without permission and with invalid userId,
+ *           permission check takes precedence over parameter check.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess005, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = -1;
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: ReleaseUserAccess001
+ * @tc.desc: Release user access, service_ is null.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess001, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = nullptr;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: ReleaseUserAccess002
+ * @tc.desc: Release user access, service_ is not null.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess002, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: ReleaseUserAccess003
+ * @tc.desc: Release user access without permission.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess003, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = 100;
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: ReleaseUserAccess004
+ * @tc.desc: Release user access with invalid userId.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess004, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = -1;
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: ReleaseUserAccess005
+ * @tc.desc: Release user access without permission and with invalid userId,
+ *           permission check takes precedence over parameter check.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess005, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = -1;
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId), EFM_ERR_NO_PERMISSION);
 }

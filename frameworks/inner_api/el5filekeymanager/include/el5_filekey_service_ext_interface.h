@@ -41,6 +41,8 @@ public:
     virtual void UnInit() = 0;
     virtual void SetStartReason(const std::string& reason) = 0;
     virtual int32_t LoadUserAppKey(int32_t userId, const LoadOption &option) = 0;
+    virtual int32_t AcquireUserAccess(int32_t userId) = 0;
+    virtual int32_t ReleaseUserAccess(int32_t userId) = 0;
 };
 }  // namespace AccessToken
 }  // namespace Security

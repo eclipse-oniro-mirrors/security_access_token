@@ -104,6 +104,30 @@ public:
      * @return error code, see el5_filekey_manager_error.h
      */
     static int32_t LoadUserAppKey(int32_t userId, const LoadOption &option);
+
+    /**
+     * @brief Acquire the access lock of the specified user's app keys.
+     * While the lock is held, the app keys of the user will not be unloaded,
+     * so system services can keep accessing EL5 directories during screen lock.
+     * Only the foundation process (which hosts the ability manager service)
+     * is allowed to call this interface.
+     * Note: if the EL5 policy is not enabled, this interface returns success
+     * without actually holding the lock.
+     * @param userId The user id
+     * @return error code, see el5_filekey_manager_error.h
+     */
+    static int32_t AcquireUserAccess(int32_t userId);
+    /**
+     * @brief Release the access lock of the specified user's app keys.
+     * After the lock is released, the app keys of the user can be unloaded.
+     * Only the foundation process (which hosts the ability manager service)
+     * is allowed to call this interface.
+     * Note: if the EL5 policy is not enabled, this interface returns success
+     * without actually releasing the lock.
+     * @param userId The user id
+     * @return error code, see el5_filekey_manager_error.h
+     */
+    static int32_t ReleaseUserAccess(int32_t userId);
 };
 }  // namespace AccessToken
 }  // namespace Security

@@ -43,6 +43,9 @@ const std::string TASK_ID = "el5FilekeyManagerUnload";
 const std::string STORAGE_DAEMON = "storage_daemon";
 const std::string FOUNDATION = "foundation";
 const std::string SET_POLICY_CALLER = "com.ohos.medialibrary.medialibrarydata";
+// Trusted native processes allowed to acquire or release the user key access lock.
+// The ability manager service (SA 180) runs in the foundation process.
+const std::vector<std::string> USER_ACCESS_CALLERS = {FOUNDATION};
 constexpr uint32_t INSTALLS_UID = 3060;
 constexpr uint32_t API_DELAY_TIME = 5 * 1000; // 5s
 #ifdef THEME_SCREENLOCK_MGR_ENABLE
@@ -370,6 +373,44 @@ int32_t El5FilekeyManagerService::LoadUserAppKey(int32_t userId, const LoadOptio
     return service_->LoadUserAppKey(userId, loadOption);
 }
 
+int32_t El5FilekeyManagerService::AcquireUserAccess(int32_t userId)
+{
+    LOG_INFO("Acquire user %{public}d access.", userId);
+    if (!VerifyTrustedNativeCallingProcess(USER_ACCESS_CALLERS, IPCSkeleton::GetCallingTokenID())) {
+        LOG_ERROR("Acquire user access permission denied.");
+        return EFM_ERR_NO_PERMISSION;
+    }
+    if (userId < 0) {
+        LOG_ERROR("UserId is invalid!");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    if (service_ == nullptr) {
+        LOG_ERROR("Failed to get policy.");
+        PostDelayedUnloadTask(API_DELAY_TIME);
+        return EFM_SUCCESS;
+    }
+    return service_->AcquireUserAccess(userId);
+}
+
+int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId)
+{
+    LOG_INFO("Release user %{public}d access.", userId);
+    if (!VerifyTrustedNativeCallingProcess(USER_ACCESS_CALLERS, IPCSkeleton::GetCallingTokenID())) {
+        LOG_ERROR("Release user access permission denied.");
+        return EFM_ERR_NO_PERMISSION;
+    }
+    if (userId < 0) {
+        LOG_ERROR("UserId is invalid!");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    if (service_ == nullptr) {
+        LOG_ERROR("Failed to get policy.");
+        PostDelayedUnloadTask(API_DELAY_TIME);
+        return EFM_SUCCESS;
+    }
+    return service_->ReleaseUserAccess(userId);
+}
+
 bool El5FilekeyManagerService::IsSystemApp()
 {
     uint64_t fullTokenId = IPCSkeleton::GetCallingFullTokenID();
@@ -428,6 +469,17 @@ bool El5FilekeyManagerService::VerifyNativeCallingProcess(const std::string &val
 {
     AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId(validCaller);
     return tokenId == callerTokenId;
+}
+
+bool El5FilekeyManagerService::VerifyTrustedNativeCallingProcess(const std::vector<std::string> &validCallers,
+    const AccessTokenID &callerTokenId)
+{
+    for (const auto &validCaller : validCallers) {
+        if (VerifyNativeCallingProcess(validCaller, callerTokenId)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool El5FilekeyManagerService::VerifyHapCallingProcess(int32_t userId, const std::string &validCaller,

@@ -40,6 +40,8 @@ public:
     int32_t DeleteGroupIDKey(uint32_t uid, const std::string &groupID);
     int32_t QueryAppKeyState(DataLockType type);
     int32_t LoadUserAppKey(int32_t userId, const LoadOption &option);
+    int32_t AcquireUserAccess(int32_t userId);
+    int32_t ReleaseUserAccess(int32_t userId);
     int32_t CallProxyWithRetry(const std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> &func,
         const char *funcName, int32_t retryTimes = DEFAULT_SA_REQUEST_RETRY_TIMES);
     bool IsRequestNeedRetry(int32_t ret);

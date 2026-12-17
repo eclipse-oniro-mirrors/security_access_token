@@ -52,6 +52,8 @@ public:
     int32_t DeleteGroupIDKey(uint32_t uid, const std::string &groupID) override;
     int32_t QueryAppKeyState(DataLockType type) override;
     int32_t LoadUserAppKey(int32_t userId, const LoadOptionIdl &option) override;
+    int32_t AcquireUserAccess(int32_t userId) override;
+    int32_t ReleaseUserAccess(int32_t userId) override;
 
     void OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId);
     int32_t SetPolicyScreenLocked();
@@ -68,6 +70,8 @@ private:
     bool IsSystemApp();
     int32_t CheckReqLockPermission(DataLockType type, bool& isApp);
     bool VerifyNativeCallingProcess(const std::string &validCaller, const AccessTokenID &callerTokenId);
+    bool VerifyTrustedNativeCallingProcess(const std::vector<std::string> &validCallers,
+        const AccessTokenID &callerTokenId);
     bool VerifyHapCallingProcess(int32_t userId, const std::string &validCaller, const AccessTokenID &callerTokenId);
 
     El5FilekeyServiceExtInterface* service_ = nullptr;
