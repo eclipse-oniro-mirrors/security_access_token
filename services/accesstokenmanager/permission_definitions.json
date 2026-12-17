@@ -8674,6 +8674,17 @@
             "deviceTypes": ["general"]
         },
         {
+            "name": "ohos.permission.MANAGE_SCREEN_TIME_GUARD",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "NORMAL",
+            "since": 20,
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone", "tablet"]
+        },
+        {
             "name": "ohos.permission.SANDBOX_ACCESS_MANAGER",
             "grantMode": "system_grant",
             "availableLevel": "system_core",
