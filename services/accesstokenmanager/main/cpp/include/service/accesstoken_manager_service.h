@@ -239,6 +239,7 @@ private:
     bool IsPermissionValid(bool isSideloadApp, int32_t hapApl, const PermissionBriefDef& data,
         const std::string& value, bool isAcl);
     void DoAsyncInitializingTasks(const InitDfxInfo& dfxInfo);
+    bool IsHapTokenManagePermAllowed(AccessTokenID tokenID);
 #ifdef SUPPORT_MANAGE_USER_POLICY
     void RollbackPolicyWhiteList(const PolicyWhiteListUpdateInfo& context);
     int32_t HandlePolicyWhiteListUpdate(const PolicyWhiteListUpdateInfo& policyContext);
