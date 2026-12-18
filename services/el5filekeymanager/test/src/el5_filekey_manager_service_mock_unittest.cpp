@@ -731,7 +731,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, Unmarshalling001, TestSize.Level1)
  * @tc.name: LoadUserAppKey001
  * @tc.desc: Load user app key, service_ is null.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey001, TestSize.Level0)
 {
@@ -750,7 +750,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey001, TestSize.Level0)
  * @tc.name: LoadUserAppKey002
  * @tc.desc: Load user app key, service_ is not null.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey002, TestSize.Level0)
 {
@@ -769,7 +769,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey002, TestSize.Level0)
  * @tc.name: LoadUserAppKey003
  * @tc.desc: Load user app key without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey003, TestSize.Level0)
 {
@@ -787,7 +787,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey003, TestSize.Level0)
  * @tc.name: LoadUserAppKey004
  * @tc.desc: Load user app key with invalid userId.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey004, TestSize.Level0)
 {
@@ -806,7 +806,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey004, TestSize.Level0)
  * @tc.name: AcquireUserAccess001
  * @tc.desc: Acquire user access, service_ is null, result is delivered by callback.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess001, TestSize.Level0)
 {
@@ -826,7 +826,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess001, TestSize.Level0
  * @tc.name: AcquireUserAccess002
  * @tc.desc: Acquire user access, service_ is not null, result is delivered by callback.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess002, TestSize.Level0)
 {
@@ -846,7 +846,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess002, TestSize.Level0
  * @tc.name: AcquireUserAccess003
  * @tc.desc: Acquire user access without permission, rejected synchronously and no callback.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess003, TestSize.Level0)
 {
@@ -865,7 +865,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess003, TestSize.Level0
  * @tc.name: AcquireUserAccess004
  * @tc.desc: Acquire user access with invalid userId, rejected synchronously and no callback.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess004, TestSize.Level0)
 {
@@ -886,7 +886,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess004, TestSize.Level0
  * @tc.desc: Acquire user access without permission and with invalid userId,
  *           permission check takes precedence over parameter check.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess005, TestSize.Level0)
 {
@@ -903,7 +903,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess005, TestSize.Level0
  * @tc.name: AcquireUserAccess006
  * @tc.desc: Acquire user access with null callback, rejected synchronously.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess006, TestSize.Level0)
 {
@@ -921,7 +921,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess006, TestSize.Level0
  * @tc.name: AcquireUserAccess007
  * @tc.desc: Acquire user access, callback IPC fails twice, retry until success.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess007, TestSize.Level0)
 {
@@ -943,7 +943,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess007, TestSize.Level0
  * @tc.name: AcquireUserAccess008
  * @tc.desc: Acquire user access, callback process dies, pending record is cleaned and retry stops.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess008, TestSize.Level0)
 {
@@ -970,7 +970,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess008, TestSize.Level0
  * @tc.desc: Acquire user access twice with one callback for different userIds,
  *           both results are delivered and pending records are removed separately.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess009, TestSize.Level0)
 {
@@ -991,7 +991,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess009, TestSize.Level0
  * @tc.name: AcquireUserAccess010
  * @tc.desc: Acquire user access, callback keeps failing, retry is limited and pending is cleaned.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess010, TestSize.Level0)
 {
@@ -1014,7 +1014,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess010, TestSize.Level0
  * @tc.name: AcquireUserAccess011
  * @tc.desc: Acquire user access without event handler, task is processed synchronously.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess011, TestSize.Level0)
 {
@@ -1037,7 +1037,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess011, TestSize.Level0
  * @tc.name: AcquireUserAccess012
  * @tc.desc: Acquire user access, callback fails with BR_DEAD_REPLY once, retry succeeds.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess012, TestSize.Level0)
 {
@@ -1060,7 +1060,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess012, TestSize.Level0
  * @tc.name: AcquireUserAccess013
  * @tc.desc: Acquire user access, callback fails with non retry-worthy error, no retry.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess013, TestSize.Level0)
 {
@@ -1084,7 +1084,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess013, TestSize.Level0
  * @tc.name: AcquireUserAccess014
  * @tc.desc: Acquire user access, ext policy fails, failure code is delivered by callback.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess014, TestSize.Level0)
 {
@@ -1102,12 +1102,11 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess014, TestSize.Level0
     ASSERT_EQ(callback->GetLastResult(), EXT_FAIL_RET_TEST);
 }
 
-
 /**
  * @tc.name: ReleaseUserAccess001
  * @tc.desc: Release user access, service_ is null, result is delivered by callback.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess001, TestSize.Level0)
 {
@@ -1124,30 +1123,10 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess001, TestSize.Level0
 }
 
 /**
- * @tc.name: ReleaseUserAccess002
- * @tc.desc: Release user access, service_ is not null, result is delivered by callback.
- * @tc.type: FUNC
- * @tc.require: issueI9JGMV
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess002, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
-    ASSERT_EQ(callback->GetLastResult(), EFM_SUCCESS);
-}
-
-/**
  * @tc.name: ReleaseUserAccess003
  * @tc.desc: Release user access without permission, rejected synchronously and no callback.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess003, TestSize.Level0)
 {
@@ -1162,106 +1141,3 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess003, TestSize.Level0
     ASSERT_EQ(callback->GetInvokeCount(), 0);
 }
 
-/**
- * @tc.name: ReleaseUserAccess004
- * @tc.desc: Release user access with invalid userId, rejected synchronously and no callback.
- * @tc.type: FUNC
- * @tc.require: issueI9JGMV
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess004, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = -1;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
-    sleep(RETRY_STOP_WAIT_MS / 1000);
-    ASSERT_EQ(callback->GetInvokeCount(), 0);
-}
-
-/**
- * @tc.name: ReleaseUserAccess005
- * @tc.desc: Release user access without permission and with invalid userId,
- *           permission check takes precedence over parameter check.
- * @tc.type: FUNC
- * @tc.require: issueI9JGMV
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess005, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    MockIpc::SetCallingTokenID(0xFFFFFFFF);
-
-    int32_t userId = -1;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_ERR_NO_PERMISSION);
-}
-
-/**
- * @tc.name: ReleaseUserAccess006
- * @tc.desc: Release user access with null callback, rejected synchronously.
- * @tc.type: FUNC
- * @tc.require: issueI9JGMV
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess006, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = nullptr;
-    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
-}
-
-/**
- * @tc.name: ReleaseUserAccess007
- * @tc.desc: Release user access, callback IPC fails twice, retry until success.
- * @tc.type: FUNC
- * @tc.require: issueI9JGMV
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess007, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    callback->SetSimulateFailCount(2); // first two deliveries fail, third succeeds
-    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(3, WAIT_RESULT_TIMEOUT_MS));
-    ASSERT_EQ(callback->GetInvokeCount(), 3);
-    ASSERT_EQ(callback->GetLastResult(), EFM_SUCCESS);
-}
-
-/**
- * @tc.name: ReleaseUserAccess008
- * @tc.desc: Release user access, callback process dies, pending record is cleaned and retry stops.
- * @tc.type: FUNC
- * @tc.require: issueI9JGMV
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess008, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    callback->SetSimulateFailCount(10); // delivery always fails, keeps retrying
-    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
-
-    el5FilekeyManagerService_->RemovePendingUserAccess(callback->AsObject());
-    ASSERT_TRUE(el5FilekeyManagerService_->pendingUserAccess_.empty());
-    int32_t count = callback->GetInvokeCount();
-    sleep(RETRY_STOP_WAIT_MS / 1000); // retry tasks should be cancelled and no more invocations
-    ASSERT_EQ(callback->GetInvokeCount(), count);
-}

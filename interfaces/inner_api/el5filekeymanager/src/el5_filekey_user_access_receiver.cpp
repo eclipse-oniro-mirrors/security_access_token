@@ -27,10 +27,7 @@ namespace AccessToken {
 namespace {
 /**
  * @brief Internal IPC stub bridging the pure business receiver to the IDL result
- * interface. One stub is created per request, it guarantees the notification is
- * delivered at most once (no re-entry), and all result paths (the real delivery,
- * the service-death fallback and defensive late duplicates) go through the same
- * decorated entry: once guard -> remove pending record -> forward to business.
+ * interface. One stub per request, the notification is invoked at most once.
  */
 class UserAccessResultStub : public El5FilekeyUserAccessResultInterfaceStub {
 public:

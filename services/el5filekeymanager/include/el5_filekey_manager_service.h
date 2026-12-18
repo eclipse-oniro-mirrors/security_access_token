@@ -75,7 +75,6 @@ private:
     struct PendingUserAccess {
         int32_t userId;
         bool isAcquire;
-        int32_t retryCount;
         uint32_t taskId;
         sptr<El5FilekeyUserAccessResultInterface> callback;
     };
@@ -88,12 +87,15 @@ private:
         const AccessTokenID &callerTokenId);
     bool VerifyHapCallingProcess(int32_t userId, const std::string &validCaller, const AccessTokenID &callerTokenId);
     bool IsCallbackRetryWorthy(int32_t ret);
-    void RegisterPendingUserAccess(int32_t userId, bool isAcquire,
-        const sptr<El5FilekeyUserAccessResultInterface> &callback, uint32_t taskId);
+    int32_t RequestUserAccess(int32_t userId, bool isAcquire,
+        const sptr<El5FilekeyUserAccessResultInterface> &callback);
     void ProcessUserAccess(int32_t userId, bool isAcquire, uint32_t taskId,
         const sptr<El5FilekeyUserAccessResultInterface> &callback);
     void NotifyUserAccessResult(int32_t userId, bool isAcquire, int32_t resultCode, uint32_t taskId,
         const sptr<El5FilekeyUserAccessResultInterface> &callback, int32_t retryCount);
+    std::vector<PendingUserAccess> ErasePendingUserAccess(
+        const std::function<bool(const PendingUserAccess &)> &match);
+    void ReleasePendingUserAccess(const std::vector<PendingUserAccess> &removed);
     void RemovePendingUserAccess(const sptr<IRemoteObject> &remoteObject);
     void RemovePendingUserAccessByTaskId(uint32_t taskId);
     bool IsPendingUserAccessReferencing(const sptr<IRemoteObject> &remoteObject);

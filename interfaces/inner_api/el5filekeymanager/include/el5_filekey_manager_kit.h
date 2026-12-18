@@ -109,22 +109,13 @@ public:
 
     /**
      * @brief Acquire the access lock of the specified user's app keys asynchronously.
-     * While the lock is held, the app keys of the user will not be unloaded,
-     * so system services can keep accessing EL5 directories during screen lock.
-     * Only the foundation process (which hosts the ability manager service)
-     * is allowed to call this interface.
-     * The request is processed asynchronously: this call returns after the request
-     * is accepted (caller validation and parameter validation are synchronous),
-     * and the result is delivered by the receiver asynchronously. If the result
-     * delivery fails on IPC, the service retries before giving up.
-     * The business receiver is a pure C++ interface held by shared ownership, the
-     * public design deliberately diverges from the internal IDL design and the IPC
-     * details are hidden inside the sdk. OnResult is called exactly once per request:
-     * the business result, or EFM_ERR_REMOTE_CONNECTION when the service dies before
-     * the result is delivered. Business services bind their own request context
-     * (such as the user id) inside the receiver implementation.
-     * Note: if the EL5 policy is not enabled, the receiver gets success
-     * without actually holding the lock.
+     * The app keys of the user are kept loaded while the lock is held, so system services
+     * can keep accessing EL5 directories during screen lock.
+     * Only the foundation process (which hosts the ability manager service) is allowed.
+     * OnResult of the receiver is called exactly once per request: the business result,
+     * or EFM_ERR_REMOTE_CONNECTION when the service dies before the result is delivered.
+     * Note: if the EL5 policy is not enabled, the receiver gets success without
+     * actually holding the lock.
      * @param userId The user id
      * @param receiver The async result receiver, see El5FilekeyUserAccessResultReceiver
      * @return error code for the request acceptance, see el5_filekey_manager_error.h
@@ -134,20 +125,11 @@ public:
     /**
      * @brief Release the access lock of the specified user's app keys asynchronously.
      * After the lock is released, the app keys of the user can be unloaded.
-     * Only the foundation process (which hosts the ability manager service)
-     * is allowed to call this interface.
-     * The request is processed asynchronously: this call returns after the request
-     * is accepted (caller validation and parameter validation are synchronous),
-     * and the result is delivered by the receiver asynchronously. If the result
-     * delivery fails on IPC, the service retries before giving up.
-     * The business receiver is a pure C++ interface held by shared ownership, the
-     * public design deliberately diverges from the internal IDL design and the IPC
-     * details are hidden inside the sdk. OnResult is called exactly once per request:
-     * the business result, or EFM_ERR_REMOTE_CONNECTION when the service dies before
-     * the result is delivered. Business services bind their own request context
-     * (such as the user id) inside the receiver implementation.
-     * Note: if the EL5 policy is not enabled, the receiver gets success
-     * without actually releasing the lock.
+     * Only the foundation process (which hosts the ability manager service) is allowed.
+     * OnResult of the receiver is called exactly once per request: the business result,
+     * or EFM_ERR_REMOTE_CONNECTION when the service dies before the result is delivered.
+     * Note: if the EL5 policy is not enabled, the receiver gets success without
+     * actually releasing the lock.
      * @param userId The user id
      * @param receiver The async result receiver, see El5FilekeyUserAccessResultReceiver
      * @return error code for the request acceptance, see el5_filekey_manager_error.h

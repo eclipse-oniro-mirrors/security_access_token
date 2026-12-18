@@ -412,79 +412,52 @@ int32_t El5FilekeyManagerService::LoadUserAppKey(int32_t userId, const LoadOptio
 int32_t El5FilekeyManagerService::AcquireUserAccess(int32_t userId,
     const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
-    LOG_INFO("Acquire user %{public}d access.", userId);
-    if (!VerifyTrustedNativeCallingProcess(USER_ACCESS_CALLERS, IPCSkeleton::GetCallingTokenID())) {
-        LOG_ERROR("Acquire user access permission denied.");
-        return EFM_ERR_NO_PERMISSION;
-    }
-    if (userId < 0 || callback == nullptr) {
-        LOG_ERROR("Acquire user access params are invalid!");
-        return EFM_ERR_INVALID_PARAMETER;
-    }
-    CancelDelayedUnloadTask();
-    uint32_t taskId = 0;
-    {
-        std::lock_guard<std::mutex> lock(userAccessMutex_);
-        taskId = ++userAccessTaskId_;
-    }
-    RegisterPendingUserAccess(userId, true, callback, taskId);
-    auto task = [this, userId, taskId, callback]() {
-        ProcessUserAccess(userId, true, taskId, callback);
-    };
-    PostUserAccessTask(task, taskId, 0);
-    return EFM_SUCCESS;
+    return RequestUserAccess(userId, true, callback);
 }
 
 int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId,
     const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
-    LOG_INFO("Release user %{public}d access.", userId);
+    return RequestUserAccess(userId, false, callback);
+}
+
+int32_t El5FilekeyManagerService::RequestUserAccess(int32_t userId, bool isAcquire,
+    const sptr<El5FilekeyUserAccessResultInterface> &callback)
+{
+    LOG_INFO("Request user %{public}d access, isAcquire:%{public}d.", userId, isAcquire);
     if (!VerifyTrustedNativeCallingProcess(USER_ACCESS_CALLERS, IPCSkeleton::GetCallingTokenID())) {
-        LOG_ERROR("Release user access permission denied.");
+        LOG_ERROR("Request user access permission denied.");
         return EFM_ERR_NO_PERMISSION;
     }
     if (userId < 0 || callback == nullptr) {
-        LOG_ERROR("Release user access params are invalid!");
+        LOG_ERROR("Request user access params are invalid!");
         return EFM_ERR_INVALID_PARAMETER;
     }
     CancelDelayedUnloadTask();
     uint32_t taskId = 0;
-    {
-        std::lock_guard<std::mutex> lock(userAccessMutex_);
-        taskId = ++userAccessTaskId_;
-    }
-    RegisterPendingUserAccess(userId, false, callback, taskId);
-    auto task = [this, userId, taskId, callback]() {
-        ProcessUserAccess(userId, false, taskId, callback);
-    };
-    PostUserAccessTask(task, taskId, 0);
-    return EFM_SUCCESS;
-}
-
-void El5FilekeyManagerService::RegisterPendingUserAccess(int32_t userId, bool isAcquire,
-    const sptr<El5FilekeyUserAccessResultInterface> &callback, uint32_t taskId)
-{
     sptr<UserAccessCallbackDeathRecipient> recipient;
     {
         std::lock_guard<std::mutex> lock(userAccessMutex_);
+        taskId = ++userAccessTaskId_;
         if (userAccessDeathRecipient_ == nullptr) {
             userAccessDeathRecipient_ = sptr<UserAccessCallbackDeathRecipient>::MakeSptr(this);
         }
         recipient = userAccessDeathRecipient_;
-        PendingUserAccess pending = { userId, isAcquire, 0, taskId, callback };
+        PendingUserAccess pending = { userId, isAcquire, taskId, callback };
         pendingUserAccess_.emplace_back(pending);
     }
-    // binder calls are executed outside userAccessMutex_ to avoid blocking other paths
-    if (callback->AsObject() == nullptr) {
-        LOG_WARN("Callback remote object is null, death notify unavailable, taskId:%{public}u.", taskId);
-    } else if (recipient == nullptr) {
-        LOG_WARN("Death recipient is null, death notify unavailable, taskId:%{public}u.", taskId);
-    } else {
+    if (callback->AsObject() != nullptr && recipient != nullptr) {
         callback->AsObject()->AddDeathRecipient(recipient);
+    } else {
+        LOG_WARN("Death notify is unavailable, taskId:%{public}u.", taskId);
     }
     El5MemoryManager::GetInstance().AddFunctionRuningNum();
-    LOG_INFO("Register pending user access, userId:%{public}d isAcquire:%{public}d taskId:%{public}u.",
-        userId, isAcquire, taskId);
+    LOG_INFO("Register pending user access, taskId:%{public}u.", taskId);
+    auto task = [this, userId, isAcquire, taskId, callback]() {
+        ProcessUserAccess(userId, isAcquire, taskId, callback);
+    };
+    PostUserAccessTask(task, taskId, 0);
+    return EFM_SUCCESS;
 }
 
 void El5FilekeyManagerService::ProcessUserAccess(int32_t userId, bool isAcquire, uint32_t taskId,
@@ -499,9 +472,6 @@ void El5FilekeyManagerService::ProcessUserAccess(int32_t userId, bool isAcquire,
     if (ret != EFM_SUCCESS) {
         LOG_ERROR("Process user access failed, userId:%{public}d isAcquire:%{public}d ret:%{public}d "
             "taskId:%{public}u.", userId, isAcquire, ret, taskId);
-    } else {
-        LOG_INFO("Process user access succeeded, userId:%{public}d isAcquire:%{public}d taskId:%{public}u.",
-            userId, isAcquire, taskId);
     }
     NotifyUserAccessResult(userId, isAcquire, ret, taskId, callback, 0);
 }
@@ -540,73 +510,63 @@ void El5FilekeyManagerService::NotifyUserAccessResult(int32_t userId, bool isAcq
     TryPostDelayedUnloadTask();
 }
 
+std::vector<El5FilekeyManagerService::PendingUserAccess> El5FilekeyManagerService::ErasePendingUserAccess(
+    const std::function<bool(const PendingUserAccess &)> &match)
+{
+    std::vector<PendingUserAccess> removed;
+    std::lock_guard<std::mutex> lock(userAccessMutex_);
+    auto it = pendingUserAccess_.begin();
+    while (it != pendingUserAccess_.end()) {
+        if (match(*it)) {
+            removed.emplace_back(std::move(*it));
+            it = pendingUserAccess_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    return removed;
+}
+
+void El5FilekeyManagerService::ReleasePendingUserAccess(const std::vector<PendingUserAccess> &removed)
+{
+    // binder calls are executed outside userAccessMutex_ to avoid blocking other paths
+    for (const auto &entry : removed) {
+        El5MemoryManager::GetInstance().DecreaseFunctionRuningNum();
+#ifdef EVENTHANDLER_ENABLE
+        if (unloadHandler_ != nullptr) {
+            unloadHandler_->RemoveTask(USER_ACCESS_TASK_PREFIX + std::to_string(entry.taskId));
+        }
+#endif
+        sptr<IRemoteObject> remoteObject = (entry.callback != nullptr) ? entry.callback->AsObject() : nullptr;
+        if (remoteObject != nullptr && userAccessDeathRecipient_ != nullptr &&
+            !IsPendingUserAccessReferencing(remoteObject)) {
+            remoteObject->RemoveDeathRecipient(userAccessDeathRecipient_);
+        }
+    }
+    if (!removed.empty()) {
+        LOG_INFO("Release pending user access, count:%{public}zu.", removed.size());
+    }
+}
+
 void El5FilekeyManagerService::RemovePendingUserAccess(const sptr<IRemoteObject> &remoteObject)
 {
     if (remoteObject == nullptr) {
         return;
     }
-    std::vector<uint32_t> removedTaskIds;
-    std::vector<sptr<IRemoteObject>> removedObjects;
-    {
-        std::lock_guard<std::mutex> lock(userAccessMutex_);
-        auto it = pendingUserAccess_.begin();
-        while (it != pendingUserAccess_.end()) {
-            if (it->callback != nullptr && it->callback->AsObject() == remoteObject) {
-                removedTaskIds.emplace_back(it->taskId);
-                if (std::find(removedObjects.begin(), removedObjects.end(), it->callback->AsObject()) ==
-                    removedObjects.end()) {
-                    removedObjects.emplace_back(it->callback->AsObject());
-                }
-                it = pendingUserAccess_.erase(it);
-            } else {
-                ++it;
-            }
-        }
-    }
-    // binder calls are executed outside userAccessMutex_ to avoid blocking other paths
-    for (const auto &object : removedObjects) {
-        if (object != nullptr && userAccessDeathRecipient_ != nullptr) {
-            object->RemoveDeathRecipient(userAccessDeathRecipient_);
-        }
-    }
-    for (uint32_t taskId : removedTaskIds) {
-        El5MemoryManager::GetInstance().DecreaseFunctionRuningNum();
-#ifdef EVENTHANDLER_ENABLE
-        if (unloadHandler_ != nullptr) {
-            unloadHandler_->RemoveTask(USER_ACCESS_TASK_PREFIX + std::to_string(taskId));
-        }
-#endif
-    }
-    if (!removedTaskIds.empty()) {
-        LOG_INFO("Remove pending user access by callback death, count:%{public}zu taskIds:%{public}zu.",
-            removedTaskIds.size(), removedTaskIds.size());
+    auto removed = ErasePendingUserAccess([&remoteObject](const PendingUserAccess &pending) {
+        return pending.callback != nullptr && pending.callback->AsObject() == remoteObject;
+    });
+    ReleasePendingUserAccess(removed);
+    if (!removed.empty()) {
         TryPostDelayedUnloadTask();
     }
 }
 
 void El5FilekeyManagerService::RemovePendingUserAccessByTaskId(uint32_t taskId)
 {
-    bool removed = false;
-    sptr<IRemoteObject> remoteObject = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(userAccessMutex_);
-        auto it = std::find_if(pendingUserAccess_.begin(), pendingUserAccess_.end(),
-            [taskId](const PendingUserAccess &pending) { return pending.taskId == taskId; });
-        if (it != pendingUserAccess_.end()) {
-            remoteObject = (it->callback != nullptr) ? it->callback->AsObject() : nullptr;
-            pendingUserAccess_.erase(it);
-            removed = true;
-        }
-    }
-    // binder calls are executed outside userAccessMutex_ to avoid blocking other paths
-    if (removed) {
-        El5MemoryManager::GetInstance().DecreaseFunctionRuningNum();
-        if (remoteObject != nullptr && userAccessDeathRecipient_ != nullptr &&
-            !IsPendingUserAccessReferencing(remoteObject)) {
-            remoteObject->RemoveDeathRecipient(userAccessDeathRecipient_);
-        }
-        LOG_INFO("Remove pending user access by taskId:%{public}u.", taskId);
-    }
+    auto removed = ErasePendingUserAccess(
+        [taskId](const PendingUserAccess &pending) { return pending.taskId == taskId; });
+    ReleasePendingUserAccess(removed);
 }
 
 bool El5FilekeyManagerService::IsPendingUserAccessReferencing(const sptr<IRemoteObject> &remoteObject)
@@ -620,31 +580,8 @@ bool El5FilekeyManagerService::IsPendingUserAccessReferencing(const sptr<IRemote
 
 void El5FilekeyManagerService::CleanupPendingUserAccess()
 {
-    std::vector<sptr<El5FilekeyUserAccessResultInterface>> callbacks;
-    std::vector<uint32_t> taskIds;
-    {
-        std::lock_guard<std::mutex> lock(userAccessMutex_);
-        for (auto &pending : pendingUserAccess_) {
-            callbacks.emplace_back(pending.callback);
-            taskIds.emplace_back(pending.taskId);
-        }
-        pendingUserAccess_.clear();
-    }
-    for (size_t i = 0; i < callbacks.size(); i++) {
-        El5MemoryManager::GetInstance().DecreaseFunctionRuningNum();
-        if (callbacks[i] != nullptr && callbacks[i]->AsObject() != nullptr &&
-            userAccessDeathRecipient_ != nullptr) {
-            callbacks[i]->AsObject()->RemoveDeathRecipient(userAccessDeathRecipient_);
-        }
-#ifdef EVENTHANDLER_ENABLE
-        if (unloadHandler_ != nullptr) {
-            unloadHandler_->RemoveTask(USER_ACCESS_TASK_PREFIX + std::to_string(taskIds[i]));
-        }
-#endif
-    }
-    if (!taskIds.empty()) {
-        LOG_INFO("Cleanup pending user access on uninit, count:%{public}zu.", taskIds.size());
-    }
+    auto removed = ErasePendingUserAccess([](const PendingUserAccess &) { return true; });
+    ReleasePendingUserAccess(removed);
 }
 
 void El5FilekeyManagerService::PostUserAccessTask(const std::function<void()> &task, uint32_t taskId,

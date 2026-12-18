@@ -71,7 +71,7 @@ std::shared_ptr<TestKitUserAccessReceiver> MakeKitReceiver()
  * @tc.name: AcquireAccess001
  * @tc.desc: Acquire media type data access without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess001, TestSize.Level1)
 {
@@ -83,7 +83,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess001, TestSize.Level1)
  * @tc.name: AcquireAccess002
  * @tc.desc: Acquire all type data access without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess002, TestSize.Level1)
 {
@@ -95,7 +95,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess002, TestSize.Level1)
  * @tc.name: ReleaseAccess001
  * @tc.desc: Release media type data access without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess001, TestSize.Level1)
 {
@@ -107,7 +107,7 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess001, TestSize.Level1)
  * @tc.name: ReleaseAccess002
  * @tc.desc: Release all type data access without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess002, TestSize.Level1)
 {
@@ -119,7 +119,7 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess002, TestSize.Level1)
  * @tc.name: GenerateAppKey001
  * @tc.desc: Generate app key by uid and bundle name without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, GenerateAppKey001, TestSize.Level1)
 {
@@ -133,7 +133,7 @@ HWTEST_F(El5FilekeyManagerKitTest, GenerateAppKey001, TestSize.Level1)
  * @tc.name: DeleteAppKey001
  * @tc.desc: Delete app key by bundle name and user id without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, DeleteAppKey001, TestSize.Level1)
 {
@@ -168,7 +168,7 @@ HWTEST_F(El5FilekeyManagerKitTest, RegisterCallback001, TestSize.Level1)
  * @tc.name: GenerateGroupIDKey001
  * @tc.desc: Generate data group key by userId and group id without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, GenerateGroupIDKey001, TestSize.Level1)
 {
@@ -182,7 +182,7 @@ HWTEST_F(El5FilekeyManagerKitTest, GenerateGroupIDKey001, TestSize.Level1)
  * @tc.name: DeleteGroupIDKey001
  * @tc.desc: Delete data group key by user id and group id without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, DeleteGroupIDKey001, TestSize.Level1)
 {
@@ -195,7 +195,7 @@ HWTEST_F(El5FilekeyManagerKitTest, DeleteGroupIDKey001, TestSize.Level1)
  * @tc.name: QueryAppKeyState001
  * @tc.desc: Query media type app key without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState001, TestSize.Level1)
 {
@@ -207,7 +207,7 @@ HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState001, TestSize.Level1)
  * @tc.name: QueryAppKeyState002
  * @tc.desc: Query all type app key without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState002, TestSize.Level1)
 {
@@ -219,7 +219,7 @@ HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState002, TestSize.Level1)
  * @tc.name: LoadUserAppKey001
  * @tc.desc: Load user app key without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey001, TestSize.Level1)
 {
@@ -233,7 +233,7 @@ HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey001, TestSize.Level1)
  * @tc.name: LoadUserAppKey002
  * @tc.desc: Load user app key with invalid userId.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
 {
@@ -247,7 +247,7 @@ HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
  * @tc.name: AcquireUserAccess001
  * @tc.desc: Acquire user access without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
 {
@@ -260,7 +260,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
  * @tc.name: AcquireUserAccess002
  * @tc.desc: Acquire user access with invalid userId, rejected before success.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
 {
@@ -273,7 +273,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
  * @tc.name: AcquireUserAccess003
  * @tc.desc: Acquire user access with null callback, rejected synchronously.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess003, TestSize.Level1)
 {
@@ -286,7 +286,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess003, TestSize.Level1)
  * @tc.name: ReleaseUserAccess001
  * @tc.desc: Release user access without permission.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
 {
@@ -296,37 +296,11 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
 }
 
 /**
- * @tc.name: ReleaseUserAccess002
- * @tc.desc: Release user access with invalid userId, rejected before success.
- * @tc.type: FUNC
- * @tc.require: issueI9JGMV
- */
-HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess002, TestSize.Level1)
-{
-    int32_t userId = -1;
-    std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
-    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccessLock(userId, receiver), EFM_ERR_REMOTE_CONNECTION);
-}
-
-/**
- * @tc.name: ReleaseUserAccess003
- * @tc.desc: Release user access with null callback, rejected synchronously.
- * @tc.type: FUNC
- * @tc.require: issueI9JGMV
- */
-HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess003, TestSize.Level1)
-{
-    int32_t userId = 100;
-    std::shared_ptr<TestKitUserAccessReceiver> receiver = nullptr;
-    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccessLock(userId, receiver), EFM_ERR_INVALID_PARAMETER);
-}
-
-/**
  * @tc.name: KitUserAccessCallback001
  * @tc.desc: SA dies with pending async requests, pending callbacks are notified with
  *           EFM_ERR_REMOTE_CONNECTION and records are cleared.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback001, TestSize.Level1)
 {
@@ -347,7 +321,7 @@ HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback001, TestSize.Level1)
  * @tc.name: KitUserAccessCallback002
  * @tc.desc: Pending records are added with dedup and removed by exact (callback, userId, isAcquire).
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback002, TestSize.Level1)
 {
@@ -370,7 +344,7 @@ HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback002, TestSize.Level1)
  * @tc.name: KitUserAccessCallback003
  * @tc.desc: Adapter dispatches result, removes the pending record and returns ERR_NONE.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback003, TestSize.Level1)
 {

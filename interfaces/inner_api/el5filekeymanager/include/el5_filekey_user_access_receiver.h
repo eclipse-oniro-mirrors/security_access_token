@@ -22,18 +22,9 @@ namespace OHOS {
 namespace Security {
 namespace AccessToken {
 /**
- * @brief Business receiver of the user access async result.
- * This is a pure C++ interface designed for business callers: it deliberately
- * diverges from the internal IDL callback design (name and shape), the IPC
- * details are fully hidden inside the el5 filekey manager sdk.
- * Business services inherit this class and bind their own request context
- * (such as the user id and the request type), then OnResult is called exactly
- * once per request with the final result:
- * - the business result of the request, or
- * - EFM_ERR_REMOTE_CONNECTION when the service dies before the result is
- *   delivered (the death notification goes through the same single entry).
- * The receiver is kept alive by shared ownership until its result is notified,
- * or the request is rejected.
+ * @brief Business receiver of the user access async result, a pure C++ interface.
+ * Business services bind their own request context (such as the user id) inside
+ * the implementation. OnResult is called exactly once per request.
  */
 class El5FilekeyUserAccessResultReceiver {
 public:

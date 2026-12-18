@@ -34,8 +34,7 @@ public:
 
     void TearDown();
 
-    // white-box helpers: El5FilekeyManagerClient declares this fixture as friend,
-    // derived HWTEST_F classes access private state through these fixture methods
+    // white-box helpers: the client declares this fixture as friend
     El5FilekeyManagerClient &GetClient()
     {
         return El5FilekeyManagerClient::GetInstance();

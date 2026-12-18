@@ -71,6 +71,8 @@ private:
         bool isAcquire;
         sptr<El5FilekeyUserAccessResultInterface> callback;
     };
+    int32_t RequestUserAccess(int32_t userId, bool isAcquire,
+        const sptr<El5FilekeyUserAccessResultInterface> &callback);
     void AddPendingUserAccessCallback(int32_t userId, bool isAcquire,
         const sptr<El5FilekeyUserAccessResultInterface> &callback);
     void RegisterSaDeathRecipient(const sptr<IRemoteObject> &remote);

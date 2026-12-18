@@ -54,7 +54,7 @@ void El5FilekeyManagerStubTest::TearDown()
  * @tc.name: OnRemoteRequest001
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_GENERATE_APP_KEY.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest001, TestSize.Level1)
 {
@@ -73,7 +73,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest001, TestSize.Level1)
  * @tc.name: OnRemoteRequest002
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_DELETE_APP_KEY.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest002, TestSize.Level1)
 {
@@ -92,7 +92,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest002, TestSize.Level1)
  * @tc.name: OnRemoteRequest003
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_ACQUIRE_ACCESS.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest003, TestSize.Level1)
 {
@@ -111,7 +111,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest003, TestSize.Level1)
  * @tc.name: OnRemoteRequest004
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_RELEASE_ACCESS.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest004, TestSize.Level1)
 {
@@ -130,7 +130,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest004, TestSize.Level1)
  * @tc.name: OnRemoteRequest008
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_SET_FILE_PATH_POLICY.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest008, TestSize.Level1)
 {
@@ -149,7 +149,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest008, TestSize.Level1)
  * @tc.name: OnRemoteRequest009
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_REGISTER_CALLBACK.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest009, TestSize.Level1)
 {
@@ -168,7 +168,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest009, TestSize.Level1)
  * @tc.name: OnRemoteRequest010
  * @tc.desc: data.ReadInterfaceToken() != El5FilekeyManagerInterface::GetDescriptor().
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest010, TestSize.Level1)
 {
@@ -188,7 +188,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest010, TestSize.Level1)
  * @tc.name: OnRemoteRequest011
  * @tc.desc: OnRemoteRequest, code < 0.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest011, TestSize.Level1)
 {
@@ -207,7 +207,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest011, TestSize.Level1)
  * @tc.name: OnRemoteRequest0012
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_GENERATE_GROUP_I_D_KEY.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0012, TestSize.Level1)
 {
@@ -226,7 +226,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0012, TestSize.Level1)
  * @tc.name: OnRemoteRequest0013
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_DELETE_GROUP_I_D_KEY.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0013, TestSize.Level1)
 {
@@ -245,7 +245,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0013, TestSize.Level1)
  * @tc.name: OnRemoteRequest0014
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_QUERY_APP_KEY_STATE.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0014, TestSize.Level1)
 {
@@ -264,7 +264,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0014, TestSize.Level1)
  * @tc.name: OnRemoteRequest0015
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_LOAD_USER_APP_KEY with valid params.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0015, TestSize.Level1)
 {
@@ -288,7 +288,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0015, TestSize.Level1)
  * @tc.name: OnRemoteRequest0016
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_LOAD_USER_APP_KEY without params.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0016, TestSize.Level1)
 {
@@ -307,7 +307,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0016, TestSize.Level1)
  * @tc.name: OnRemoteRequest0017
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_ACQUIRE_USER_ACCESS with valid params.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0017, TestSize.Level1)
 {
@@ -330,7 +330,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0017, TestSize.Level1)
  * @tc.name: OnRemoteRequest0018
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_ACQUIRE_USER_ACCESS without params.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0018, TestSize.Level1)
 {
@@ -349,7 +349,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0018, TestSize.Level1)
  * @tc.name: OnRemoteRequest0019
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_RELEASE_USER_ACCESS with valid params.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0019, TestSize.Level1)
 {
@@ -372,7 +372,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0019, TestSize.Level1)
  * @tc.name: OnRemoteRequest0020
  * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_RELEASE_USER_ACCESS without params.
  * @tc.type: FUNC
- * @tc.require: issueI9JGMV
+ * @tc.require:
  */
 HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0020, TestSize.Level1)
 {
