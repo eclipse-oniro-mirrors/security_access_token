@@ -17,29 +17,53 @@
 
 #include "el5_filekey_manager_client.h"
 #include "el5_filekey_manager_log.h"
+#include "el5_filekey_user_access_callback_interface_stub.h"
 
 namespace OHOS {
 namespace Security {
 namespace AccessToken {
-El5FilekeyUserAccessCallback::~El5FilekeyUserAccessCallback()
-{
-    El5FilekeyManagerClient::GetInstance().RemoveAllPendingUserAccessCallback(this);
-}
+namespace {
+/**
+ * @brief Internal binder stub bridging the pure business callback to the IPC callback
+ * interface. It owns the business callback by shared ownership while the request is
+ * pending, removes the pending record when the result is delivered, and forwards the
+ * result to the business callback.
+ */
+class UserAccessCallbackStub : public El5FilekeyUserAccessCallbackInterfaceStub {
+public:
+    explicit UserAccessCallbackStub(const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
+        : callback_(callback) {}
+    ~UserAccessCallbackStub() override = default;
 
-ErrCode El5FilekeyUserAccessCallback::OnAcquireUserAccessResult(int32_t userId, int32_t resultCode)
-{
-    LOG_INFO("OnAcquireUserAccessResult userId:%{public}d resultCode:%{public}d.", userId, resultCode);
-    El5FilekeyManagerClient::GetInstance().RemovePendingUserAccessCallback(this, userId, true);
-    OnAcquireResult(userId, resultCode);
-    return ERR_NONE;
-}
+    ErrCode OnAcquireUserAccessResult(int32_t userId, int32_t resultCode) override
+    {
+        LOG_INFO("OnAcquireUserAccessResult userId:%{public}d resultCode:%{public}d.", userId, resultCode);
+        El5FilekeyManagerClient::GetInstance().RemovePendingUserAccessCallback(this, userId, true);
+        if (callback_ != nullptr) {
+            callback_->OnAcquireResult(userId, resultCode);
+        }
+        return ERR_NONE;
+    }
 
-ErrCode El5FilekeyUserAccessCallback::OnReleaseUserAccessResult(int32_t userId, int32_t resultCode)
+    ErrCode OnReleaseUserAccessResult(int32_t userId, int32_t resultCode) override
+    {
+        LOG_INFO("OnReleaseUserAccessResult userId:%{public}d resultCode:%{public}d.", userId, resultCode);
+        El5FilekeyManagerClient::GetInstance().RemovePendingUserAccessCallback(this, userId, false);
+        if (callback_ != nullptr) {
+            callback_->OnReleaseResult(userId, resultCode);
+        }
+        return ERR_NONE;
+    }
+
+private:
+    std::shared_ptr<El5FilekeyUserAccessCallback> callback_;
+};
+} // namespace
+
+sptr<El5FilekeyUserAccessCallbackInterface> CreateUserAccessCallbackStub(
+    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
 {
-    LOG_INFO("OnReleaseUserAccessResult userId:%{public}d resultCode:%{public}d.", userId, resultCode);
-    El5FilekeyManagerClient::GetInstance().RemovePendingUserAccessCallback(this, userId, false);
-    OnReleaseResult(userId, resultCode);
-    return ERR_NONE;
+    return sptr<UserAccessCallbackStub>::MakeSptr(callback);
 }
 }  // namespace AccessToken
 }  // namespace Security

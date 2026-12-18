@@ -16,33 +16,25 @@
 #ifndef EL5_FILEKEY_USER_ACCESS_CALLBACK_H
 #define EL5_FILEKEY_USER_ACCESS_CALLBACK_H
 
-#include "el5_filekey_user_access_callback_interface_stub.h"
+#include <memory>
 
 namespace OHOS {
 namespace Security {
 namespace AccessToken {
 /**
- * @brief Base class of the user access async result callback.
+ * @brief Business callback of the user access async result.
+ * This is a pure C++ interface: it is not necessarily an IPC object, and the
+ * IPC details are fully hidden inside the el5 filekey manager sdk.
  * Business services should inherit this class and implement OnAcquireResult
  * and OnReleaseResult to receive the async results of AcquireUserAccess and
  * ReleaseUserAccess.
- * When the el5 filekey manager service dies before the result is delivered,
- * the pending request of this callback will be notified with
- * EFM_ERR_REMOTE_CONNECTION (no new error code is introduced).
+ * The callback is kept alive by shared ownership until its result is delivered
+ * (including the EFM_ERR_REMOTE_CONNECTION fallback when the service dies
+ * before the result is delivered), or the request is rejected.
  */
-class El5FilekeyUserAccessCallback : public El5FilekeyUserAccessCallbackInterfaceStub {
+class El5FilekeyUserAccessCallback {
 public:
-    El5FilekeyUserAccessCallback() = default;
-    ~El5FilekeyUserAccessCallback() override;
-
-    /**
-     * @brief Dispatch the acquire result, remove pending record, then call OnAcquireResult.
-     */
-    ErrCode OnAcquireUserAccessResult(int32_t userId, int32_t resultCode) override;
-    /**
-     * @brief Dispatch the release result, remove pending record, then call OnReleaseResult.
-     */
-    ErrCode OnReleaseUserAccessResult(int32_t userId, int32_t resultCode) override;
+    virtual ~El5FilekeyUserAccessCallback() = default;
 
     /**
      * @brief Called with the async result of AcquireUserAccess.

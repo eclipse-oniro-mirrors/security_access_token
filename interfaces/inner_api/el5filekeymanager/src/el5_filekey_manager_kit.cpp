@@ -70,12 +70,14 @@ int32_t El5FilekeyManagerKit::LoadUserAppKey(int32_t userId, const LoadOption &o
     return El5FilekeyManagerClient::GetInstance().LoadUserAppKey(userId, option);
 }
 
-int32_t El5FilekeyManagerKit::AcquireUserAccess(int32_t userId, const sptr<El5FilekeyUserAccessCallback> &callback)
+int32_t El5FilekeyManagerKit::AcquireUserAccess(int32_t userId,
+    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
 {
     return El5FilekeyManagerClient::GetInstance().AcquireUserAccess(userId, callback);
 }
 
-int32_t El5FilekeyManagerKit::ReleaseUserAccess(int32_t userId, const sptr<El5FilekeyUserAccessCallback> &callback)
+int32_t El5FilekeyManagerKit::ReleaseUserAccess(int32_t userId,
+    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
 {
     return El5FilekeyManagerClient::GetInstance().ReleaseUserAccess(userId, callback);
 }

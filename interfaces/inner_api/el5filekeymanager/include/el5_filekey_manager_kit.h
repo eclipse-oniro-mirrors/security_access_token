@@ -16,6 +16,7 @@
 #ifndef EL5_FILEKEY_MANAGER_KIT_H
 #define EL5_FILEKEY_MANAGER_KIT_H
 
+#include <memory>
 #include <string>
 
 #include "data_lock_type.h"
@@ -116,15 +117,19 @@ public:
      * is accepted (caller validation and parameter validation are synchronous),
      * and the result is delivered by the callback asynchronously. If the callback
      * delivery fails on IPC, the service retries before giving up.
-     * If the service dies before the result is delivered, the pending callback is
-     * notified with EFM_ERR_REMOTE_CONNECTION.
+     * The business callback is a pure C++ interface held by shared ownership: it is
+     * not necessarily an IPC object, the IPC details are hidden inside the sdk, and
+     * it is kept alive until its result is delivered. If the service dies before the
+     * result is delivered, the pending callback is notified with
+     * EFM_ERR_REMOTE_CONNECTION.
      * Note: if the EL5 policy is not enabled, the callback gets success
      * without actually holding the lock.
      * @param userId The user id
      * @param callback The async result callback, see El5FilekeyUserAccessCallback
      * @return error code for the request acceptance, see el5_filekey_manager_error.h
      */
-    static int32_t AcquireUserAccess(int32_t userId, const sptr<El5FilekeyUserAccessCallback> &callback);
+    static int32_t AcquireUserAccess(int32_t userId,
+        const std::shared_ptr<El5FilekeyUserAccessCallback> &callback);
     /**
      * @brief Release the access lock of the specified user's app keys asynchronously.
      * After the lock is released, the app keys of the user can be unloaded.
@@ -134,15 +139,19 @@ public:
      * is accepted (caller validation and parameter validation are synchronous),
      * and the result is delivered by the callback asynchronously. If the callback
      * delivery fails on IPC, the service retries before giving up.
-     * If the service dies before the result is delivered, the pending callback is
-     * notified with EFM_ERR_REMOTE_CONNECTION.
+     * The business callback is a pure C++ interface held by shared ownership: it is
+     * not necessarily an IPC object, the IPC details are hidden inside the sdk, and
+     * it is kept alive until its result is delivered. If the service dies before the
+     * result is delivered, the pending callback is notified with
+     * EFM_ERR_REMOTE_CONNECTION.
      * Note: if the EL5 policy is not enabled, the callback gets success
      * without actually releasing the lock.
      * @param userId The user id
      * @param callback The async result callback, see El5FilekeyUserAccessCallback
      * @return error code for the request acceptance, see el5_filekey_manager_error.h
      */
-    static int32_t ReleaseUserAccess(int32_t userId, const sptr<El5FilekeyUserAccessCallback> &callback);
+    static int32_t ReleaseUserAccess(int32_t userId,
+        const std::shared_ptr<El5FilekeyUserAccessCallback> &callback);
 };
 }  // namespace AccessToken
 }  // namespace Security

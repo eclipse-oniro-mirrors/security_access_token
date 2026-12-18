@@ -72,6 +72,11 @@ public:
     int32_t lastUserId_ = -1;
 };
 
+std::shared_ptr<TestKitUserAccessCallback> MakeKitCallback()
+{
+    return std::make_shared<TestKitUserAccessCallback>();
+}
+
 /**
  * @tc.name: AcquireAccess001
  * @tc.desc: Acquire media type data access without permission.
@@ -257,7 +262,7 @@ HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
 {
     int32_t userId = 100;
-    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
     ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
 }
 
@@ -270,7 +275,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
 {
     int32_t userId = -1;
-    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
     ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
 }
 
@@ -283,7 +288,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess003, TestSize.Level1)
 {
     int32_t userId = 100;
-    OHOS::sptr<TestKitUserAccessCallback> callback = nullptr;
+    std::shared_ptr<TestKitUserAccessCallback> callback = nullptr;
     ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
 }
 
@@ -296,7 +301,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess003, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
 {
     int32_t userId = 100;
-    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
     ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
 }
 
@@ -309,7 +314,7 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess002, TestSize.Level1)
 {
     int32_t userId = -1;
-    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
     ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
 }
 
@@ -322,7 +327,7 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess002, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess003, TestSize.Level1)
 {
     int32_t userId = 100;
-    OHOS::sptr<TestKitUserAccessCallback> callback = nullptr;
+    std::shared_ptr<TestKitUserAccessCallback> callback = nullptr;
     ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
 }
 
@@ -335,9 +340,11 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess003, TestSize.Level1)
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback001, TestSize.Level1)
 {
-    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
-    AddPendingUserAccess(100, true, callback);
-    AddPendingUserAccess(101, false, callback);
+    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
+    OHOS::sptr<El5FilekeyUserAccessCallbackInterface> stub =
+        CreateUserAccessCallbackStub(callback);
+    AddPendingUserAccess(100, true, stub);
+    AddPendingUserAccess(101, false, stub);
     ASSERT_EQ(GetPendingUserAccessCount(), 2);
 
     TriggerSaDied();
@@ -356,15 +363,16 @@ HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback001, TestSize.Level1)
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback002, TestSize.Level1)
 {
-    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
-    AddPendingUserAccess(100, true, callback);
-    AddPendingUserAccess(100, true, callback); // dedup
-    AddPendingUserAccess(101, true, callback);
+    OHOS::sptr<El5FilekeyUserAccessCallbackInterface> stub =
+        CreateUserAccessCallbackStub(MakeKitCallback());
+    AddPendingUserAccess(100, true, stub);
+    AddPendingUserAccess(100, true, stub); // dedup
+    AddPendingUserAccess(101, true, stub);
     ASSERT_EQ(GetPendingUserAccessCount(), 2);
 
-    GetClient().RemovePendingUserAccessCallback(callback, 100, true);
+    GetClient().RemovePendingUserAccessCallback(stub.GetRefPtr(), 100, true);
     ASSERT_EQ(GetPendingUserAccessCount(), 1);
-    GetClient().RemovePendingUserAccessCallback(callback, 101, true);
+    GetClient().RemovePendingUserAccessCallback(stub.GetRefPtr(), 101, true);
     ASSERT_EQ(GetPendingUserAccessCount(), 0);
 }
 
@@ -376,11 +384,13 @@ HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback002, TestSize.Level1)
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback003, TestSize.Level1)
 {
-    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
-    AddPendingUserAccess(100, true, callback);
+    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
+    OHOS::sptr<El5FilekeyUserAccessCallbackInterface> stub =
+        CreateUserAccessCallbackStub(callback);
+    AddPendingUserAccess(100, true, stub);
     ASSERT_EQ(GetPendingUserAccessCount(), 1);
 
-    OHOS::ErrCode ret = callback->OnAcquireUserAccessResult(100, EFM_SUCCESS);
+    OHOS::ErrCode ret = stub->OnAcquireUserAccessResult(100, EFM_SUCCESS);
     ASSERT_EQ(ret, OHOS::ERR_NONE);
     ASSERT_EQ(callback->acquireCount_, 1);
     ASSERT_EQ(callback->lastAcquireResult_, EFM_SUCCESS);
@@ -388,20 +398,3 @@ HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback003, TestSize.Level1)
     ASSERT_EQ(GetPendingUserAccessCount(), 0);
 }
 
-/**
- * @tc.name: KitUserAccessCallback004
- * @tc.desc: RemoveAllPendingUserAccessCallback removes all pending records of the callback
- *           object (invoked by the adapter destructor).
- * @tc.type: FUNC
- * @tc.require: issueI9JGMV
- */
-HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback004, TestSize.Level1)
-{
-    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
-    AddPendingUserAccess(100, true, callback);
-    AddPendingUserAccess(101, false, callback);
-    ASSERT_EQ(GetPendingUserAccessCount(), 2);
-
-    GetClient().RemoveAllPendingUserAccessCallback(callback.GetRefPtr());
-    ASSERT_EQ(GetPendingUserAccessCount(), 0);
-}

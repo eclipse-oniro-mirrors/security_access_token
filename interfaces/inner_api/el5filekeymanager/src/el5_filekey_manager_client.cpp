@@ -128,41 +128,51 @@ int32_t El5FilekeyManagerClient::LoadUserAppKey(int32_t userId, const LoadOption
 }
 
 int32_t El5FilekeyManagerClient::AcquireUserAccess(int32_t userId,
-    const sptr<El5FilekeyUserAccessCallbackInterface> &callback)
+    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
 {
     if (callback == nullptr) {
         LOG_ERROR("Callback is null.");
         return EFM_ERR_INVALID_PARAMETER;
     }
+    sptr<El5FilekeyUserAccessCallbackInterface> stub = CreateUserAccessCallbackStub(callback);
+    if (stub == nullptr) {
+        LOG_ERROR("Create callback stub failed.");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
     // register the pending record before sending the request, so that a callback delivered
     // before the request reply can still find and remove the record
-    AddPendingUserAccessCallback(userId, true, callback);
+    AddPendingUserAccessCallback(userId, true, stub);
     std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
-        return proxy->AcquireUserAccess(userId, callback);
+        return proxy->AcquireUserAccess(userId, stub);
     };
     int32_t ret = CallProxyWithRetry(func, __FUNCTION__);
     if (ret != EFM_SUCCESS) {
-        RemovePendingUserAccessCallback(callback, userId, true);
+        RemovePendingUserAccessCallback(stub, userId, true);
     }
     return ret;
 }
 
 int32_t El5FilekeyManagerClient::ReleaseUserAccess(int32_t userId,
-    const sptr<El5FilekeyUserAccessCallbackInterface> &callback)
+    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
 {
     if (callback == nullptr) {
         LOG_ERROR("Callback is null.");
         return EFM_ERR_INVALID_PARAMETER;
     }
+    sptr<El5FilekeyUserAccessCallbackInterface> stub = CreateUserAccessCallbackStub(callback);
+    if (stub == nullptr) {
+        LOG_ERROR("Create callback stub failed.");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
     // register the pending record before sending the request, so that a callback delivered
     // before the request reply can still find and remove the record
-    AddPendingUserAccessCallback(userId, false, callback);
+    AddPendingUserAccessCallback(userId, false, stub);
     std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
-        return proxy->ReleaseUserAccess(userId, callback);
+        return proxy->ReleaseUserAccess(userId, stub);
     };
     int32_t ret = CallProxyWithRetry(func, __FUNCTION__);
     if (ret != EFM_SUCCESS) {
-        RemovePendingUserAccessCallback(callback, userId, false);
+        RemovePendingUserAccessCallback(stub, userId, false);
     }
     return ret;
 }
@@ -204,26 +214,6 @@ void El5FilekeyManagerClient::RemovePendingUserAccessCallback(El5FilekeyUserAcce
     }
     // removed records are destroyed outside pendingUserAccessMutex_, a last-reference callback
     // destructor would re-enter the client and must not deadlock on the non-recursive mutex
-}
-
-void El5FilekeyManagerClient::RemoveAllPendingUserAccessCallback(El5FilekeyUserAccessCallbackInterface *callback)
-{
-    if (callback == nullptr) {
-        return;
-    }
-    std::vector<PendingUserAccessCallback> removed;
-    {
-        std::lock_guard<std::mutex> lock(pendingUserAccessMutex_);
-        auto it = pendingUserAccessCallbacks_.begin();
-        while (it != pendingUserAccessCallbacks_.end()) {
-            if (it->callback.GetRefPtr() == callback) {
-                removed.emplace_back(std::move(*it));
-                it = pendingUserAccessCallbacks_.erase(it);
-            } else {
-                ++it;
-            }
-        }
-    }
 }
 
 void El5FilekeyManagerClient::RegisterSaDeathRecipient(const sptr<IRemoteObject> &remote)

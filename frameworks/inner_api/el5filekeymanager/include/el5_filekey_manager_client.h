@@ -18,8 +18,10 @@
 
 #include "el5_filekey_manager_interface.h"
 #include "el5_filekey_manager_types.h"
+#include "el5_filekey_user_access_callback.h"
 
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -28,6 +30,12 @@ namespace Security {
 namespace AccessToken {
 class El5FilekeyManagerKitTest;
 constexpr int32_t DEFAULT_SA_REQUEST_RETRY_TIMES = 1;
+/**
+ * @brief Create the internal IPC callback stub bridging the pure business callback.
+ * Internal use by the sdk, business code does not need this.
+ */
+sptr<El5FilekeyUserAccessCallbackInterface> CreateUserAccessCallbackStub(
+    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback);
 class El5FilekeyManagerClient {
 public:
     static El5FilekeyManagerClient &GetInstance();
@@ -43,19 +51,14 @@ public:
     int32_t DeleteGroupIDKey(uint32_t uid, const std::string &groupID);
     int32_t QueryAppKeyState(DataLockType type);
     int32_t LoadUserAppKey(int32_t userId, const LoadOption &option);
-    int32_t AcquireUserAccess(int32_t userId, const sptr<El5FilekeyUserAccessCallbackInterface> &callback);
-    int32_t ReleaseUserAccess(int32_t userId, const sptr<El5FilekeyUserAccessCallbackInterface> &callback);
+    int32_t AcquireUserAccess(int32_t userId, const std::shared_ptr<El5FilekeyUserAccessCallback> &callback);
+    int32_t ReleaseUserAccess(int32_t userId, const std::shared_ptr<El5FilekeyUserAccessCallback> &callback);
     /**
-     * @brief Remove the pending async record of the callback by (callback, userId, isAcquire),
-     * invoked by El5FilekeyUserAccessCallback when the result is delivered.
+     * @brief Remove the pending async record of the callback stub by (stub, userId, isAcquire),
+     * invoked by the internal callback stub when the result is delivered.
      */
     void RemovePendingUserAccessCallback(El5FilekeyUserAccessCallbackInterface *callback, int32_t userId,
         bool isAcquire);
-    /**
-     * @brief Remove all pending async records of the callback object,
-     * invoked by the El5FilekeyUserAccessCallback destructor.
-     */
-    void RemoveAllPendingUserAccessCallback(El5FilekeyUserAccessCallbackInterface *callback);
     int32_t CallProxyWithRetry(const std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> &func,
         const char *funcName, int32_t retryTimes = DEFAULT_SA_REQUEST_RETRY_TIMES);
     bool IsRequestNeedRetry(int32_t ret);
