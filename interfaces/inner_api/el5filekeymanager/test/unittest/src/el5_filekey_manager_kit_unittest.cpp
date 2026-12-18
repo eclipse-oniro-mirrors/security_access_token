@@ -50,31 +50,21 @@ public:
     }
 };
 
-class TestKitUserAccessCallback : public El5FilekeyUserAccessCallback {
+class TestKitUserAccessReceiver : public El5FilekeyUserAccessResultReceiver {
 public:
-    void OnAcquireResult(int32_t userId, int32_t resultCode) override
+    void OnResult(int32_t resultCode) override
     {
-        acquireCount_++;
-        lastAcquireResult_ = resultCode;
-        lastUserId_ = userId;
+        invokeCount_++;
+        lastResult_ = resultCode;
     }
 
-    void OnReleaseResult(int32_t userId, int32_t resultCode) override
-    {
-        releaseCount_++;
-        lastReleaseResult_ = resultCode;
-    }
-
-    int32_t acquireCount_ = 0;
-    int32_t releaseCount_ = 0;
-    int32_t lastAcquireResult_ = -1;
-    int32_t lastReleaseResult_ = -1;
-    int32_t lastUserId_ = -1;
+    int32_t invokeCount_ = 0;
+    int32_t lastResult_ = -1;
 };
 
-std::shared_ptr<TestKitUserAccessCallback> MakeKitCallback()
+std::shared_ptr<TestKitUserAccessReceiver> MakeKitReceiver()
 {
-    return std::make_shared<TestKitUserAccessCallback>();
+    return std::make_shared<TestKitUserAccessReceiver>();
 }
 
 /**
@@ -262,8 +252,8 @@ HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
 {
     int32_t userId = 100;
-    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
-    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
+    std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
+    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccessLock(userId, receiver), EFM_ERR_REMOTE_CONNECTION);
 }
 
 /**
@@ -275,8 +265,8 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
 {
     int32_t userId = -1;
-    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
-    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
+    std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
+    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccessLock(userId, receiver), EFM_ERR_REMOTE_CONNECTION);
 }
 
 /**
@@ -288,8 +278,8 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess003, TestSize.Level1)
 {
     int32_t userId = 100;
-    std::shared_ptr<TestKitUserAccessCallback> callback = nullptr;
-    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
+    std::shared_ptr<TestKitUserAccessReceiver> receiver = nullptr;
+    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccessLock(userId, receiver), EFM_ERR_INVALID_PARAMETER);
 }
 
 /**
@@ -301,8 +291,8 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess003, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
 {
     int32_t userId = 100;
-    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
-    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
+    std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
+    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccessLock(userId, receiver), EFM_ERR_REMOTE_CONNECTION);
 }
 
 /**
@@ -314,8 +304,8 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess002, TestSize.Level1)
 {
     int32_t userId = -1;
-    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
-    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
+    std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
+    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccessLock(userId, receiver), EFM_ERR_REMOTE_CONNECTION);
 }
 
 /**
@@ -327,8 +317,8 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess002, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess003, TestSize.Level1)
 {
     int32_t userId = 100;
-    std::shared_ptr<TestKitUserAccessCallback> callback = nullptr;
-    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
+    std::shared_ptr<TestKitUserAccessReceiver> receiver = nullptr;
+    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccessLock(userId, receiver), EFM_ERR_INVALID_PARAMETER);
 }
 
 /**
@@ -340,19 +330,17 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess003, TestSize.Level1)
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback001, TestSize.Level1)
 {
-    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
-    OHOS::sptr<El5FilekeyUserAccessCallbackInterface> stub =
-        CreateUserAccessCallbackStub(callback);
+    std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
+    OHOS::sptr<El5FilekeyUserAccessResultInterface> stub =
+        CreateUserAccessResultStub(receiver);
     AddPendingUserAccess(100, true, stub);
     AddPendingUserAccess(101, false, stub);
     ASSERT_EQ(GetPendingUserAccessCount(), 2);
 
     TriggerSaDied();
     ASSERT_EQ(GetPendingUserAccessCount(), 0);
-    ASSERT_EQ(callback->acquireCount_, 1);
-    ASSERT_EQ(callback->releaseCount_, 1);
-    ASSERT_EQ(callback->lastAcquireResult_, EFM_ERR_REMOTE_CONNECTION);
-    ASSERT_EQ(callback->lastReleaseResult_, EFM_ERR_REMOTE_CONNECTION);
+    ASSERT_EQ(receiver->invokeCount_, 2);
+    ASSERT_EQ(receiver->lastResult_, EFM_ERR_REMOTE_CONNECTION);
 }
 
 /**
@@ -363,16 +351,18 @@ HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback001, TestSize.Level1)
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback002, TestSize.Level1)
 {
-    OHOS::sptr<El5FilekeyUserAccessCallbackInterface> stub =
-        CreateUserAccessCallbackStub(MakeKitCallback());
-    AddPendingUserAccess(100, true, stub);
-    AddPendingUserAccess(100, true, stub); // dedup
-    AddPendingUserAccess(101, true, stub);
+    // one stub per request, the stub pointer is the unique pending key
+    OHOS::sptr<El5FilekeyUserAccessResultInterface> stub1 =
+        CreateUserAccessResultStub(MakeKitReceiver());
+    OHOS::sptr<El5FilekeyUserAccessResultInterface> stub2 =
+        CreateUserAccessResultStub(MakeKitReceiver());
+    AddPendingUserAccess(100, true, stub1);
+    AddPendingUserAccess(101, false, stub2);
     ASSERT_EQ(GetPendingUserAccessCount(), 2);
 
-    GetClient().RemovePendingUserAccessCallback(stub.GetRefPtr(), 100, true);
+    GetClient().RemovePendingUserAccessCallback(stub1.GetRefPtr());
     ASSERT_EQ(GetPendingUserAccessCount(), 1);
-    GetClient().RemovePendingUserAccessCallback(stub.GetRefPtr(), 101, true);
+    GetClient().RemovePendingUserAccessCallback(stub2.GetRefPtr());
     ASSERT_EQ(GetPendingUserAccessCount(), 0);
 }
 
@@ -384,17 +374,21 @@ HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback002, TestSize.Level1)
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback003, TestSize.Level1)
 {
-    std::shared_ptr<TestKitUserAccessCallback> callback = MakeKitCallback();
-    OHOS::sptr<El5FilekeyUserAccessCallbackInterface> stub =
-        CreateUserAccessCallbackStub(callback);
+    std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
+    OHOS::sptr<El5FilekeyUserAccessResultInterface> stub =
+        CreateUserAccessResultStub(receiver);
     AddPendingUserAccess(100, true, stub);
     ASSERT_EQ(GetPendingUserAccessCount(), 1);
 
-    OHOS::ErrCode ret = stub->OnAcquireUserAccessResult(100, EFM_SUCCESS);
+    OHOS::ErrCode ret = stub->OnResult(EFM_SUCCESS);
     ASSERT_EQ(ret, OHOS::ERR_NONE);
-    ASSERT_EQ(callback->acquireCount_, 1);
-    ASSERT_EQ(callback->lastAcquireResult_, EFM_SUCCESS);
-    ASSERT_EQ(callback->lastUserId_, 100);
+    ASSERT_EQ(receiver->invokeCount_, 1);
+    ASSERT_EQ(receiver->lastResult_, EFM_SUCCESS);
     ASSERT_EQ(GetPendingUserAccessCount(), 0);
+
+    // notification is invoked at most once: late duplicates are ignored
+    ASSERT_EQ(stub->OnResult(EFM_ERR_REMOTE_CONNECTION), OHOS::ERR_NONE);
+    ASSERT_EQ(receiver->invokeCount_, 1);
+    ASSERT_EQ(receiver->lastResult_, EFM_SUCCESS);
 }
 

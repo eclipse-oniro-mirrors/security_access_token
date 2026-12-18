@@ -19,20 +19,15 @@
 #include "accesstoken_kit.h"
 #include "el5_filekey_callback_interface_stub.h"
 #include "el5_filekey_manager_error.h"
-#include "el5_filekey_user_access_callback_interface_stub.h"
+#include "el5_filekey_user_access_result_interface_stub.h"
 #include "token_setproc.h"
 
 using namespace testing::ext;
 using namespace OHOS::Security::AccessToken;
 
-class TestUserAccessStubCallback : public El5FilekeyUserAccessCallbackInterfaceStub {
+class TestUserAccessStubCallback : public El5FilekeyUserAccessResultInterfaceStub {
 public:
-    OHOS::ErrCode OnAcquireUserAccessResult(int32_t userId, int32_t resultCode) override
-    {
-        return OHOS::ERR_NONE;
-    }
-
-    OHOS::ErrCode OnReleaseUserAccessResult(int32_t userId, int32_t resultCode) override
+    OHOS::ErrCode OnResult(int32_t resultCode) override
     {
         return OHOS::ERR_NONE;
     }

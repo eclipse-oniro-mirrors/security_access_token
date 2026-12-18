@@ -21,7 +21,7 @@
 #include "accesstoken_kit.h"
 #include "el5_filekey_callback_interface_stub.h"
 #include "el5_filekey_manager_error.h"
-#include "el5_filekey_user_access_callback_interface_stub.h"
+#include "el5_filekey_user_access_result_interface_stub.h"
 #include "el5_test_common.h"
 #include "mock_ipc.h"
 #include "sys_binder.h"
@@ -167,17 +167,11 @@ private:
     int32_t userAccessRet_ = EFM_SUCCESS;
 };
 
-class TestUserAccessCallback : public El5FilekeyUserAccessCallbackInterfaceStub {
+class TestUserAccessCallback : public El5FilekeyUserAccessResultInterfaceStub {
 public:
-    OHOS::ErrCode OnAcquireUserAccessResult(int32_t userId, int32_t resultCode) override
+    OHOS::ErrCode OnResult(int32_t resultCode) override
     {
-        RecordResult(userId, resultCode);
-        return ConsumeSimulateFail();
-    }
-
-    OHOS::ErrCode OnReleaseUserAccessResult(int32_t userId, int32_t resultCode) override
-    {
-        RecordResult(userId, resultCode);
+        RecordResult(resultCode);
         return ConsumeSimulateFail();
     }
 
@@ -213,11 +207,10 @@ public:
     }
 
 private:
-    void RecordResult(int32_t userId, int32_t resultCode)
+    void RecordResult(int32_t resultCode)
     {
         std::lock_guard<std::mutex> lock(mutex_);
         invokeCount_++;
-        lastUserId_ = userId;
         lastResult_ = resultCode;
         cv_.notify_all();
     }
@@ -237,7 +230,6 @@ private:
     int32_t invokeCount_ = 0;
     int32_t simulateFailCount_ = 0;
     int32_t simulateFailErr_ = SENDREQ_FAIL_ERR_TEST;
-    int32_t lastUserId_ = -1;
     int32_t lastResult_ = -1;
 };
 

@@ -17,7 +17,7 @@ package OHOS.Security.AccessToken;
 import data_lock_type;
 import el5_filekey_common_idl;
 import El5FilekeyCallbackInterface;
-import El5FilekeyUserAccessCallbackInterface;
+import El5FilekeyUserAccessResultInterface;
 option_stub_hooks on;
 
 interface OHOS.Security.AccessToken.El5FilekeyManagerInterface{
@@ -31,6 +31,6 @@ interface OHOS.Security.AccessToken.El5FilekeyManagerInterface{
     void DeleteGroupIDKey([in] unsigned int uid, [in] String groupID);
     void QueryAppKeyState([in] DataLockType type);
     void LoadUserAppKey([in] int userId, [in] LoadOptionIdl loadOption);
-    void AcquireUserAccess([in] int userId, [in] El5FilekeyUserAccessCallbackInterface cb);
-    void ReleaseUserAccess([in] int userId, [in] El5FilekeyUserAccessCallbackInterface cb);
+    void AcquireUserAccess([in] int userId, [in] El5FilekeyUserAccessResultInterface cb);
+    void ReleaseUserAccess([in] int userId, [in] El5FilekeyUserAccessResultInterface cb);
 }

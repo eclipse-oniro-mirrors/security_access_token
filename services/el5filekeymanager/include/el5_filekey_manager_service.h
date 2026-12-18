@@ -56,9 +56,9 @@ public:
     int32_t QueryAppKeyState(DataLockType type) override;
     int32_t LoadUserAppKey(int32_t userId, const LoadOptionIdl &option) override;
     int32_t AcquireUserAccess(int32_t userId,
-        const sptr<El5FilekeyUserAccessCallbackInterface> &callback) override;
+        const sptr<El5FilekeyUserAccessResultInterface> &callback) override;
     int32_t ReleaseUserAccess(int32_t userId,
-        const sptr<El5FilekeyUserAccessCallbackInterface> &callback) override;
+        const sptr<El5FilekeyUserAccessResultInterface> &callback) override;
 
     void OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId);
     int32_t SetPolicyScreenLocked();
@@ -77,7 +77,7 @@ private:
         bool isAcquire;
         int32_t retryCount;
         uint32_t taskId;
-        sptr<El5FilekeyUserAccessCallbackInterface> callback;
+        sptr<El5FilekeyUserAccessResultInterface> callback;
     };
     class UserAccessCallbackDeathRecipient;
 
@@ -89,11 +89,11 @@ private:
     bool VerifyHapCallingProcess(int32_t userId, const std::string &validCaller, const AccessTokenID &callerTokenId);
     bool IsCallbackRetryWorthy(int32_t ret);
     void RegisterPendingUserAccess(int32_t userId, bool isAcquire,
-        const sptr<El5FilekeyUserAccessCallbackInterface> &callback, uint32_t taskId);
+        const sptr<El5FilekeyUserAccessResultInterface> &callback, uint32_t taskId);
     void ProcessUserAccess(int32_t userId, bool isAcquire, uint32_t taskId,
-        const sptr<El5FilekeyUserAccessCallbackInterface> &callback);
+        const sptr<El5FilekeyUserAccessResultInterface> &callback);
     void NotifyUserAccessResult(int32_t userId, bool isAcquire, int32_t resultCode, uint32_t taskId,
-        const sptr<El5FilekeyUserAccessCallbackInterface> &callback, int32_t retryCount);
+        const sptr<El5FilekeyUserAccessResultInterface> &callback, int32_t retryCount);
     void RemovePendingUserAccess(const sptr<IRemoteObject> &remoteObject);
     void RemovePendingUserAccessByTaskId(uint32_t taskId);
     bool IsPendingUserAccessReferencing(const sptr<IRemoteObject> &remoteObject);

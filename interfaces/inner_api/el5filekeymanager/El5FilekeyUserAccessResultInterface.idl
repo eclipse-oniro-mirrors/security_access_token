@@ -13,7 +13,6 @@
  * limitations under the License.
  */
 
-[callback] interface OHOS.Security.AccessToken.El5FilekeyUserAccessCallbackInterface{
-    void OnAcquireUserAccessResult([in] int userId, [in] int resultCode);
-    void OnReleaseUserAccessResult([in] int userId, [in] int resultCode);
+[callback] interface OHOS.Security.AccessToken.El5FilekeyUserAccessResultInterface{
+    void OnResult([in] int resultCode);
 }

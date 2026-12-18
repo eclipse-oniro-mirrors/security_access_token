@@ -42,7 +42,7 @@ public:
     }
 
     void AddPendingUserAccess(int32_t userId, bool isAcquire,
-        const sptr<El5FilekeyUserAccessCallbackInterface> &callback)
+        const sptr<El5FilekeyUserAccessResultInterface> &callback)
     {
         GetClient().AddPendingUserAccessCallback(userId, isAcquire, callback);
     }

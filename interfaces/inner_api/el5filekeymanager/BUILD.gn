@@ -19,7 +19,7 @@ idl_gen_interface("el5_filekey_manager_interface") {
   sources = [ "El5FilekeyManagerInterface.idl" ]
   sources_callback = [
     "El5FilekeyCallbackInterface.idl",
-    "El5FilekeyUserAccessCallbackInterface.idl",
+    "El5FilekeyUserAccessResultInterface.idl",
   ]
   sources_common = [
     "data_lock_type.idl",
@@ -48,6 +48,7 @@ ohos_source_set("el5_filekey_manager_proxy") {
   output_values = get_target_outputs(":el5_filekey_manager_interface")
   sources = []
   sources += filter_include(output_values, [ "*callback_interface_stub.cpp" ])
+  sources += filter_include(output_values, [ "*result_interface_stub.cpp" ])
   sources += filter_include(output_values, [ "*manager_interface_proxy.cpp" ])
   sources += filter_include(output_values, [ "*el5_filekey_common_idl.cpp" ])
   public_configs = [ ":efm_innerkits" ]
@@ -70,6 +71,7 @@ ohos_source_set("el5_filekey_manager_stub") {
   output_values = get_target_outputs(":el5_filekey_manager_interface")
   sources = []
   sources += filter_include(output_values, [ "*callback_interface_proxy.cpp" ])
+  sources += filter_include(output_values, [ "*result_interface_proxy.cpp" ])
   sources += filter_include(output_values, [ "*manager_interface_stub.cpp" ])
   sources += filter_include(output_values, [ "*el5_filekey_common_idl.cpp" ])
   public_configs = [ ":efm_innerkits" ]
@@ -110,7 +112,7 @@ ohos_shared_library("el5_filekey_manager_sdk") {
     "src/app_key_info.cpp",
     "src/el5_filekey_manager_client.cpp",
     "src/el5_filekey_manager_kit.cpp",
-    "src/el5_filekey_user_access_callback.cpp",
+    "src/el5_filekey_user_access_receiver.cpp",
   ]
 
   deps = [ ":el5_filekey_manager_proxy" ]

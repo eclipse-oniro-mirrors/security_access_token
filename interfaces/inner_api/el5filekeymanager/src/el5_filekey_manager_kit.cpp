@@ -16,6 +16,7 @@
 #include "el5_filekey_manager_kit.h"
 
 #include "el5_filekey_manager_client.h"
+#include "el5_filekey_manager_error.h"
 
 namespace OHOS {
 namespace Security {
@@ -70,15 +71,29 @@ int32_t El5FilekeyManagerKit::LoadUserAppKey(int32_t userId, const LoadOption &o
     return El5FilekeyManagerClient::GetInstance().LoadUserAppKey(userId, option);
 }
 
-int32_t El5FilekeyManagerKit::AcquireUserAccess(int32_t userId,
-    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
+int32_t El5FilekeyManagerKit::AcquireUserAccessLock(int32_t userId,
+    const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
 {
+    if (receiver == nullptr) {
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    sptr<El5FilekeyUserAccessResultInterface> callback = CreateUserAccessResultStub(receiver);
+    if (callback == nullptr) {
+        return EFM_ERR_INVALID_PARAMETER;
+    }
     return El5FilekeyManagerClient::GetInstance().AcquireUserAccess(userId, callback);
 }
 
-int32_t El5FilekeyManagerKit::ReleaseUserAccess(int32_t userId,
-    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
+int32_t El5FilekeyManagerKit::ReleaseUserAccessLock(int32_t userId,
+    const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
 {
+    if (receiver == nullptr) {
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    sptr<El5FilekeyUserAccessResultInterface> callback = CreateUserAccessResultStub(receiver);
+    if (callback == nullptr) {
+        return EFM_ERR_INVALID_PARAMETER;
+    }
     return El5FilekeyManagerClient::GetInstance().ReleaseUserAccess(userId, callback);
 }
 }  // namespace AccessToken

@@ -128,73 +128,58 @@ int32_t El5FilekeyManagerClient::LoadUserAppKey(int32_t userId, const LoadOption
 }
 
 int32_t El5FilekeyManagerClient::AcquireUserAccess(int32_t userId,
-    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
+    const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
     if (callback == nullptr) {
         LOG_ERROR("Callback is null.");
         return EFM_ERR_INVALID_PARAMETER;
     }
-    sptr<El5FilekeyUserAccessCallbackInterface> stub = CreateUserAccessCallbackStub(callback);
-    if (stub == nullptr) {
-        LOG_ERROR("Create callback stub failed.");
-        return EFM_ERR_INVALID_PARAMETER;
-    }
-    // register the pending record before sending the request, so that a callback delivered
+    // register the pending record before sending the request, so that a callback notified
     // before the request reply can still find and remove the record
-    AddPendingUserAccessCallback(userId, true, stub);
+    AddPendingUserAccessCallback(userId, true, callback);
     std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
-        return proxy->AcquireUserAccess(userId, stub);
+        return proxy->AcquireUserAccess(userId, callback);
     };
     int32_t ret = CallProxyWithRetry(func, __FUNCTION__);
     if (ret != EFM_SUCCESS) {
-        RemovePendingUserAccessCallback(stub, userId, true);
+        RemovePendingUserAccessCallback(callback);
     }
     return ret;
 }
 
 int32_t El5FilekeyManagerClient::ReleaseUserAccess(int32_t userId,
-    const std::shared_ptr<El5FilekeyUserAccessCallback> &callback)
+    const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
     if (callback == nullptr) {
         LOG_ERROR("Callback is null.");
         return EFM_ERR_INVALID_PARAMETER;
     }
-    sptr<El5FilekeyUserAccessCallbackInterface> stub = CreateUserAccessCallbackStub(callback);
-    if (stub == nullptr) {
-        LOG_ERROR("Create callback stub failed.");
-        return EFM_ERR_INVALID_PARAMETER;
-    }
-    // register the pending record before sending the request, so that a callback delivered
+    // register the pending record before sending the request, so that a callback notified
     // before the request reply can still find and remove the record
-    AddPendingUserAccessCallback(userId, false, stub);
+    AddPendingUserAccessCallback(userId, false, callback);
     std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
-        return proxy->ReleaseUserAccess(userId, stub);
+        return proxy->ReleaseUserAccess(userId, callback);
     };
     int32_t ret = CallProxyWithRetry(func, __FUNCTION__);
     if (ret != EFM_SUCCESS) {
-        RemovePendingUserAccessCallback(stub, userId, false);
+        RemovePendingUserAccessCallback(callback);
     }
     return ret;
 }
 
 void El5FilekeyManagerClient::AddPendingUserAccessCallback(int32_t userId, bool isAcquire,
-    const sptr<El5FilekeyUserAccessCallbackInterface> &callback)
+    const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
     {
         std::lock_guard<std::mutex> lock(pendingUserAccessMutex_);
-        for (auto &pending : pendingUserAccessCallbacks_) {
-            if (pending.callback == callback && pending.userId == userId && pending.isAcquire == isAcquire) {
-                return;
-            }
-        }
         PendingUserAccessCallback record = { userId, isAcquire, callback };
         pendingUserAccessCallbacks_.emplace_back(record);
     }
     LOG_INFO("Add pending user access callback, userId:%{public}d isAcquire:%{public}d.", userId, isAcquire);
 }
 
-void El5FilekeyManagerClient::RemovePendingUserAccessCallback(El5FilekeyUserAccessCallbackInterface *callback,
-    int32_t userId, bool isAcquire)
+void El5FilekeyManagerClient::RemovePendingUserAccessCallback(
+    El5FilekeyUserAccessResultInterface *callback)
 {
     if (callback == nullptr) {
         return;
@@ -204,7 +189,7 @@ void El5FilekeyManagerClient::RemovePendingUserAccessCallback(El5FilekeyUserAcce
         std::lock_guard<std::mutex> lock(pendingUserAccessMutex_);
         auto it = pendingUserAccessCallbacks_.begin();
         while (it != pendingUserAccessCallbacks_.end()) {
-            if (it->callback.GetRefPtr() == callback && it->userId == userId && it->isAcquire == isAcquire) {
+            if (it->callback.GetRefPtr() == callback) {
                 removed.emplace_back(std::move(*it));
                 it = pendingUserAccessCallbacks_.erase(it);
             } else {
@@ -250,14 +235,11 @@ void El5FilekeyManagerClient::NotifyPendingCallbacksDead(std::vector<PendingUser
         if (record.callback == nullptr) {
             continue;
         }
-        int32_t ret = EFM_ERR_REMOTE_CONNECTION;
-        if (record.isAcquire) {
-            record.callback->OnAcquireUserAccessResult(record.userId, ret);
-        } else {
-            record.callback->OnReleaseUserAccessResult(record.userId, ret);
-        }
-        LOG_INFO("Notify pending callback dead, userId:%{public}d isAcquire:%{public}d ret:%{public}d.",
-            record.userId, record.isAcquire, ret);
+        // goes through the same single decorated entry of the internal stub:
+        // once guard -> remove pending record (already moved, no-op) -> forward to business
+        record.callback->OnResult(EFM_ERR_REMOTE_CONNECTION);
+        LOG_INFO("Notify pending callback dead, userId:%{public}d isAcquire:%{public}d.",
+            record.userId, record.isAcquire);
     }
 }
 

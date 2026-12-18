@@ -410,7 +410,7 @@ int32_t El5FilekeyManagerService::LoadUserAppKey(int32_t userId, const LoadOptio
 }
 
 int32_t El5FilekeyManagerService::AcquireUserAccess(int32_t userId,
-    const sptr<El5FilekeyUserAccessCallbackInterface> &callback)
+    const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
     LOG_INFO("Acquire user %{public}d access.", userId);
     if (!VerifyTrustedNativeCallingProcess(USER_ACCESS_CALLERS, IPCSkeleton::GetCallingTokenID())) {
@@ -436,7 +436,7 @@ int32_t El5FilekeyManagerService::AcquireUserAccess(int32_t userId,
 }
 
 int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId,
-    const sptr<El5FilekeyUserAccessCallbackInterface> &callback)
+    const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
     LOG_INFO("Release user %{public}d access.", userId);
     if (!VerifyTrustedNativeCallingProcess(USER_ACCESS_CALLERS, IPCSkeleton::GetCallingTokenID())) {
@@ -462,7 +462,7 @@ int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId,
 }
 
 void El5FilekeyManagerService::RegisterPendingUserAccess(int32_t userId, bool isAcquire,
-    const sptr<El5FilekeyUserAccessCallbackInterface> &callback, uint32_t taskId)
+    const sptr<El5FilekeyUserAccessResultInterface> &callback, uint32_t taskId)
 {
     sptr<UserAccessCallbackDeathRecipient> recipient;
     {
@@ -488,7 +488,7 @@ void El5FilekeyManagerService::RegisterPendingUserAccess(int32_t userId, bool is
 }
 
 void El5FilekeyManagerService::ProcessUserAccess(int32_t userId, bool isAcquire, uint32_t taskId,
-    const sptr<El5FilekeyUserAccessCallbackInterface> &callback)
+    const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
     int32_t ret = EFM_SUCCESS;
     if (service_ != nullptr) {
@@ -507,7 +507,7 @@ void El5FilekeyManagerService::ProcessUserAccess(int32_t userId, bool isAcquire,
 }
 
 void El5FilekeyManagerService::NotifyUserAccessResult(int32_t userId, bool isAcquire, int32_t resultCode,
-    uint32_t taskId, const sptr<El5FilekeyUserAccessCallbackInterface> &callback, int32_t retryCount)
+    uint32_t taskId, const sptr<El5FilekeyUserAccessResultInterface> &callback, int32_t retryCount)
 {
     {
         std::lock_guard<std::mutex> lock(userAccessMutex_);
@@ -518,8 +518,7 @@ void El5FilekeyManagerService::NotifyUserAccessResult(int32_t userId, bool isAcq
             return;
         }
     }
-    int32_t ret = isAcquire ? callback->OnAcquireUserAccessResult(userId, resultCode)
-        : callback->OnReleaseUserAccessResult(userId, resultCode);
+    int32_t ret = callback->OnResult(resultCode);
     if (ret != ERR_NONE) {
         if (IsCallbackRetryWorthy(ret) && retryCount < MAX_USER_ACCESS_CALLBACK_RETRY) {
             uint32_t delay = USER_ACCESS_RETRY_DELAY_MS * (retryCount + 1); // 50ms, 100ms, 200ms
@@ -621,7 +620,7 @@ bool El5FilekeyManagerService::IsPendingUserAccessReferencing(const sptr<IRemote
 
 void El5FilekeyManagerService::CleanupPendingUserAccess()
 {
-    std::vector<sptr<El5FilekeyUserAccessCallbackInterface>> callbacks;
+    std::vector<sptr<El5FilekeyUserAccessResultInterface>> callbacks;
     std::vector<uint32_t> taskIds;
     {
         std::lock_guard<std::mutex> lock(userAccessMutex_);
