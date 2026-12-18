@@ -19,10 +19,24 @@
 #include "accesstoken_kit.h"
 #include "el5_filekey_callback_interface_stub.h"
 #include "el5_filekey_manager_error.h"
+#include "el5_filekey_user_access_callback_interface_stub.h"
 #include "token_setproc.h"
 
 using namespace testing::ext;
 using namespace OHOS::Security::AccessToken;
+
+class TestUserAccessStubCallback : public El5FilekeyUserAccessCallbackInterfaceStub {
+public:
+    OHOS::ErrCode OnAcquireUserAccessResult(int32_t userId, int32_t resultCode) override
+    {
+        return OHOS::ERR_NONE;
+    }
+
+    OHOS::ErrCode OnReleaseUserAccessResult(int32_t userId, int32_t resultCode) override
+    {
+        return OHOS::ERR_NONE;
+    }
+};
 
 void El5FilekeyManagerStubTest::SetUpTestCase()
 {
@@ -306,9 +320,11 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0017, TestSize.Level1)
     OHOS::MessageParcel reply;
     OHOS::MessageOption option(OHOS::MessageOption::TF_SYNC);
 
+    OHOS::sptr<TestUserAccessStubCallback> callback = new TestUserAccessStubCallback();
     ASSERT_EQ(true, data.WriteInterfaceToken(El5FilekeyManagerInterface::GetDescriptor()));
     int32_t userId = 100;
     ASSERT_EQ(true, data.WriteInt32(userId));
+    ASSERT_EQ(true, data.WriteRemoteObject(callback->AsObject()));
 
     ASSERT_EQ(el5FilekeyManagerStub_->OnRemoteRequest(
         static_cast<uint32_t>(El5FilekeyManagerInterfaceIpcCode::COMMAND_ACQUIRE_USER_ACCESS), data, reply, option),
@@ -317,8 +333,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0017, TestSize.Level1)
 
 /**
  * @tc.name: OnRemoteRequest0018
- * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_ACQUIRE_USER_ACCESS without params,
- *           primitive param is read with default value and dispatch still succeeds.
+ * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_ACQUIRE_USER_ACCESS without params.
  * @tc.type: FUNC
  * @tc.require: issueI9JGMV
  */
@@ -332,7 +347,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0018, TestSize.Level1)
 
     ASSERT_EQ(el5FilekeyManagerStub_->OnRemoteRequest(
         static_cast<uint32_t>(El5FilekeyManagerInterfaceIpcCode::COMMAND_ACQUIRE_USER_ACCESS), data, reply, option),
-        OHOS::NO_ERROR);
+        OHOS::ERR_INVALID_DATA);
 }
 
 /**
@@ -347,9 +362,11 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0019, TestSize.Level1)
     OHOS::MessageParcel reply;
     OHOS::MessageOption option(OHOS::MessageOption::TF_SYNC);
 
+    OHOS::sptr<TestUserAccessStubCallback> callback = new TestUserAccessStubCallback();
     ASSERT_EQ(true, data.WriteInterfaceToken(El5FilekeyManagerInterface::GetDescriptor()));
     int32_t userId = 100;
     ASSERT_EQ(true, data.WriteInt32(userId));
+    ASSERT_EQ(true, data.WriteRemoteObject(callback->AsObject()));
 
     ASSERT_EQ(el5FilekeyManagerStub_->OnRemoteRequest(
         static_cast<uint32_t>(El5FilekeyManagerInterfaceIpcCode::COMMAND_RELEASE_USER_ACCESS), data, reply, option),
@@ -358,8 +375,7 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0019, TestSize.Level1)
 
 /**
  * @tc.name: OnRemoteRequest0020
- * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_RELEASE_USER_ACCESS without params,
- *           primitive param is read with default value and dispatch still succeeds.
+ * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_RELEASE_USER_ACCESS without params.
  * @tc.type: FUNC
  * @tc.require: issueI9JGMV
  */
@@ -373,5 +389,5 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0020, TestSize.Level1)
 
     ASSERT_EQ(el5FilekeyManagerStub_->OnRemoteRequest(
         static_cast<uint32_t>(El5FilekeyManagerInterfaceIpcCode::COMMAND_RELEASE_USER_ACCESS), data, reply, option),
-        OHOS::NO_ERROR);
+        OHOS::ERR_INVALID_DATA);
 }

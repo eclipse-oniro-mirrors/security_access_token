@@ -17,6 +17,7 @@
 
 #include "accesstoken_kit.h"
 #include "el5_filekey_callback_interface_stub.h"
+#include "el5_filekey_manager_client.h"
 #include "el5_filekey_manager_error.h"
 #include "el5_filekey_manager_kit.h"
 #include "token_setproc.h"
@@ -47,6 +48,28 @@ public:
         GTEST_LOG_(INFO) << "OnRegenerateAppKey.";
         return OHOS::ERR_OK;
     }
+};
+
+class TestKitUserAccessCallback : public El5FilekeyUserAccessCallback {
+public:
+    void OnAcquireResult(int32_t userId, int32_t resultCode) override
+    {
+        acquireCount_++;
+        lastAcquireResult_ = resultCode;
+        lastUserId_ = userId;
+    }
+
+    void OnReleaseResult(int32_t userId, int32_t resultCode) override
+    {
+        releaseCount_++;
+        lastReleaseResult_ = resultCode;
+    }
+
+    int32_t acquireCount_ = 0;
+    int32_t releaseCount_ = 0;
+    int32_t lastAcquireResult_ = -1;
+    int32_t lastReleaseResult_ = -1;
+    int32_t lastUserId_ = -1;
 };
 
 /**
@@ -234,7 +257,8 @@ HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
 {
     int32_t userId = 100;
-    ASSERT_NE(El5FilekeyManagerKit::AcquireUserAccess(userId), EFM_SUCCESS);
+    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
 }
 
 /**
@@ -246,7 +270,21 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
 {
     int32_t userId = -1;
-    ASSERT_NE(El5FilekeyManagerKit::AcquireUserAccess(userId), EFM_SUCCESS);
+    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
+}
+
+/**
+ * @tc.name: AcquireUserAccess003
+ * @tc.desc: Acquire user access with null callback, rejected synchronously.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess003, TestSize.Level1)
+{
+    int32_t userId = 100;
+    OHOS::sptr<TestKitUserAccessCallback> callback = nullptr;
+    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
 }
 
 /**
@@ -258,7 +296,8 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
 {
     int32_t userId = 100;
-    ASSERT_NE(El5FilekeyManagerKit::ReleaseUserAccess(userId), EFM_SUCCESS);
+    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
 }
 
 /**
@@ -270,5 +309,99 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess002, TestSize.Level1)
 {
     int32_t userId = -1;
-    ASSERT_NE(El5FilekeyManagerKit::ReleaseUserAccess(userId), EFM_SUCCESS);
+    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccess(userId, callback), EFM_ERR_REMOTE_CONNECTION);
+}
+
+/**
+ * @tc.name: ReleaseUserAccess003
+ * @tc.desc: Release user access with null callback, rejected synchronously.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess003, TestSize.Level1)
+{
+    int32_t userId = 100;
+    OHOS::sptr<TestKitUserAccessCallback> callback = nullptr;
+    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: KitUserAccessCallback001
+ * @tc.desc: SA dies with pending async requests, pending callbacks are notified with
+ *           EFM_ERR_REMOTE_CONNECTION and records are cleared.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback001, TestSize.Level1)
+{
+    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    AddPendingUserAccess(100, true, callback);
+    AddPendingUserAccess(101, false, callback);
+    ASSERT_EQ(GetPendingUserAccessCount(), 2);
+
+    TriggerSaDied();
+    ASSERT_EQ(GetPendingUserAccessCount(), 0);
+    ASSERT_EQ(callback->acquireCount_, 1);
+    ASSERT_EQ(callback->releaseCount_, 1);
+    ASSERT_EQ(callback->lastAcquireResult_, EFM_ERR_REMOTE_CONNECTION);
+    ASSERT_EQ(callback->lastReleaseResult_, EFM_ERR_REMOTE_CONNECTION);
+}
+
+/**
+ * @tc.name: KitUserAccessCallback002
+ * @tc.desc: Pending records are added with dedup and removed by exact (callback, userId, isAcquire).
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback002, TestSize.Level1)
+{
+    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    AddPendingUserAccess(100, true, callback);
+    AddPendingUserAccess(100, true, callback); // dedup
+    AddPendingUserAccess(101, true, callback);
+    ASSERT_EQ(GetPendingUserAccessCount(), 2);
+
+    GetClient().RemovePendingUserAccessCallback(callback, 100, true);
+    ASSERT_EQ(GetPendingUserAccessCount(), 1);
+    GetClient().RemovePendingUserAccessCallback(callback, 101, true);
+    ASSERT_EQ(GetPendingUserAccessCount(), 0);
+}
+
+/**
+ * @tc.name: KitUserAccessCallback003
+ * @tc.desc: Adapter dispatches result, removes the pending record and returns ERR_NONE.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback003, TestSize.Level1)
+{
+    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    AddPendingUserAccess(100, true, callback);
+    ASSERT_EQ(GetPendingUserAccessCount(), 1);
+
+    OHOS::ErrCode ret = callback->OnAcquireUserAccessResult(100, EFM_SUCCESS);
+    ASSERT_EQ(ret, OHOS::ERR_NONE);
+    ASSERT_EQ(callback->acquireCount_, 1);
+    ASSERT_EQ(callback->lastAcquireResult_, EFM_SUCCESS);
+    ASSERT_EQ(callback->lastUserId_, 100);
+    ASSERT_EQ(GetPendingUserAccessCount(), 0);
+}
+
+/**
+ * @tc.name: KitUserAccessCallback004
+ * @tc.desc: RemoveAllPendingUserAccessCallback removes all pending records of the callback
+ *           object (invoked by the adapter destructor).
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback004, TestSize.Level1)
+{
+    OHOS::sptr<TestKitUserAccessCallback> callback = new TestKitUserAccessCallback();
+    AddPendingUserAccess(100, true, callback);
+    AddPendingUserAccess(101, false, callback);
+    ASSERT_EQ(GetPendingUserAccessCount(), 2);
+
+    GetClient().RemoveAllPendingUserAccessCallback(callback.GetRefPtr());
+    ASSERT_EQ(GetPendingUserAccessCount(), 0);
 }

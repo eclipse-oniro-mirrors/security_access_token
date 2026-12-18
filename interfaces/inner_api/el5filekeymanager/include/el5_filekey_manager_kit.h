@@ -21,6 +21,7 @@
 #include "data_lock_type.h"
 #include "el5_filekey_callback_interface.h"
 #include "el5_filekey_manager_types.h"
+#include "el5_filekey_user_access_callback.h"
 
 namespace OHOS {
 namespace Security {
@@ -106,28 +107,42 @@ public:
     static int32_t LoadUserAppKey(int32_t userId, const LoadOption &option);
 
     /**
-     * @brief Acquire the access lock of the specified user's app keys.
+     * @brief Acquire the access lock of the specified user's app keys asynchronously.
      * While the lock is held, the app keys of the user will not be unloaded,
      * so system services can keep accessing EL5 directories during screen lock.
      * Only the foundation process (which hosts the ability manager service)
      * is allowed to call this interface.
-     * Note: if the EL5 policy is not enabled, this interface returns success
+     * The request is processed asynchronously: this call returns after the request
+     * is accepted (caller validation and parameter validation are synchronous),
+     * and the result is delivered by the callback asynchronously. If the callback
+     * delivery fails on IPC, the service retries before giving up.
+     * If the service dies before the result is delivered, the pending callback is
+     * notified with EFM_ERR_REMOTE_CONNECTION.
+     * Note: if the EL5 policy is not enabled, the callback gets success
      * without actually holding the lock.
      * @param userId The user id
-     * @return error code, see el5_filekey_manager_error.h
+     * @param callback The async result callback, see El5FilekeyUserAccessCallback
+     * @return error code for the request acceptance, see el5_filekey_manager_error.h
      */
-    static int32_t AcquireUserAccess(int32_t userId);
+    static int32_t AcquireUserAccess(int32_t userId, const sptr<El5FilekeyUserAccessCallback> &callback);
     /**
-     * @brief Release the access lock of the specified user's app keys.
+     * @brief Release the access lock of the specified user's app keys asynchronously.
      * After the lock is released, the app keys of the user can be unloaded.
      * Only the foundation process (which hosts the ability manager service)
      * is allowed to call this interface.
-     * Note: if the EL5 policy is not enabled, this interface returns success
+     * The request is processed asynchronously: this call returns after the request
+     * is accepted (caller validation and parameter validation are synchronous),
+     * and the result is delivered by the callback asynchronously. If the callback
+     * delivery fails on IPC, the service retries before giving up.
+     * If the service dies before the result is delivered, the pending callback is
+     * notified with EFM_ERR_REMOTE_CONNECTION.
+     * Note: if the EL5 policy is not enabled, the callback gets success
      * without actually releasing the lock.
      * @param userId The user id
-     * @return error code, see el5_filekey_manager_error.h
+     * @param callback The async result callback, see El5FilekeyUserAccessCallback
+     * @return error code for the request acceptance, see el5_filekey_manager_error.h
      */
-    static int32_t ReleaseUserAccess(int32_t userId);
+    static int32_t ReleaseUserAccess(int32_t userId, const sptr<El5FilekeyUserAccessCallback> &callback);
 };
 }  // namespace AccessToken
 }  // namespace Security

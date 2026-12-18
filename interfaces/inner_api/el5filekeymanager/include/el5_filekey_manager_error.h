@@ -42,7 +42,6 @@ enum El5FilekeyManagerErrCode {
     EFM_ERR_KEYID_EXISTED,
     EFM_ERR_GET_GROUP_INFO,
     EFM_ERR_KEY_NOT_EXIST,
-    EFM_ERR_PROC_READ_FAILED,
 };
 }  // namespace AccessToken
 }  // namespace Security

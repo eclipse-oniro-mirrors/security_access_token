@@ -16,8 +16,10 @@
 #ifndef EL5_FILEKEY_MANAGER_KIT_UNITTEST_H
 #define EL5_FILEKEY_MANAGER_KIT_UNITTEST_H
 
-#include <gtest/gtest.h>
 #include <cstdint>
+#include <gtest/gtest.h>
+
+#include "el5_filekey_manager_client.h"
 
 namespace OHOS {
 namespace Security {
@@ -31,6 +33,29 @@ public:
     void SetUp();
 
     void TearDown();
+
+    // white-box helpers: El5FilekeyManagerClient declares this fixture as friend,
+    // derived HWTEST_F classes access private state through these fixture methods
+    El5FilekeyManagerClient &GetClient()
+    {
+        return El5FilekeyManagerClient::GetInstance();
+    }
+
+    void AddPendingUserAccess(int32_t userId, bool isAcquire,
+        const sptr<El5FilekeyUserAccessCallbackInterface> &callback)
+    {
+        GetClient().AddPendingUserAccessCallback(userId, isAcquire, callback);
+    }
+
+    int32_t GetPendingUserAccessCount()
+    {
+        return static_cast<int32_t>(GetClient().pendingUserAccessCallbacks_.size());
+    }
+
+    void TriggerSaDied()
+    {
+        GetClient().OnSaDied();
+    }
 };
 } // namespace AccessToken
 } // namespace Security
