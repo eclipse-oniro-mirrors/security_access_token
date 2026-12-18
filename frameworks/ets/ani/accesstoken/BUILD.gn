@@ -88,7 +88,7 @@ ohos_shared_library("accesstoken_ani") {
 
 generate_static_abc("ability_access_ctrl") {
   base_url = "./ets"
-  files = [ "./ets/@ohos.abilityAccessCtrl.ets" ]
+  files = [ "./ets/@ohos.abilityAccessCtrl.ats" ]
 
   is_boot_abc = "True"
   device_dst_file = "/system/framework/ability_access_ctrl.abc"
