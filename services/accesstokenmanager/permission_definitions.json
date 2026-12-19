@@ -6759,7 +6759,7 @@
             "name": "ohos.permission.WRITE_CONTACTS",
             "grantMode": "user_grant",
             "availableLevel": "system_basic",
-            "availableType": "SYSTEM",
+            "availableType": "NORMAL",
             "since": 8,
             "deprecated": "",
             "provisionEnable": true,
