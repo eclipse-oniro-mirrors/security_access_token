@@ -17,6 +17,7 @@
 
 #include <string>
 
+#include "accesstoken_common_log.h"
 #include "accesstoken_kit.h"
 #include "token_setproc.h"
 
@@ -28,7 +29,6 @@
 #include <vector>
 
 #include "ability_manager_client.h"
-#include "accesstoken_common_log.h"
 #include "token_callback_stub.h"
 #include "tokenid_attributes.h"
 #include "want.h"
@@ -40,6 +40,7 @@ using namespace OHOS;
 bool OH_AT_CheckSelfPermission(const char* permission)
 {
     if (permission == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Permission is null.");
         return false;
     }
 
@@ -145,11 +146,13 @@ bool IsValidRequest(const char* permissions[], int32_t permCount, OH_AT_Permissi
 {
     if ((permissions == nullptr) || (callback == nullptr) || (permCount <= 0) ||
         (permCount > MAX_PERMISSION_COUNT)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Invalid request parameter, permCount: %{public}d.", permCount);
         return false;
     }
     for (int32_t i = 0; i < permCount; ++i) {
         if ((permissions[i] == nullptr) || (permissions[i][0] == '\0') ||
             (strlen(permissions[i]) > MAX_PERMISSION_NAME_LENGTH)) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Invalid permission at index %{public}d.", i);
             return false;
         }
     }
