@@ -72,36 +72,15 @@ public:
 private:
     ServiceRunningState serviceRunningState_ = ServiceRunningState::STATE_NOT_START;
 
-    struct PendingUserAccess {
-        int32_t userId;
-        bool isAcquire;
-        uint32_t taskId;
-        sptr<El5FilekeyUserAccessResultInterface> callback;
-    };
-    class UserAccessCallbackDeathRecipient;
-
     bool IsSystemApp();
     int32_t CheckReqLockPermission(DataLockType type, bool& isApp);
     bool VerifyNativeCallingProcess(const std::string &validCaller, const AccessTokenID &callerTokenId);
     bool VerifyTrustedNativeCallingProcess(const std::vector<std::string> &validCallers,
         const AccessTokenID &callerTokenId);
     bool VerifyHapCallingProcess(int32_t userId, const std::string &validCaller, const AccessTokenID &callerTokenId);
-    bool IsCallbackRetryWorthy(int32_t ret);
     int32_t RequestUserAccess(int32_t userId, bool isAcquire,
         const sptr<El5FilekeyUserAccessResultInterface> &callback);
-    void ProcessUserAccess(int32_t userId, bool isAcquire, uint32_t taskId,
-        const sptr<El5FilekeyUserAccessResultInterface> &callback);
-    void NotifyUserAccessResult(int32_t userId, bool isAcquire, int32_t resultCode, uint32_t taskId,
-        const sptr<El5FilekeyUserAccessResultInterface> &callback, int32_t retryCount);
-    std::vector<PendingUserAccess> ErasePendingUserAccess(
-        const std::function<bool(const PendingUserAccess &)> &match);
-    void ReleasePendingUserAccess(const std::vector<PendingUserAccess> &removed);
-    void RemovePendingUserAccess(const sptr<IRemoteObject> &remoteObject);
-    void RemovePendingUserAccessByTaskId(uint32_t taskId);
-    bool IsPendingUserAccessReferencing(const sptr<IRemoteObject> &remoteObject);
-    void CleanupPendingUserAccess();
-    void PostUserAccessTask(const std::function<void()> &task, uint32_t taskId, uint32_t delayMs);
-    void TryPostDelayedUnloadTask();
+    void NotifyUserAccessResult(const sptr<El5FilekeyUserAccessResultInterface> &callback, int32_t resultCode);
 
     El5FilekeyServiceExtInterface* service_ = nullptr;
 #ifdef COMMON_EVENT_SERVICE_ENABLE
@@ -111,10 +90,6 @@ private:
     std::shared_ptr<AppExecFwk::EventHandler> unloadHandler_;
 #endif
     void *handler_{ nullptr };
-    std::mutex userAccessMutex_;
-    std::vector<PendingUserAccess> pendingUserAccess_;
-    sptr<UserAccessCallbackDeathRecipient> userAccessDeathRecipient_;
-    uint32_t userAccessTaskId_ = 0;
 
     DISALLOW_COPY_AND_MOVE(El5FilekeyManagerService);
 };

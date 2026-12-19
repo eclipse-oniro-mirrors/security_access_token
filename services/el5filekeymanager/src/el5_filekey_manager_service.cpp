@@ -17,8 +17,6 @@
 
 #include <dlfcn.h>
 
-#include <algorithm>
-
 #ifdef COMMON_EVENT_SERVICE_ENABLE
 #include "common_event_manager.h"
 #include "common_event_support.h"
@@ -27,12 +25,10 @@
 #include "el5_filekey_manager_log.h"
 #include "el5_memory_manager.h"
 #include "ipc_skeleton.h"
-#include "iremote_object.h"
 #include "iservice_registry.h"
 #ifdef THEME_SCREENLOCK_MGR_ENABLE
 #include "screenlock_manager.h"
 #endif
-#include "sys_binder.h"
 #include "system_ability_definition.h"
 #include "tokenid_kit.h"
 
@@ -56,26 +52,9 @@ constexpr uint32_t API_DELAY_TIME = 5 * 1000; // 5s
 constexpr uint32_t SCREEN_ON_DELAY_TIME = 30 * 1000; // 30s
 #endif
 constexpr uint32_t USERID_MASK = 200000;
-constexpr int32_t MAX_USER_ACCESS_CALLBACK_RETRY = 3;
-constexpr uint32_t USER_ACCESS_RETRY_DELAY_MS = 50; // 50ms, 100ms, 200ms
-static const int32_t SENDREQ_FAIL_ERR = 32;
-const std::string USER_ACCESS_TASK_PREFIX = "el5UserAccessTask";
 typedef El5FilekeyServiceExtInterface* (*GetExtInstance)(void);
 }
 
-class El5FilekeyManagerService::UserAccessCallbackDeathRecipient : public IRemoteObject::DeathRecipient {
-public:
-    explicit UserAccessCallbackDeathRecipient(El5FilekeyManagerService *owner) : owner_(owner) {}
-    ~UserAccessCallbackDeathRecipient() override = default;
-    void OnRemoteDied(const wptr<IRemoteObject> &object) override
-    {
-        if (owner_ != nullptr) {
-            owner_->RemovePendingUserAccess(object.promote());
-        }
-    }
-private:
-    El5FilekeyManagerService *owner_;
-};
 
 El5FilekeyManagerService::El5FilekeyManagerService()
     : serviceRunningState_(ServiceRunningState::STATE_NOT_START)
@@ -130,7 +109,6 @@ void El5FilekeyManagerService::UnInit()
     if (service_) {
         service_->UnInit();
     }
-    CleanupPendingUserAccess();
 }
 
 // CallbackEnter, if "option_stub_hooks on", is called per IPC call at entrance of OnRemoteRequest
@@ -190,13 +168,6 @@ void El5FilekeyManagerService::PostDelayedUnloadTask(uint32_t delayedTime)
     if (unloadHandler_ == nullptr) {
         LOG_ERROR("Unload handler is null.");
         return;
-    }
-    {
-        std::lock_guard<std::mutex> lock(userAccessMutex_);
-        if (!pendingUserAccess_.empty()) {
-            LOG_INFO("Pending user access exists, skip unload scheduling.");
-            return;
-        }
     }
     auto task = []() {
         LOG_INFO("Start to unload el5_filekey_manager.");
@@ -424,6 +395,9 @@ int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId,
 int32_t El5FilekeyManagerService::RequestUserAccess(int32_t userId, bool isAcquire,
     const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
+    // the whole request is handled on the binder thread: the ext policy library relies on
+    // IPCSkeleton::GetCalling* to obtain the foundation identity for its business logic,
+    // posting to a worker thread would lose the caller identity
     LOG_INFO("Request user %{public}d access, isAcquire:%{public}d.", userId, isAcquire);
     int32_t rejectCode = EFM_SUCCESS;
     if (!VerifyTrustedNativeCallingProcess(USER_ACCESS_CALLERS, IPCSkeleton::GetCallingTokenID())) {
@@ -438,189 +412,28 @@ int32_t El5FilekeyManagerService::RequestUserAccess(int32_t userId, bool isAcqui
     }
     if (rejectCode != EFM_SUCCESS) {
         // the request is oneway: validation results are delivered by the callback as well
-        callback->OnResult(rejectCode);
+        NotifyUserAccessResult(callback, rejectCode);
         return rejectCode;
     }
-    CancelDelayedUnloadTask();
-    uint32_t taskId = 0;
-    sptr<UserAccessCallbackDeathRecipient> recipient;
-    {
-        std::lock_guard<std::mutex> lock(userAccessMutex_);
-        taskId = ++userAccessTaskId_;
-        if (userAccessDeathRecipient_ == nullptr) {
-            userAccessDeathRecipient_ = sptr<UserAccessCallbackDeathRecipient>::MakeSptr(this);
-        }
-        recipient = userAccessDeathRecipient_;
-        PendingUserAccess pending = { userId, isAcquire, taskId, callback };
-        pendingUserAccess_.emplace_back(pending);
-    }
-    if (callback->AsObject() != nullptr && recipient != nullptr) {
-        callback->AsObject()->AddDeathRecipient(recipient);
-    } else {
-        LOG_WARN("Death notify is unavailable, taskId:%{public}u.", taskId);
-    }
-    El5MemoryManager::GetInstance().AddFunctionRuningNum();
-    LOG_INFO("Register pending user access, taskId:%{public}u.", taskId);
-    auto task = [this, userId, isAcquire, taskId, callback]() {
-        ProcessUserAccess(userId, isAcquire, taskId, callback);
-    };
-    PostUserAccessTask(task, taskId, 0);
-    return EFM_SUCCESS;
-}
-
-void El5FilekeyManagerService::ProcessUserAccess(int32_t userId, bool isAcquire, uint32_t taskId,
-    const sptr<El5FilekeyUserAccessResultInterface> &callback)
-{
     int32_t ret = EFM_SUCCESS;
     if (service_ != nullptr) {
         ret = isAcquire ? service_->AcquireUserAccess(userId) : service_->ReleaseUserAccess(userId);
     } else {
         LOG_ERROR("Failed to get policy.");
+        PostDelayedUnloadTask(API_DELAY_TIME);
     }
-    if (ret != EFM_SUCCESS) {
-        LOG_ERROR("Process user access failed, userId:%{public}d isAcquire:%{public}d ret:%{public}d "
-            "taskId:%{public}u.", userId, isAcquire, ret, taskId);
-    }
-    NotifyUserAccessResult(userId, isAcquire, ret, taskId, callback, 0);
+    NotifyUserAccessResult(callback, ret);
+    return EFM_SUCCESS;
 }
 
-void El5FilekeyManagerService::NotifyUserAccessResult(int32_t userId, bool isAcquire, int32_t resultCode,
-    uint32_t taskId, const sptr<El5FilekeyUserAccessResultInterface> &callback, int32_t retryCount)
+void El5FilekeyManagerService::NotifyUserAccessResult(
+    const sptr<El5FilekeyUserAccessResultInterface> &callback, int32_t resultCode)
 {
-    {
-        std::lock_guard<std::mutex> lock(userAccessMutex_);
-        auto it = std::find_if(pendingUserAccess_.begin(), pendingUserAccess_.end(),
-            [taskId](const PendingUserAccess &pending) { return pending.taskId == taskId; });
-        if (it == pendingUserAccess_.end()) {
-            LOG_INFO("Pending user access is cleaned, taskId:%{public}u.", taskId);
-            return;
-        }
-    }
+    // the result callback is oneway, fire and forget
     int32_t ret = callback->OnResult(resultCode);
     if (ret != ERR_NONE) {
-        if (IsCallbackRetryWorthy(ret) && retryCount < MAX_USER_ACCESS_CALLBACK_RETRY) {
-            uint32_t delay = USER_ACCESS_RETRY_DELAY_MS * (retryCount + 1); // 50ms, 100ms, 200ms
-            LOG_WARN("Notify user access result failed, userId:%{public}d taskId:%{public}u ret:%{public}d "
-                "retry:%{public}d delay:%{public}u.", userId, taskId, ret, retryCount, delay);
-            auto task = [this, userId, isAcquire, resultCode, taskId, callback, retryCount]() {
-                NotifyUserAccessResult(userId, isAcquire, resultCode, taskId, callback, retryCount + 1);
-            };
-            PostUserAccessTask(task, taskId, delay);
-            return;
-        }
-        LOG_ERROR("Notify user access result failed permanently, userId:%{public}d taskId:%{public}u ret:%{public}d "
-            "retry:%{public}d.", userId, taskId, ret, retryCount);
-    } else {
-        LOG_INFO("Notify user access result done, userId:%{public}d isAcquire:%{public}d resultCode:%{public}d "
-            "taskId:%{public}u.", userId, isAcquire, resultCode, taskId);
+        LOG_ERROR("Notify user access result failed, resultCode:%{public}d ret:%{public}d.", resultCode, ret);
     }
-    RemovePendingUserAccessByTaskId(taskId);
-    TryPostDelayedUnloadTask();
-}
-
-std::vector<El5FilekeyManagerService::PendingUserAccess> El5FilekeyManagerService::ErasePendingUserAccess(
-    const std::function<bool(const PendingUserAccess &)> &match)
-{
-    std::vector<PendingUserAccess> removed;
-    std::lock_guard<std::mutex> lock(userAccessMutex_);
-    auto it = pendingUserAccess_.begin();
-    while (it != pendingUserAccess_.end()) {
-        if (match(*it)) {
-            removed.emplace_back(std::move(*it));
-            it = pendingUserAccess_.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    return removed;
-}
-
-void El5FilekeyManagerService::ReleasePendingUserAccess(const std::vector<PendingUserAccess> &removed)
-{
-    // binder calls are executed outside userAccessMutex_ to avoid blocking other paths
-    for (const auto &entry : removed) {
-        El5MemoryManager::GetInstance().DecreaseFunctionRuningNum();
-#ifdef EVENTHANDLER_ENABLE
-        if (unloadHandler_ != nullptr) {
-            unloadHandler_->RemoveTask(USER_ACCESS_TASK_PREFIX + std::to_string(entry.taskId));
-        }
-#endif
-        sptr<IRemoteObject> remoteObject = (entry.callback != nullptr) ? entry.callback->AsObject() : nullptr;
-        if (remoteObject != nullptr && userAccessDeathRecipient_ != nullptr &&
-            !IsPendingUserAccessReferencing(remoteObject)) {
-            remoteObject->RemoveDeathRecipient(userAccessDeathRecipient_);
-        }
-    }
-    if (!removed.empty()) {
-        LOG_INFO("Release pending user access, count:%{public}zu.", removed.size());
-    }
-}
-
-void El5FilekeyManagerService::RemovePendingUserAccess(const sptr<IRemoteObject> &remoteObject)
-{
-    if (remoteObject == nullptr) {
-        return;
-    }
-    auto removed = ErasePendingUserAccess([&remoteObject](const PendingUserAccess &pending) {
-        return pending.callback != nullptr && pending.callback->AsObject() == remoteObject;
-    });
-    ReleasePendingUserAccess(removed);
-    if (!removed.empty()) {
-        TryPostDelayedUnloadTask();
-    }
-}
-
-void El5FilekeyManagerService::RemovePendingUserAccessByTaskId(uint32_t taskId)
-{
-    auto removed = ErasePendingUserAccess(
-        [taskId](const PendingUserAccess &pending) { return pending.taskId == taskId; });
-    ReleasePendingUserAccess(removed);
-}
-
-bool El5FilekeyManagerService::IsPendingUserAccessReferencing(const sptr<IRemoteObject> &remoteObject)
-{
-    std::lock_guard<std::mutex> lock(userAccessMutex_);
-    return std::any_of(pendingUserAccess_.begin(), pendingUserAccess_.end(),
-        [&remoteObject](const PendingUserAccess &pending) {
-            return pending.callback != nullptr && pending.callback->AsObject() == remoteObject;
-        });
-}
-
-void El5FilekeyManagerService::CleanupPendingUserAccess()
-{
-    auto removed = ErasePendingUserAccess([](const PendingUserAccess &) { return true; });
-    ReleasePendingUserAccess(removed);
-}
-
-void El5FilekeyManagerService::PostUserAccessTask(const std::function<void()> &task, uint32_t taskId,
-    uint32_t delayMs)
-{
-#ifdef EVENTHANDLER_ENABLE
-    if (unloadHandler_ != nullptr) {
-        std::string taskName = USER_ACCESS_TASK_PREFIX + std::to_string(taskId);
-        unloadHandler_->RemoveTask(taskName);
-        unloadHandler_->PostTask(task, taskName, delayMs);
-        return;
-    }
-#endif
-    LOG_WARN("Event handler unavailable, process user access task synchronously, taskId:%{public}u.", taskId);
-    task(); // fallback: process synchronously when event handler is unavailable
-}
-
-void El5FilekeyManagerService::TryPostDelayedUnloadTask()
-{
-    {
-        std::lock_guard<std::mutex> lock(userAccessMutex_);
-        if (!pendingUserAccess_.empty()) {
-            return;
-        }
-    }
-    PostDelayedUnloadTask(API_DELAY_TIME);
-}
-
-bool El5FilekeyManagerService::IsCallbackRetryWorthy(int32_t ret)
-{
-    return ret == BR_DEAD_REPLY || ret == BR_FAILED_REPLY || ret == SENDREQ_FAIL_ERR;
 }
 
 bool El5FilekeyManagerService::IsSystemApp()

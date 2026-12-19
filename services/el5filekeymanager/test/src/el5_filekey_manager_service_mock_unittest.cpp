@@ -31,7 +31,6 @@ using namespace testing::ext;
 using namespace OHOS::Security::AccessToken;
 namespace {
 constexpr uint32_t SCREEN_ON_DELAY_TIME = 30;
-constexpr int32_t SENDREQ_FAIL_ERR_TEST = 32; // same as SendRequest fail error
 constexpr uint32_t WAIT_RESULT_TIMEOUT_MS = 5000;
 constexpr uint32_t RETRY_STOP_WAIT_MS = 1000;
 constexpr int32_t EXT_FAIL_RET_TEST = EFM_ERR_CALL_POLICY_FAILED;
@@ -171,20 +170,11 @@ class TestUserAccessCallback : public El5FilekeyUserAccessResultInterfaceStub {
 public:
     OHOS::ErrCode OnResult(int32_t resultCode) override
     {
-        RecordResult(resultCode);
-        return ConsumeSimulateFail();
-    }
-
-    void SetSimulateFailCount(int32_t count)
-    {
         std::lock_guard<std::mutex> lock(mutex_);
-        simulateFailCount_ = count;
-    }
-
-    void SetSimulateFailErr(int32_t err)
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        simulateFailErr_ = err;
+        invokeCount_++;
+        lastResult_ = resultCode;
+        cv_.notify_all();
+        return OHOS::ERR_NONE;
     }
 
     int32_t GetInvokeCount()
@@ -207,29 +197,9 @@ public:
     }
 
 private:
-    void RecordResult(int32_t resultCode)
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        invokeCount_++;
-        lastResult_ = resultCode;
-        cv_.notify_all();
-    }
-
-    int32_t ConsumeSimulateFail()
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (simulateFailCount_ > 0) {
-            simulateFailCount_--;
-            return simulateFailErr_;
-        }
-        return OHOS::ERR_NONE;
-    }
-
     std::mutex mutex_;
     std::condition_variable cv_;
     int32_t invokeCount_ = 0;
-    int32_t simulateFailCount_ = 0;
-    int32_t simulateFailErr_ = SENDREQ_FAIL_ERR_TEST;
     int32_t lastResult_ = -1;
 };
 
@@ -919,169 +889,6 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess006, TestSize.Level0
     ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
     sleep(RETRY_STOP_WAIT_MS / 1000);
     ASSERT_EQ(callback->GetInvokeCount(), 0);
-}
-
-/**
- * @tc.name: AcquireUserAccess007
- * @tc.desc: Acquire user access, callback IPC fails twice, retry until success.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess007, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    callback->SetSimulateFailCount(2); // first two deliveries fail, third succeeds
-    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(3, WAIT_RESULT_TIMEOUT_MS));
-    ASSERT_EQ(callback->GetInvokeCount(), 3);
-    ASSERT_EQ(callback->GetLastResult(), EFM_SUCCESS);
-}
-
-/**
- * @tc.name: AcquireUserAccess008
- * @tc.desc: Acquire user access, callback process dies, pending record is cleaned and retry stops.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess008, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    callback->SetSimulateFailCount(10); // delivery always fails, keeps retrying
-    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
-
-    el5FilekeyManagerService_->RemovePendingUserAccess(callback->AsObject());
-    ASSERT_TRUE(el5FilekeyManagerService_->pendingUserAccess_.empty());
-    int32_t count = callback->GetInvokeCount();
-    sleep(RETRY_STOP_WAIT_MS / 1000); // retry tasks should be cancelled and no more invocations
-    ASSERT_EQ(callback->GetInvokeCount(), count);
-}
-
-/**
- * @tc.name: AcquireUserAccess009
- * @tc.desc: Acquire user access twice with one callback for different userIds,
- *           both results are delivered and pending records are removed separately.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess009, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(100, callback), EFM_SUCCESS);
-    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(101, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(2, WAIT_RESULT_TIMEOUT_MS));
-    ASSERT_EQ(callback->GetInvokeCount(), 2);
-    ASSERT_TRUE(el5FilekeyManagerService_->pendingUserAccess_.empty());
-}
-
-/**
- * @tc.name: AcquireUserAccess010
- * @tc.desc: Acquire user access, callback keeps failing, retry is limited and pending is cleaned.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess010, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    callback->SetSimulateFailCount(10); // delivery always fails
-    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(4, WAIT_RESULT_TIMEOUT_MS)); // 1 initial + 3 retries
-    sleep(RETRY_STOP_WAIT_MS / 1000);
-    ASSERT_EQ(callback->GetInvokeCount(), 4);
-    ASSERT_TRUE(el5FilekeyManagerService_->pendingUserAccess_.empty());
-}
-
-/**
- * @tc.name: AcquireUserAccess011
- * @tc.desc: Acquire user access without event handler, task is processed synchronously.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess011, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-#ifdef EVENTHANDLER_ENABLE
-    el5FilekeyManagerService_->unloadHandler_ = nullptr;
-#endif
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
-    ASSERT_EQ(callback->GetLastResult(), EFM_SUCCESS);
-}
-
-/**
- * @tc.name: AcquireUserAccess012
- * @tc.desc: Acquire user access, callback fails with BR_DEAD_REPLY once, retry succeeds.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess012, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    callback->SetSimulateFailErr(BR_DEAD_REPLY);
-    callback->SetSimulateFailCount(1);
-    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(2, WAIT_RESULT_TIMEOUT_MS));
-    ASSERT_EQ(callback->GetInvokeCount(), 2);
-    ASSERT_EQ(callback->GetLastResult(), EFM_SUCCESS);
-}
-
-/**
- * @tc.name: AcquireUserAccess013
- * @tc.desc: Acquire user access, callback fails with non retry-worthy error, no retry.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess013, TestSize.Level0)
-{
-    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
-
-    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
-    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
-
-    int32_t userId = 100;
-    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
-    callback->SetSimulateFailErr(OHOS::ERR_INVALID_DATA);
-    callback->SetSimulateFailCount(1);
-    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_SUCCESS);
-    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
-    sleep(RETRY_STOP_WAIT_MS / 1000);
-    ASSERT_EQ(callback->GetInvokeCount(), 1);
-    ASSERT_TRUE(el5FilekeyManagerService_->pendingUserAccess_.empty());
 }
 
 /**
