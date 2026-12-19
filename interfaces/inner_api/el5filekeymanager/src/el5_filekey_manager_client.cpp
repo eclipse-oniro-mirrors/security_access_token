@@ -15,8 +15,6 @@
 
 #include "el5_filekey_manager_client.h"
 
-#include <algorithm>
-
 #include "el5_filekey_manager_log.h"
 #include "el5_filekey_manager_interface_proxy.h"
 #include "el5_filekey_manager_error.h"
@@ -128,121 +126,52 @@ int32_t El5FilekeyManagerClient::LoadUserAppKey(int32_t userId, const LoadOption
 }
 
 int32_t El5FilekeyManagerClient::AcquireUserAccess(int32_t userId,
-    const sptr<El5FilekeyUserAccessResultInterface> &callback)
+    const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
 {
-    return RequestUserAccess(userId, true, callback);
-}
-
-int32_t El5FilekeyManagerClient::ReleaseUserAccess(int32_t userId,
-    const sptr<El5FilekeyUserAccessResultInterface> &callback)
-{
-    return RequestUserAccess(userId, false, callback);
-}
-
-int32_t El5FilekeyManagerClient::RequestUserAccess(int32_t userId, bool isAcquire,
-    const sptr<El5FilekeyUserAccessResultInterface> &callback)
-{
-    if (callback == nullptr) {
+    if (receiver == nullptr) {
         LOG_ERROR("Callback is null.");
         return EFM_ERR_INVALID_PARAMETER;
     }
-    // register before sending: the callback may be notified before the request reply
-    AddPendingUserAccessCallback(userId, isAcquire, callback);
-    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
-        return isAcquire ? proxy->AcquireUserAccess(userId, callback)
-            : proxy->ReleaseUserAccess(userId, callback);
-    };
-    int32_t ret = CallProxyWithRetry(func, isAcquire ? "AcquireUserAccess" : "ReleaseUserAccess");
-    if (ret != EFM_SUCCESS) {
-        RemovePendingUserAccessCallback(callback);
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
+        return EFM_ERR_REMOTE_CONNECTION;
     }
-    return ret;
+    sptr<El5FilekeyUserAccessResultInterface> wrapper = CreateUserAccessResultStub(receiver);
+    if (wrapper == nullptr) {
+        receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
+        return EFM_ERR_REMOTE_CONNECTION;
+    }
+    int32_t ret = proxy->AcquireUserAccess(userId, wrapper);
+    if (ret != ERR_OK) {
+        wrapper->OnResult(ret);
+    }
+    return EFM_SUCCESS;
 }
 
-void El5FilekeyManagerClient::AddPendingUserAccessCallback(int32_t userId, bool isAcquire,
-    const sptr<El5FilekeyUserAccessResultInterface> &callback)
+int32_t El5FilekeyManagerClient::ReleaseUserAccess(int32_t userId,
+    const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
 {
-    {
-        std::lock_guard<std::mutex> lock(pendingUserAccessMutex_);
-        PendingUserAccessCallback record = { userId, isAcquire, callback };
-        pendingUserAccessCallbacks_.emplace_back(record);
+    if (receiver == nullptr) {
+        LOG_ERROR("Callback is null.");
+        return EFM_ERR_INVALID_PARAMETER;
     }
-    LOG_INFO("Add pending user access callback, userId:%{public}d isAcquire:%{public}d.", userId, isAcquire);
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
+        return EFM_ERR_REMOTE_CONNECTION;
+    }
+    sptr<El5FilekeyUserAccessResultInterface> wrapper = CreateUserAccessResultStub(receiver);
+    if (wrapper == nullptr) {
+        receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
+        return EFM_ERR_REMOTE_CONNECTION;
+    }
+    int32_t ret = proxy->ReleaseUserAccess(userId, wrapper);
+    if (ret != ERR_OK) {
+        wrapper->OnResult(ret);
+    }
+    return EFM_SUCCESS;
 }
-
-void El5FilekeyManagerClient::RemovePendingUserAccessCallback(
-    El5FilekeyUserAccessResultInterface *callback)
-{
-    if (callback == nullptr) {
-        return;
-    }
-    std::vector<PendingUserAccessCallback> removed;
-    {
-        std::lock_guard<std::mutex> lock(pendingUserAccessMutex_);
-        auto it = pendingUserAccessCallbacks_.begin();
-        while (it != pendingUserAccessCallbacks_.end()) {
-            if (it->callback.GetRefPtr() == callback) {
-                removed.emplace_back(std::move(*it));
-                it = pendingUserAccessCallbacks_.erase(it);
-            } else {
-                ++it;
-            }
-        }
-    }
-    // destroy outside the mutex: a last-reference destructor may re-enter the client
-}
-
-void El5FilekeyManagerClient::RegisterSaDeathRecipient(const sptr<IRemoteObject> &remote)
-{
-    if (remote == nullptr) {
-        return;
-    }
-    if (saDeathRecipient_ == nullptr) {
-        saDeathRecipient_ = sptr<SaDeathRecipient>::MakeSptr();
-    }
-    if (saDeathRecipient_ == nullptr) {
-        LOG_WARN("Sa death recipient is null, death notify unavailable.");
-        return;
-    }
-    remote->AddDeathRecipient(saDeathRecipient_);
-}
-
-void El5FilekeyManagerClient::OnSaDied()
-{
-    LOG_ERROR("El5 filekey manager service died.");
-    std::vector<PendingUserAccessCallback> pending;
-    {
-        std::lock_guard<std::mutex> lock(pendingUserAccessMutex_);
-        pending = std::move(pendingUserAccessCallbacks_);
-        pendingUserAccessCallbacks_.clear();
-    }
-    NotifyPendingCallbacksDead(pending);
-}
-
-void El5FilekeyManagerClient::NotifyPendingCallbacksDead(std::vector<PendingUserAccessCallback> &pending)
-{
-    // notify without holding pendingUserAccessMutex_, callbacks may re-enter the client
-    for (auto &record : pending) {
-        if (record.callback == nullptr) {
-            continue;
-        }
-        // goes through the same single decorated entry of the internal stub:
-        // once guard -> remove pending record (already moved, no-op) -> forward to business
-        record.callback->OnResult(EFM_ERR_REMOTE_CONNECTION);
-        LOG_INFO("Notify pending callback dead, userId:%{public}d isAcquire:%{public}d.",
-            record.userId, record.isAcquire);
-    }
-}
-
-class El5FilekeyManagerClient::SaDeathRecipient : public IRemoteObject::DeathRecipient {
-public:
-    SaDeathRecipient() = default;
-    ~SaDeathRecipient() override = default;
-    void OnRemoteDied(const wptr<IRemoteObject> &object) override
-    {
-        El5FilekeyManagerClient::GetInstance().OnSaDied();
-    }
-};
 
 sptr<El5FilekeyManagerInterface> El5FilekeyManagerClient::GetProxy()
 {
@@ -256,7 +185,6 @@ sptr<El5FilekeyManagerInterface> El5FilekeyManagerClient::GetProxy()
     auto el5FilekeyService = systemAbilityManager->CheckSystemAbility(EL5_FILEKEY_MANAGER_SERVICE_ID);
     if (el5FilekeyService != nullptr) {
         LOG_INFO("get el5 filekey manager proxy success");
-        RegisterSaDeathRecipient(el5FilekeyService);
         return iface_cast<El5FilekeyManagerInterface>(el5FilekeyService);
     }
 
@@ -265,7 +193,6 @@ sptr<El5FilekeyManagerInterface> El5FilekeyManagerClient::GetProxy()
             systemAbilityManager->LoadSystemAbility(EL5_FILEKEY_MANAGER_SERVICE_ID, LOAD_SA_TIMEOUT_SECOND);
         if (el5FilekeyService != nullptr) {
             LOG_INFO("load el5 filekey manager success");
-            RegisterSaDeathRecipient(el5FilekeyService);
             return iface_cast<El5FilekeyManagerInterface>(el5FilekeyService);
         }
         LOG_INFO("load el5 filekey manager failed, retry count:%{public}d", i);

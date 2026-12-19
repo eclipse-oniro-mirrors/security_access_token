@@ -15,9 +15,7 @@
 
 #include "el5_filekey_user_access_receiver.h"
 
-#include <atomic>
-
-#include "el5_filekey_manager_client.h"
+#include "el5_filekey_manager_error.h"
 #include "el5_filekey_manager_log.h"
 #include "el5_filekey_user_access_result_interface_stub.h"
 
@@ -27,38 +25,37 @@ namespace AccessToken {
 namespace {
 /**
  * @brief Internal IPC stub bridging the pure business receiver to the IDL result
- * interface. One stub per request, the notification is invoked at most once.
+ * interface. One stub per request. When the service dies before the result is
+ * delivered, the binder reference count drops to zero and the destructor
+ * notifies the receiver with EFM_ERR_REMOTE_CONNECTION (see IDMCallbackService
+ * of the account iam module for the reference pattern).
  */
 class UserAccessResultStub : public El5FilekeyUserAccessResultInterfaceStub {
 public:
     explicit UserAccessResultStub(const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
         : receiver_(receiver) {}
-    ~UserAccessResultStub() override = default;
+
+    ~UserAccessResultStub() override
+    {
+        if (!isCalled_ && (receiver_ != nullptr)) {
+            LOG_WARN("No valid result returned because system exception.");
+            receiver_->OnResult(EFM_ERR_REMOTE_CONNECTION);
+        }
+    }
 
     ErrCode OnResult(int32_t resultCode) override
     {
-        NotifyResult(resultCode);
-        return ERR_NONE;
-    }
-
-    void NotifyResult(int32_t resultCode)
-    {
-        // notification callbacks are allowed to be invoked at most once per request
-        bool expected = false;
-        if (!notified_.compare_exchange_strong(expected, true)) {
-            LOG_WARN("User access result already notified, ignore, resultCode:%{public}d.", resultCode);
-            return;
+        isCalled_ = true;
+        if (receiver_ == nullptr) {
+            return ERR_INVALID_VALUE;
         }
-        LOG_INFO("Notify user access result, resultCode:%{public}d.", resultCode);
-        El5FilekeyManagerClient::GetInstance().RemovePendingUserAccessCallback(this);
-        if (receiver_ != nullptr) {
-            receiver_->OnResult(resultCode);
-        }
+        receiver_->OnResult(resultCode);
+        return ERR_OK;
     }
 
 private:
     std::shared_ptr<El5FilekeyUserAccessResultReceiver> receiver_;
-    std::atomic<bool> notified_ { false };
+    bool isCalled_ = false;
 };
 } // namespace
 

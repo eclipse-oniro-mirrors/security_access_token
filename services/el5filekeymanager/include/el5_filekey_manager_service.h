@@ -75,12 +75,7 @@ private:
     bool IsSystemApp();
     int32_t CheckReqLockPermission(DataLockType type, bool& isApp);
     bool VerifyNativeCallingProcess(const std::string &validCaller, const AccessTokenID &callerTokenId);
-    bool VerifyTrustedNativeCallingProcess(const std::vector<std::string> &validCallers,
-        const AccessTokenID &callerTokenId);
     bool VerifyHapCallingProcess(int32_t userId, const std::string &validCaller, const AccessTokenID &callerTokenId);
-    int32_t RequestUserAccess(int32_t userId, bool isAcquire,
-        const sptr<El5FilekeyUserAccessResultInterface> &callback);
-    void NotifyUserAccessResult(const sptr<El5FilekeyUserAccessResultInterface> &callback, int32_t resultCode);
 
     El5FilekeyServiceExtInterface* service_ = nullptr;
 #ifdef COMMON_EVENT_SERVICE_ENABLE

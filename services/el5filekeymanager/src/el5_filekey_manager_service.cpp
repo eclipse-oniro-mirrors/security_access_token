@@ -43,9 +43,6 @@ const std::string TASK_ID = "el5FilekeyManagerUnload";
 const std::string STORAGE_DAEMON = "storage_daemon";
 const std::string FOUNDATION = "foundation";
 const std::string SET_POLICY_CALLER = "com.ohos.medialibrary.medialibrarydata";
-// Trusted native processes allowed to acquire or release the user key access lock.
-// The ability manager service (SA 180) runs in the foundation process.
-const std::vector<std::string> USER_ACCESS_CALLERS = {FOUNDATION};
 constexpr uint32_t INSTALLS_UID = 3060;
 constexpr uint32_t API_DELAY_TIME = 5 * 1000; // 5s
 #ifdef THEME_SCREENLOCK_MGR_ENABLE
@@ -165,10 +162,6 @@ void El5FilekeyManagerService::OnAddSystemAbility(int32_t systemAbilityId, const
 void El5FilekeyManagerService::PostDelayedUnloadTask(uint32_t delayedTime)
 {
 #ifdef EVENTHANDLER_ENABLE
-    if (unloadHandler_ == nullptr) {
-        LOG_ERROR("Unload handler is null.");
-        return;
-    }
     auto task = []() {
         LOG_INFO("Start to unload el5_filekey_manager.");
         auto systemAbilityManager = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
@@ -191,9 +184,7 @@ void El5FilekeyManagerService::PostDelayedUnloadTask(uint32_t delayedTime)
 void El5FilekeyManagerService::CancelDelayedUnloadTask()
 {
 #ifdef EVENTHANDLER_ENABLE
-    if (unloadHandler_ != nullptr) {
-        unloadHandler_->RemoveTask(TASK_ID);
-    }
+    unloadHandler_->RemoveTask(TASK_ID);
 #endif
 }
 
@@ -383,57 +374,71 @@ int32_t El5FilekeyManagerService::LoadUserAppKey(int32_t userId, const LoadOptio
 int32_t El5FilekeyManagerService::AcquireUserAccess(int32_t userId,
     const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
-    return RequestUserAccess(userId, true, callback);
+    LOG_INFO("Acquire user %{public}d access.", userId);
+    // the request is handled on the binder thread: the ext policy library relies on
+    // IPCSkeleton::GetCalling* to obtain the foundation identity for its business logic
+    if (!VerifyNativeCallingProcess(FOUNDATION, IPCSkeleton::GetCallingTokenID())) {
+        LOG_ERROR("Acquire user access permission denied.");
+        if (callback != nullptr) {
+            callback->OnResult(EFM_ERR_NO_PERMISSION);
+        }
+        return EFM_ERR_NO_PERMISSION;
+    }
+    if (userId < 0) {
+        LOG_ERROR("User id is invalid!");
+        if (callback != nullptr) {
+            callback->OnResult(EFM_ERR_INVALID_PARAMETER);
+        }
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    if (callback == nullptr) {
+        LOG_ERROR("Callback is null!");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    int32_t ret = EFM_SUCCESS;
+    if (service_ != nullptr) {
+        ret = service_->AcquireUserAccess(userId);
+    } else {
+        LOG_ERROR("Failed to get policy.");
+        PostDelayedUnloadTask(API_DELAY_TIME);
+    }
+    callback->OnResult(ret);
+    return EFM_SUCCESS;
 }
 
 int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId,
     const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
-    return RequestUserAccess(userId, false, callback);
-}
-
-int32_t El5FilekeyManagerService::RequestUserAccess(int32_t userId, bool isAcquire,
-    const sptr<El5FilekeyUserAccessResultInterface> &callback)
-{
-    // the whole request is handled on the binder thread: the ext policy library relies on
-    // IPCSkeleton::GetCalling* to obtain the foundation identity for its business logic,
-    // posting to a worker thread would lose the caller identity
-    LOG_INFO("Request user %{public}d access, isAcquire:%{public}d.", userId, isAcquire);
-    int32_t rejectCode = EFM_SUCCESS;
-    if (!VerifyTrustedNativeCallingProcess(USER_ACCESS_CALLERS, IPCSkeleton::GetCallingTokenID())) {
-        LOG_ERROR("Request user access permission denied.");
-        rejectCode = EFM_ERR_NO_PERMISSION;
-    } else if (userId < 0) {
+    LOG_INFO("Release user %{public}d access.", userId);
+    // the request is handled on the binder thread: the ext policy library relies on
+    // IPCSkeleton::GetCalling* to obtain the foundation identity for its business logic
+    if (!VerifyNativeCallingProcess(FOUNDATION, IPCSkeleton::GetCallingTokenID())) {
+        LOG_ERROR("Release user access permission denied.");
+        if (callback != nullptr) {
+            callback->OnResult(EFM_ERR_NO_PERMISSION);
+        }
+        return EFM_ERR_NO_PERMISSION;
+    }
+    if (userId < 0) {
         LOG_ERROR("User id is invalid!");
-        rejectCode = EFM_ERR_INVALID_PARAMETER;
-    } else if (callback == nullptr) {
+        if (callback != nullptr) {
+            callback->OnResult(EFM_ERR_INVALID_PARAMETER);
+        }
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    if (callback == nullptr) {
         LOG_ERROR("Callback is null!");
         return EFM_ERR_INVALID_PARAMETER;
     }
-    if (rejectCode != EFM_SUCCESS) {
-        // the request is oneway: validation results are delivered by the callback as well
-        NotifyUserAccessResult(callback, rejectCode);
-        return rejectCode;
-    }
     int32_t ret = EFM_SUCCESS;
     if (service_ != nullptr) {
-        ret = isAcquire ? service_->AcquireUserAccess(userId) : service_->ReleaseUserAccess(userId);
+        ret = service_->ReleaseUserAccess(userId);
     } else {
         LOG_ERROR("Failed to get policy.");
         PostDelayedUnloadTask(API_DELAY_TIME);
     }
-    NotifyUserAccessResult(callback, ret);
+    callback->OnResult(ret);
     return EFM_SUCCESS;
-}
-
-void El5FilekeyManagerService::NotifyUserAccessResult(
-    const sptr<El5FilekeyUserAccessResultInterface> &callback, int32_t resultCode)
-{
-    // the result callback is oneway, fire and forget
-    int32_t ret = callback->OnResult(resultCode);
-    if (ret != ERR_NONE) {
-        LOG_ERROR("Notify user access result failed, resultCode:%{public}d ret:%{public}d.", resultCode, ret);
-    }
 }
 
 bool El5FilekeyManagerService::IsSystemApp()
@@ -494,17 +499,6 @@ bool El5FilekeyManagerService::VerifyNativeCallingProcess(const std::string &val
 {
     AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId(validCaller);
     return tokenId == callerTokenId;
-}
-
-bool El5FilekeyManagerService::VerifyTrustedNativeCallingProcess(const std::vector<std::string> &validCallers,
-    const AccessTokenID &callerTokenId)
-{
-    for (const auto &validCaller : validCallers) {
-        if (VerifyNativeCallingProcess(validCaller, callerTokenId)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool El5FilekeyManagerService::VerifyHapCallingProcess(int32_t userId, const std::string &validCaller,
