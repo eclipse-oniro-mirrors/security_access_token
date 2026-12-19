@@ -14,5 +14,5 @@
  */
 
 [callback] interface OHOS.Security.AccessToken.El5FilekeyUserAccessResultInterface{
-    void OnResult([in] int resultCode);
+    [oneway]void OnResult([in] int resultCode);
 }

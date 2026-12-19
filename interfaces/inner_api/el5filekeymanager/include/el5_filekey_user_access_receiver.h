@@ -24,7 +24,9 @@ namespace AccessToken {
 /**
  * @brief Business receiver of the user access async result, a pure C++ interface.
  * Business services bind their own request context (such as the user id) inside
- * the implementation. OnResult is called exactly once per request.
+ * the implementation. OnResult is called exactly once per request, with the
+ * business result (including caller and parameter validation results) or the
+ * EFM_ERR_REMOTE_CONNECTION fallback when the service dies before delivery.
  */
 class El5FilekeyUserAccessResultReceiver {
 public:

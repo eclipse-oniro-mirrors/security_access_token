@@ -112,13 +112,15 @@ public:
      * The app keys of the user are kept loaded while the lock is held, so system services
      * can keep accessing EL5 directories during screen lock.
      * Only the foundation process (which hosts the ability manager service) is allowed.
-     * OnResult of the receiver is called exactly once per request: the business result,
+     * The request is sent by oneway IPC, this call returns after the request is sent,
+     * and all results (including caller and parameter validation results) are delivered
+     * by the receiver. OnResult is called exactly once per request: the business result,
      * or EFM_ERR_REMOTE_CONNECTION when the service dies before the result is delivered.
      * Note: if the EL5 policy is not enabled, the receiver gets success without
      * actually holding the lock.
      * @param userId The user id
      * @param receiver The async result receiver, see El5FilekeyUserAccessResultReceiver
-     * @return error code for the request acceptance, see el5_filekey_manager_error.h
+     * @return error code for the request sending, see el5_filekey_manager_error.h
      */
     static int32_t AcquireUserAccessLock(int32_t userId,
         const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver);
@@ -126,13 +128,15 @@ public:
      * @brief Release the access lock of the specified user's app keys asynchronously.
      * After the lock is released, the app keys of the user can be unloaded.
      * Only the foundation process (which hosts the ability manager service) is allowed.
-     * OnResult of the receiver is called exactly once per request: the business result,
+     * The request is sent by oneway IPC, this call returns after the request is sent,
+     * and all results (including caller and parameter validation results) are delivered
+     * by the receiver. OnResult is called exactly once per request: the business result,
      * or EFM_ERR_REMOTE_CONNECTION when the service dies before the result is delivered.
      * Note: if the EL5 policy is not enabled, the receiver gets success without
      * actually releasing the lock.
      * @param userId The user id
      * @param receiver The async result receiver, see El5FilekeyUserAccessResultReceiver
-     * @return error code for the request acceptance, see el5_filekey_manager_error.h
+     * @return error code for the request sending, see el5_filekey_manager_error.h
      */
     static int32_t ReleaseUserAccessLock(int32_t userId,
         const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver);

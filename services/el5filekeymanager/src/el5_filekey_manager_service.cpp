@@ -425,13 +425,21 @@ int32_t El5FilekeyManagerService::RequestUserAccess(int32_t userId, bool isAcqui
     const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
     LOG_INFO("Request user %{public}d access, isAcquire:%{public}d.", userId, isAcquire);
+    int32_t rejectCode = EFM_SUCCESS;
     if (!VerifyTrustedNativeCallingProcess(USER_ACCESS_CALLERS, IPCSkeleton::GetCallingTokenID())) {
         LOG_ERROR("Request user access permission denied.");
-        return EFM_ERR_NO_PERMISSION;
-    }
-    if (userId < 0 || callback == nullptr) {
-        LOG_ERROR("Request user access params are invalid!");
+        rejectCode = EFM_ERR_NO_PERMISSION;
+    } else if (userId < 0) {
+        LOG_ERROR("User id is invalid!");
+        rejectCode = EFM_ERR_INVALID_PARAMETER;
+    } else if (callback == nullptr) {
+        LOG_ERROR("Callback is null!");
         return EFM_ERR_INVALID_PARAMETER;
+    }
+    if (rejectCode != EFM_SUCCESS) {
+        // the request is oneway: validation results are delivered by the callback as well
+        callback->OnResult(rejectCode);
+        return rejectCode;
     }
     CancelDelayedUnloadTask();
     uint32_t taskId = 0;

@@ -844,7 +844,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess002, TestSize.Level0
 
 /**
  * @tc.name: AcquireUserAccess003
- * @tc.desc: Acquire user access without permission, rejected synchronously and no callback.
+ * @tc.desc: Acquire user access without permission, rejection delivered by callback.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -857,13 +857,13 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess003, TestSize.Level0
     int32_t userId = 100;
     OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
     ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_ERR_NO_PERMISSION);
-    sleep(RETRY_STOP_WAIT_MS / 1000);
-    ASSERT_EQ(callback->GetInvokeCount(), 0);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_NO_PERMISSION);
 }
 
 /**
  * @tc.name: AcquireUserAccess004
- * @tc.desc: Acquire user access with invalid userId, rejected synchronously and no callback.
+ * @tc.desc: Acquire user access with invalid userId, rejection delivered by callback.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -877,8 +877,8 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess004, TestSize.Level0
     int32_t userId = -1;
     OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
     ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
-    sleep(RETRY_STOP_WAIT_MS / 1000);
-    ASSERT_EQ(callback->GetInvokeCount(), 0);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_INVALID_PARAMETER);
 }
 
 /**
@@ -897,6 +897,8 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess005, TestSize.Level0
     int32_t userId = -1;
     OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
     ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_ERR_NO_PERMISSION);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_NO_PERMISSION);
 }
 
 /**
@@ -915,6 +917,8 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess006, TestSize.Level0
     int32_t userId = 100;
     OHOS::sptr<TestUserAccessCallback> callback = nullptr;
     ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
+    sleep(RETRY_STOP_WAIT_MS / 1000);
+    ASSERT_EQ(callback->GetInvokeCount(), 0);
 }
 
 /**
@@ -1124,7 +1128,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess001, TestSize.Level0
 
 /**
  * @tc.name: ReleaseUserAccess003
- * @tc.desc: Release user access without permission, rejected synchronously and no callback.
+ * @tc.desc: Release user access without permission, rejection delivered by callback.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -1137,7 +1141,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess003, TestSize.Level0
     int32_t userId = 100;
     OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
     ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_ERR_NO_PERMISSION);
-    sleep(RETRY_STOP_WAIT_MS / 1000);
-    ASSERT_EQ(callback->GetInvokeCount(), 0);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_NO_PERMISSION);
 }
 
