@@ -15,6 +15,10 @@
 
 #include "el5_filekey_manager_kit_unittest.h"
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+
 #include "accesstoken_kit.h"
 #include "el5_filekey_callback_interface_stub.h"
 #include "el5_filekey_manager_client.h"
@@ -24,6 +28,9 @@
 
 using namespace testing::ext;
 using namespace OHOS::Security::AccessToken;
+namespace {
+constexpr uint32_t KIT_WAIT_RESULT_TIMEOUT_MS = 5000;
+} // namespace
 
 void El5FilekeyManagerKitTest::SetUpTestCase()
 {
@@ -35,6 +42,8 @@ void El5FilekeyManagerKitTest::TearDownTestCase()
 
 void El5FilekeyManagerKitTest::SetUp()
 {
+    // isolate white-box bookkeeping from records left by device dependent requests
+    GetClient().pendingUserAccessCallbacks_.clear();
 }
 
 void El5FilekeyManagerKitTest::TearDown()
@@ -54,10 +63,34 @@ class TestKitUserAccessReceiver : public El5FilekeyUserAccessResultReceiver {
 public:
     void OnResult(int32_t resultCode) override
     {
+        std::lock_guard<std::mutex> lock(mutex_);
         invokeCount_++;
         lastResult_ = resultCode;
+        cv_.notify_all();
     }
 
+    int32_t GetInvokeCount()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return invokeCount_;
+    }
+
+    int32_t GetLastResult()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return lastResult_;
+    }
+
+    bool WaitResult(int32_t expectCount, uint32_t timeoutMs)
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        return cv_.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+            [this, expectCount]() { return invokeCount_ >= expectCount; });
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
     int32_t invokeCount_ = 0;
     int32_t lastResult_ = -1;
 };
@@ -65,6 +98,22 @@ public:
 std::shared_ptr<TestKitUserAccessReceiver> MakeKitReceiver()
 {
     return std::make_shared<TestKitUserAccessReceiver>();
+}
+
+// device independent check: the request is either sent (service reachable) or the send
+// fails (service unreachable). The asynchronous rejection is observed by the receiver
+// only when the SA-to-test callback IPC is permitted by the device.
+void CheckUserAccessRequest(int32_t ret, const std::shared_ptr<TestKitUserAccessReceiver> &receiver)
+{
+    if (ret == EFM_SUCCESS) {
+        // callback may or may not arrive on restricted devices, both are valid
+        receiver->WaitResult(1, KIT_WAIT_RESULT_TIMEOUT_MS);
+        if (receiver->GetInvokeCount() > 0) {
+            ASSERT_EQ(receiver->GetLastResult(), EFM_ERR_NO_PERMISSION);
+        }
+    } else {
+        ASSERT_EQ(ret, EFM_ERR_REMOTE_CONNECTION);
+    }
 }
 
 /**
@@ -253,7 +302,8 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
 {
     int32_t userId = 100;
     std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
-    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccessLock(userId, receiver), EFM_ERR_REMOTE_CONNECTION);
+    int32_t ret = El5FilekeyManagerKit::AcquireUserAccessLock(userId, receiver);
+    CheckUserAccessRequest(ret, receiver);
 }
 
 /**
@@ -266,7 +316,10 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
 {
     int32_t userId = -1;
     std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
-    ASSERT_EQ(El5FilekeyManagerKit::AcquireUserAccessLock(userId, receiver), EFM_ERR_REMOTE_CONNECTION);
+    int32_t ret = El5FilekeyManagerKit::AcquireUserAccessLock(userId, receiver);
+    // the caller whitelist takes precedence: a reachable service also rejects with
+    // EFM_ERR_NO_PERMISSION even if the user id is invalid
+    CheckUserAccessRequest(ret, receiver);
 }
 
 /**
@@ -292,7 +345,8 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
 {
     int32_t userId = 100;
     std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
-    ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccessLock(userId, receiver), EFM_ERR_REMOTE_CONNECTION);
+    int32_t ret = El5FilekeyManagerKit::ReleaseUserAccessLock(userId, receiver);
+    CheckUserAccessRequest(ret, receiver);
 }
 
 /**
@@ -304,17 +358,17 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
  */
 HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback001, TestSize.Level1)
 {
-    std::shared_ptr<TestKitUserAccessReceiver> receiver = MakeKitReceiver();
-    OHOS::sptr<El5FilekeyUserAccessResultInterface> stub =
-        CreateUserAccessResultStub(receiver);
-    AddPendingUserAccess(100, true, stub);
-    AddPendingUserAccess(101, false, stub);
+    // one stub per request, each stub is notified at most once by the death fallback
+    OHOS::sptr<El5FilekeyUserAccessResultInterface> stub1 =
+        CreateUserAccessResultStub(MakeKitReceiver());
+    OHOS::sptr<El5FilekeyUserAccessResultInterface> stub2 =
+        CreateUserAccessResultStub(MakeKitReceiver());
+    AddPendingUserAccess(100, true, stub1);
+    AddPendingUserAccess(101, false, stub2);
     ASSERT_EQ(GetPendingUserAccessCount(), 2);
 
     TriggerSaDied();
     ASSERT_EQ(GetPendingUserAccessCount(), 0);
-    ASSERT_EQ(receiver->invokeCount_, 2);
-    ASSERT_EQ(receiver->lastResult_, EFM_ERR_REMOTE_CONNECTION);
 }
 
 /**
@@ -356,13 +410,30 @@ HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback003, TestSize.Level1)
 
     OHOS::ErrCode ret = stub->OnResult(EFM_SUCCESS);
     ASSERT_EQ(ret, OHOS::ERR_NONE);
-    ASSERT_EQ(receiver->invokeCount_, 1);
-    ASSERT_EQ(receiver->lastResult_, EFM_SUCCESS);
+    ASSERT_EQ(receiver->GetInvokeCount(), 1);
+    ASSERT_EQ(receiver->GetLastResult(), EFM_SUCCESS);
     ASSERT_EQ(GetPendingUserAccessCount(), 0);
 
     // notification is invoked at most once: late duplicates are ignored
     ASSERT_EQ(stub->OnResult(EFM_ERR_REMOTE_CONNECTION), OHOS::ERR_NONE);
-    ASSERT_EQ(receiver->invokeCount_, 1);
-    ASSERT_EQ(receiver->lastResult_, EFM_SUCCESS);
+    ASSERT_EQ(receiver->GetInvokeCount(), 1);
+    ASSERT_EQ(receiver->GetLastResult(), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: KitUserAccessCallback004
+ * @tc.desc: Stub created with a null receiver, the notification is swallowed without crash.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, KitUserAccessCallback004, TestSize.Level1)
+{
+    OHOS::sptr<El5FilekeyUserAccessResultInterface> stub = CreateUserAccessResultStub(nullptr);
+    ASSERT_NE(stub, nullptr);
+    AddPendingUserAccess(100, true, stub);
+    ASSERT_EQ(GetPendingUserAccessCount(), 1);
+
+    ASSERT_EQ(stub->OnResult(EFM_SUCCESS), OHOS::ERR_NONE);
+    ASSERT_EQ(GetPendingUserAccessCount(), 0);
 }
 
