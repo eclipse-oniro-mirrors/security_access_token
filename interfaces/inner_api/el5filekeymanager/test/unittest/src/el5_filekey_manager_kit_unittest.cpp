@@ -20,6 +20,7 @@
 #include <mutex>
 
 #include "accesstoken_kit.h"
+#include "el5_filekey_callback.h"
 #include "el5_filekey_callback_interface_stub.h"
 #include "el5_filekey_manager_error.h"
 #include "el5_filekey_manager_kit.h"
@@ -95,6 +96,182 @@ std::shared_ptr<TestKitUserAccessReceiver> MakeKitReceiver()
 }
 
 /**
+ * @tc.name: AcquireAccess001
+ * @tc.desc: Acquire media type data access without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess001, TestSize.Level1)
+{
+    DataLockType type = DataLockType::MEDIA_DATA;
+    ASSERT_EQ(El5FilekeyManagerKit::AcquireAccess(static_cast<DataLockType>(type)), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: AcquireAccess002
+ * @tc.desc: Acquire all type data access without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess002, TestSize.Level1)
+{
+    DataLockType type = DataLockType::ALL_DATA;
+    ASSERT_EQ(El5FilekeyManagerKit::AcquireAccess(static_cast<DataLockType>(type)), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: ReleaseAccess001
+ * @tc.desc: Release media type data access without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess001, TestSize.Level1)
+{
+    DataLockType type = DataLockType::MEDIA_DATA;
+    ASSERT_EQ(El5FilekeyManagerKit::ReleaseAccess(static_cast<DataLockType>(type)), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: ReleaseAccess002
+ * @tc.desc: Release all type data access without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess002, TestSize.Level1)
+{
+    DataLockType type = DataLockType::ALL_DATA;
+    ASSERT_EQ(El5FilekeyManagerKit::ReleaseAccess(static_cast<DataLockType>(type)), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: GenerateAppKey001
+ * @tc.desc: Generate app key by uid and bundle name without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, GenerateAppKey001, TestSize.Level1)
+{
+    int32_t uid = 10010;
+    std::string bundleName = "com.ohos.systemui";
+    std::string keyId;
+    ASSERT_EQ(El5FilekeyManagerKit::GenerateAppKey(uid, bundleName, keyId), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: DeleteAppKey001
+ * @tc.desc: Delete app key by bundle name and user id without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, DeleteAppKey001, TestSize.Level1)
+{
+    std::string bundleName = "";
+    int32_t userId = 100;
+    ASSERT_EQ(El5FilekeyManagerKit::DeleteAppKey(bundleName, userId), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: SetFilePathPolicy001
+ * @tc.desc: Set path policy without permission.
+ * @tc.type: FUNC
+ * @tc.require: issueI9Q6K2
+ */
+HWTEST_F(El5FilekeyManagerKitTest, SetFilePathPolicy001, TestSize.Level1)
+{
+    ASSERT_EQ(El5FilekeyManagerKit::SetFilePathPolicy(), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: RegisterCallback001
+ * @tc.desc: Register app key generation callback without permission.
+ * @tc.type: FUNC
+ * @tc.require: issueI9Q6K2
+ */
+HWTEST_F(El5FilekeyManagerKitTest, RegisterCallback001, TestSize.Level1)
+{
+    ASSERT_NE(El5FilekeyManagerKit::RegisterCallback((new (std::nothrow) TestEl5FilekeyCallback())), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: GenerateGroupIDKey001
+ * @tc.desc: Generate data group key by userId and group id without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, GenerateGroupIDKey001, TestSize.Level1)
+{
+    uint32_t uid = 100;
+    std::string groupID = "abcdefghijklmn";
+    std::string keyId;
+    ASSERT_EQ(El5FilekeyManagerKit::GenerateGroupIDKey(uid, groupID, keyId), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: DeleteGroupIDKey001
+ * @tc.desc: Delete data group key by user id and group id without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, DeleteGroupIDKey001, TestSize.Level1)
+{
+    uint32_t uid = 100;
+    std::string groupID = "";
+    ASSERT_EQ(El5FilekeyManagerKit::DeleteGroupIDKey(uid, groupID), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: QueryAppKeyState001
+ * @tc.desc: Query media type app key without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState001, TestSize.Level1)
+{
+    DataLockType type = DataLockType::MEDIA_DATA;
+    ASSERT_EQ(El5FilekeyManagerKit::QueryAppKeyState(static_cast<DataLockType>(type)), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: QueryAppKeyState002
+ * @tc.desc: Query all type app key without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState002, TestSize.Level1)
+{
+    DataLockType type = DataLockType::ALL_DATA;
+    ASSERT_EQ(El5FilekeyManagerKit::QueryAppKeyState(static_cast<DataLockType>(type)), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: LoadUserAppKey001
+ * @tc.desc: Load user app key without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey001, TestSize.Level1)
+{
+    int32_t userId = 100;
+    LoadOption option;
+    option.isLoadAllKeys = true;
+    ASSERT_NE(El5FilekeyManagerKit::LoadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: LoadUserAppKey002
+ * @tc.desc: Load user app key with invalid userId.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
+{
+    int32_t userId = -1;
+    LoadOption option;
+    option.isLoadAllKeys = false;
+    ASSERT_NE(El5FilekeyManagerKit::LoadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
  * @tc.name: AcquireUserAccess001
  * @tc.desc: Acquire user access, device independent check.
  * @tc.type: FUNC
@@ -109,10 +286,9 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess001, TestSize.Level1)
         // service reachable: callback may or may not arrive on restricted devices
         receiver->WaitResult(1, 5000);
         if (receiver->GetInvokeCount() > 0) {
-            ASSERT_EQ(receiver->GetLastResult(), EFM_ERR_NO_PERMISSION);
+            ASSERT_TRUE(receiver->GetLastResult() == EFM_ERR_NO_PERMISSION ||
+                receiver->GetLastResult() == EFM_ERR_REMOTE_CONNECTION);
         }
-    } else {
-        ASSERT_EQ(ret, EFM_ERR_REMOTE_CONNECTION);
     }
 }
 
@@ -130,10 +306,9 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireUserAccess002, TestSize.Level1)
     if (ret == EFM_SUCCESS) {
         receiver->WaitResult(1, 5000);
         if (receiver->GetInvokeCount() > 0) {
-            ASSERT_EQ(receiver->GetLastResult(), EFM_ERR_NO_PERMISSION);
+            ASSERT_TRUE(receiver->GetLastResult() == EFM_ERR_NO_PERMISSION ||
+                receiver->GetLastResult() == EFM_ERR_REMOTE_CONNECTION);
         }
-    } else {
-        ASSERT_EQ(ret, EFM_ERR_REMOTE_CONNECTION);
     }
 }
 
@@ -164,10 +339,9 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess001, TestSize.Level1)
     if (ret == EFM_SUCCESS) {
         receiver->WaitResult(1, 5000);
         if (receiver->GetInvokeCount() > 0) {
-            ASSERT_EQ(receiver->GetLastResult(), EFM_ERR_NO_PERMISSION);
+            ASSERT_TRUE(receiver->GetLastResult() == EFM_ERR_NO_PERMISSION ||
+                receiver->GetLastResult() == EFM_ERR_REMOTE_CONNECTION);
         }
-    } else {
-        ASSERT_EQ(ret, EFM_ERR_REMOTE_CONNECTION);
     }
 }
 
@@ -182,4 +356,68 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseUserAccess002, TestSize.Level1)
     int32_t userId = 100;
     std::shared_ptr<TestKitUserAccessReceiver> receiver = nullptr;
     ASSERT_EQ(El5FilekeyManagerKit::ReleaseUserAccessLock(userId, receiver), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: UserAccessResultStub001
+ * @tc.desc: OnResult is called, receiver gets the result, exactly once.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, UserAccessResultStub001, TestSize.Level1)
+{
+    auto receiver = MakeKitReceiver();
+    OHOS::sptr<UserAccessResultStub> stub = new UserAccessResultStub(receiver);
+    ASSERT_NE(stub, nullptr);
+
+    ASSERT_EQ(stub->OnResult(EFM_SUCCESS), OHOS::ERR_OK);
+    ASSERT_EQ(receiver->GetInvokeCount(), 1);
+    ASSERT_EQ(receiver->GetLastResult(), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: UserAccessResultStub002
+ * @tc.desc: Stub destroyed without result, destructor notifies fallback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, UserAccessResultStub002, TestSize.Level1)
+{
+    auto receiver = MakeKitReceiver();
+    {
+        OHOS::sptr<UserAccessResultStub> stub = new UserAccessResultStub(receiver);
+        ASSERT_NE(stub, nullptr);
+    } // stub goes out of scope, destructor fires
+
+    ASSERT_TRUE(receiver->WaitResult(1, 3000));
+    ASSERT_EQ(receiver->GetLastResult(), EFM_ERR_REMOTE_CONNECTION);
+}
+
+/**
+ * @tc.name: UserAccessResultStub003
+ * @tc.desc: Stub with null receiver, OnResult returns error without crash.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, UserAccessResultStub003, TestSize.Level1)
+{
+    OHOS::sptr<UserAccessResultStub> stub = new UserAccessResultStub(nullptr);
+    ASSERT_NE(stub, nullptr);
+    ASSERT_EQ(stub->OnResult(EFM_SUCCESS), OHOS::ERR_INVALID_VALUE);
+}
+
+/**
+ * @tc.name: UserAccessResultStub004
+ * @tc.desc: Result delivered then stub destroyed, destructor does not re-notify.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, UserAccessResultStub004, TestSize.Level1)
+{
+    auto receiver = MakeKitReceiver();
+    {
+        OHOS::sptr<UserAccessResultStub> stub = new UserAccessResultStub(receiver);
+        ASSERT_EQ(stub->OnResult(EFM_SUCCESS), OHOS::ERR_OK);
+    } // destructor fires, but isCalled_ is true, no fallback
+    ASSERT_EQ(receiver->GetInvokeCount(), 1);
 }

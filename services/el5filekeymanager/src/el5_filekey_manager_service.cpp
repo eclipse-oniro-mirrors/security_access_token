@@ -398,6 +398,9 @@ int32_t El5FilekeyManagerService::AcquireUserAccess(int32_t userId,
         LOG_ERROR("Failed to get policy.");
         PostDelayedUnloadTask(API_DELAY_TIME);
     }
+    if (ret != EFM_SUCCESS) {
+        LOG_ERROR("Acquire user access failed, userId:%{public}d ret:%{public}d.", userId, ret);
+    }
     callback->OnResult(ret);
     return EFM_SUCCESS;
 }
@@ -428,6 +431,9 @@ int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId,
     } else {
         LOG_ERROR("Failed to get policy.");
         PostDelayedUnloadTask(API_DELAY_TIME);
+    }
+    if (ret != EFM_SUCCESS) {
+        LOG_ERROR("Release user access failed, userId:%{public}d ret:%{public}d.", userId, ret);
     }
     callback->OnResult(ret);
     return EFM_SUCCESS;
