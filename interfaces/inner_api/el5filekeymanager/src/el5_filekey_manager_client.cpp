@@ -132,18 +132,17 @@ int32_t El5FilekeyManagerClient::AcquireUserAccess(int32_t userId,
         LOG_ERROR("Callback is null.");
         return EFM_ERR_INVALID_PARAMETER;
     }
-    auto proxy = GetProxy();
-    if (proxy == nullptr) {
-        receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
-        return EFM_ERR_REMOTE_CONNECTION;
-    }
-    sptr<El5FilekeyUserAccessResultInterface> wrapper = CreateUserAccessResultStub(receiver);
+    sptr<El5FilekeyUserAccessResultInterface> wrapper =
+        new (std::nothrow) UserAccessResultStub(receiver);
     if (wrapper == nullptr) {
         receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
         return EFM_ERR_REMOTE_CONNECTION;
     }
-    int32_t ret = proxy->AcquireUserAccess(userId, wrapper);
-    if (ret != ERR_OK) {
+    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
+        return proxy->AcquireUserAccess(userId, wrapper);
+    };
+    int32_t ret = CallProxyWithRetry(func, __FUNCTION__);
+    if (ret != EFM_SUCCESS) {
         wrapper->OnResult(ret);
     }
     return EFM_SUCCESS;
@@ -156,18 +155,17 @@ int32_t El5FilekeyManagerClient::ReleaseUserAccess(int32_t userId,
         LOG_ERROR("Callback is null.");
         return EFM_ERR_INVALID_PARAMETER;
     }
-    auto proxy = GetProxy();
-    if (proxy == nullptr) {
-        receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
-        return EFM_ERR_REMOTE_CONNECTION;
-    }
-    sptr<El5FilekeyUserAccessResultInterface> wrapper = CreateUserAccessResultStub(receiver);
+    sptr<El5FilekeyUserAccessResultInterface> wrapper =
+        new (std::nothrow) UserAccessResultStub(receiver);
     if (wrapper == nullptr) {
         receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
         return EFM_ERR_REMOTE_CONNECTION;
     }
-    int32_t ret = proxy->ReleaseUserAccess(userId, wrapper);
-    if (ret != ERR_OK) {
+    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
+        return proxy->ReleaseUserAccess(userId, wrapper);
+    };
+    int32_t ret = CallProxyWithRetry(func, __FUNCTION__);
+    if (ret != EFM_SUCCESS) {
         wrapper->OnResult(ret);
     }
     return EFM_SUCCESS;

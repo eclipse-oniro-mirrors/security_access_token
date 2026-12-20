@@ -27,12 +27,6 @@ namespace OHOS {
 namespace Security {
 namespace AccessToken {
 constexpr int32_t DEFAULT_SA_REQUEST_RETRY_TIMES = 1;
-/**
- * @brief Create the internal IPC result stub bridging the pure business receiver.
- * Internal use by the sdk, business code does not need this.
- */
-sptr<El5FilekeyUserAccessResultInterface> CreateUserAccessResultStub(
-    const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver);
 class El5FilekeyManagerClient {
 public:
     static El5FilekeyManagerClient &GetInstance();

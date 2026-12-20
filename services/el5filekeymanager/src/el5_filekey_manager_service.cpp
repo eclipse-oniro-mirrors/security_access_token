@@ -375,24 +375,20 @@ int32_t El5FilekeyManagerService::AcquireUserAccess(int32_t userId,
     const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
     LOG_INFO("Acquire user %{public}d access.", userId);
+    if (callback == nullptr) {
+        LOG_ERROR("Callback is null!");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
     // the request is handled on the binder thread: the ext policy library relies on
     // IPCSkeleton::GetCalling* to obtain the foundation identity for its business logic
     if (!VerifyNativeCallingProcess(FOUNDATION, IPCSkeleton::GetCallingTokenID())) {
         LOG_ERROR("Acquire user access permission denied.");
-        if (callback != nullptr) {
-            callback->OnResult(EFM_ERR_NO_PERMISSION);
-        }
+        callback->OnResult(EFM_ERR_NO_PERMISSION);
         return EFM_ERR_NO_PERMISSION;
     }
     if (userId < 0) {
         LOG_ERROR("User id is invalid!");
-        if (callback != nullptr) {
-            callback->OnResult(EFM_ERR_INVALID_PARAMETER);
-        }
-        return EFM_ERR_INVALID_PARAMETER;
-    }
-    if (callback == nullptr) {
-        LOG_ERROR("Callback is null!");
+        callback->OnResult(EFM_ERR_INVALID_PARAMETER);
         return EFM_ERR_INVALID_PARAMETER;
     }
     int32_t ret = EFM_SUCCESS;
@@ -410,24 +406,20 @@ int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId,
     const sptr<El5FilekeyUserAccessResultInterface> &callback)
 {
     LOG_INFO("Release user %{public}d access.", userId);
+    if (callback == nullptr) {
+        LOG_ERROR("Callback is null!");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
     // the request is handled on the binder thread: the ext policy library relies on
     // IPCSkeleton::GetCalling* to obtain the foundation identity for its business logic
     if (!VerifyNativeCallingProcess(FOUNDATION, IPCSkeleton::GetCallingTokenID())) {
         LOG_ERROR("Release user access permission denied.");
-        if (callback != nullptr) {
-            callback->OnResult(EFM_ERR_NO_PERMISSION);
-        }
+        callback->OnResult(EFM_ERR_NO_PERMISSION);
         return EFM_ERR_NO_PERMISSION;
     }
     if (userId < 0) {
         LOG_ERROR("User id is invalid!");
-        if (callback != nullptr) {
-            callback->OnResult(EFM_ERR_INVALID_PARAMETER);
-        }
-        return EFM_ERR_INVALID_PARAMETER;
-    }
-    if (callback == nullptr) {
-        LOG_ERROR("Callback is null!");
+        callback->OnResult(EFM_ERR_INVALID_PARAMETER);
         return EFM_ERR_INVALID_PARAMETER;
     }
     int32_t ret = EFM_SUCCESS;

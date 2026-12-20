@@ -18,6 +18,9 @@
 
 #include <memory>
 
+#include "el5_filekey_manager_error.h"
+#include "el5_filekey_user_access_result_interface_stub.h"
+
 namespace OHOS {
 namespace Security {
 namespace AccessToken {
@@ -37,6 +40,40 @@ public:
      * @param resultCode error code, see el5_filekey_manager_error.h
      */
     virtual void OnResult(int32_t resultCode) = 0;
+};
+
+/**
+ * @brief Internal IPC stub bridging the pure business receiver to the IDL result
+ * interface. One stub per request. When the service dies before the result is
+ * delivered, the binder reference count drops to zero and the destructor
+ * notifies the receiver with EFM_ERR_REMOTE_CONNECTION (see IDMCallbackService
+ * of the account iam module for the reference pattern).
+ */
+class UserAccessResultStub : public El5FilekeyUserAccessResultInterfaceStub {
+public:
+    explicit UserAccessResultStub(const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
+        : receiver_(receiver) {}
+
+    ~UserAccessResultStub() override
+    {
+        if (!isCalled_ && (receiver_ != nullptr)) {
+            receiver_->OnResult(EFM_ERR_REMOTE_CONNECTION);
+        }
+    }
+
+    ErrCode OnResult(int32_t resultCode) override
+    {
+        isCalled_ = true;
+        if (receiver_ == nullptr) {
+            return ERR_INVALID_VALUE;
+        }
+        receiver_->OnResult(resultCode);
+        return ERR_OK;
+    }
+
+private:
+    std::shared_ptr<El5FilekeyUserAccessResultReceiver> receiver_;
+    bool isCalled_ = false;
 };
 }  // namespace AccessToken
 }  // namespace Security
