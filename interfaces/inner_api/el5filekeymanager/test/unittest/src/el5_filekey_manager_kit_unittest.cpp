@@ -99,7 +99,7 @@ std::shared_ptr<TestKitUserAccessReceiver> MakeKitReceiver()
  * @tc.name: AcquireAccess001
  * @tc.desc: Acquire media type data access without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess001, TestSize.Level1)
 {
@@ -111,7 +111,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess001, TestSize.Level1)
  * @tc.name: AcquireAccess002
  * @tc.desc: Acquire all type data access without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess002, TestSize.Level1)
 {
@@ -123,7 +123,7 @@ HWTEST_F(El5FilekeyManagerKitTest, AcquireAccess002, TestSize.Level1)
  * @tc.name: ReleaseAccess001
  * @tc.desc: Release media type data access without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess001, TestSize.Level1)
 {
@@ -135,7 +135,7 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess001, TestSize.Level1)
  * @tc.name: ReleaseAccess002
  * @tc.desc: Release all type data access without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess002, TestSize.Level1)
 {
@@ -147,7 +147,7 @@ HWTEST_F(El5FilekeyManagerKitTest, ReleaseAccess002, TestSize.Level1)
  * @tc.name: GenerateAppKey001
  * @tc.desc: Generate app key by uid and bundle name without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, GenerateAppKey001, TestSize.Level1)
 {
@@ -161,7 +161,7 @@ HWTEST_F(El5FilekeyManagerKitTest, GenerateAppKey001, TestSize.Level1)
  * @tc.name: DeleteAppKey001
  * @tc.desc: Delete app key by bundle name and user id without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, DeleteAppKey001, TestSize.Level1)
 {
@@ -196,7 +196,7 @@ HWTEST_F(El5FilekeyManagerKitTest, RegisterCallback001, TestSize.Level1)
  * @tc.name: GenerateGroupIDKey001
  * @tc.desc: Generate data group key by userId and group id without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, GenerateGroupIDKey001, TestSize.Level1)
 {
@@ -210,7 +210,7 @@ HWTEST_F(El5FilekeyManagerKitTest, GenerateGroupIDKey001, TestSize.Level1)
  * @tc.name: DeleteGroupIDKey001
  * @tc.desc: Delete data group key by user id and group id without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, DeleteGroupIDKey001, TestSize.Level1)
 {
@@ -223,7 +223,7 @@ HWTEST_F(El5FilekeyManagerKitTest, DeleteGroupIDKey001, TestSize.Level1)
  * @tc.name: QueryAppKeyState001
  * @tc.desc: Query media type app key without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState001, TestSize.Level1)
 {
@@ -235,7 +235,7 @@ HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState001, TestSize.Level1)
  * @tc.name: QueryAppKeyState002
  * @tc.desc: Query all type app key without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState002, TestSize.Level1)
 {
@@ -247,7 +247,7 @@ HWTEST_F(El5FilekeyManagerKitTest, QueryAppKeyState002, TestSize.Level1)
  * @tc.name: LoadUserAppKey001
  * @tc.desc: Load user app key without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey001, TestSize.Level1)
 {
@@ -261,7 +261,7 @@ HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey001, TestSize.Level1)
  * @tc.name: LoadUserAppKey002
  * @tc.desc: Load user app key with invalid userId.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
 {

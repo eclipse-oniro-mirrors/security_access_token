@@ -699,7 +699,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, Unmarshalling001, TestSize.Level1)
  * @tc.name: LoadUserAppKey001
  * @tc.desc: Load user app key, service_ is null.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey001, TestSize.Level0)
 {
@@ -718,7 +718,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey001, TestSize.Level0)
  * @tc.name: LoadUserAppKey002
  * @tc.desc: Load user app key, service_ is not null.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey002, TestSize.Level0)
 {
@@ -737,7 +737,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey002, TestSize.Level0)
  * @tc.name: LoadUserAppKey003
  * @tc.desc: Load user app key without permission.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey003, TestSize.Level0)
 {
@@ -755,7 +755,7 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey003, TestSize.Level0)
  * @tc.name: LoadUserAppKey004
  * @tc.desc: Load user app key with invalid userId.
  * @tc.type: FUNC
- * @tc.require:
+ * @tc.require: issueI9JGMV
  */
 HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey004, TestSize.Level0)
 {
