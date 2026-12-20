@@ -14,5 +14,3 @@
  */
 
 #include "el5_filekey_user_access_receiver.h"
-
-#include "el5_filekey_manager_log.h"

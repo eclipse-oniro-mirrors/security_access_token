@@ -15,10 +15,10 @@
 
 #include "el5_filekey_manager_client.h"
 
+#include "el5_filekey_callback.h"
 #include "el5_filekey_manager_log.h"
 #include "el5_filekey_manager_interface_proxy.h"
 #include "el5_filekey_manager_error.h"
-#include "iremote_object.h"
 #include "iservice_registry.h"
 #include "refbase.h"
 #include "system_ability_definition.h"

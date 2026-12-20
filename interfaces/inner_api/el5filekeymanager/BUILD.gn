@@ -110,6 +110,7 @@ ohos_shared_library("el5_filekey_manager_sdk") {
 
   sources = [
     "src/app_key_info.cpp",
+    "src/el5_filekey_callback.cpp",
     "src/el5_filekey_manager_client.cpp",
     "src/el5_filekey_manager_kit.cpp",
     "src/el5_filekey_user_access_receiver.cpp",
