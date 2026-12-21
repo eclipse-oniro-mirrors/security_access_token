@@ -69,6 +69,19 @@ int32_t El5FilekeyManagerKit::LoadUserAppKey(int32_t userId, const LoadOption &o
 {
     return El5FilekeyManagerClient::GetInstance().LoadUserAppKey(userId, option);
 }
+
+int32_t El5FilekeyManagerKit::AcquireUserAccessLock(int32_t userId,
+    const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
+{
+    return El5FilekeyManagerClient::GetInstance().AcquireUserAccess(userId, receiver);
+}
+
+int32_t El5FilekeyManagerKit::ReleaseUserAccessLock(int32_t userId,
+    const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
+{
+    return El5FilekeyManagerClient::GetInstance().ReleaseUserAccess(userId, receiver);
+}
+
 }  // namespace AccessToken
 }  // namespace Security
 }  // namespace OHOS

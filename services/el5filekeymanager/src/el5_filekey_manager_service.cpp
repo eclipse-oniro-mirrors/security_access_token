@@ -52,6 +52,7 @@ constexpr uint32_t USERID_MASK = 200000;
 typedef El5FilekeyServiceExtInterface* (*GetExtInstance)(void);
 }
 
+
 El5FilekeyManagerService::El5FilekeyManagerService()
     : serviceRunningState_(ServiceRunningState::STATE_NOT_START)
 {
@@ -368,6 +369,74 @@ int32_t El5FilekeyManagerService::LoadUserAppKey(int32_t userId, const LoadOptio
     LoadOption loadOption;
     loadOption.isLoadAllKeys = option.isLoadAllKeys;
     return service_->LoadUserAppKey(userId, loadOption);
+}
+
+int32_t El5FilekeyManagerService::AcquireUserAccess(int32_t userId,
+    const sptr<El5FilekeyUserAccessResultInterface> &callback)
+{
+    LOG_INFO("Acquire user %{public}d access.", userId);
+    if (callback == nullptr) {
+        LOG_ERROR("Callback is null!");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    // the request is handled on the binder thread: the ext policy library relies on
+    // IPCSkeleton::GetCalling* to obtain the foundation identity for its business logic
+    if (!VerifyNativeCallingProcess(FOUNDATION, IPCSkeleton::GetCallingTokenID())) {
+        LOG_ERROR("Acquire user access permission denied.");
+        callback->OnResult(EFM_ERR_NO_PERMISSION);
+        return EFM_ERR_NO_PERMISSION;
+    }
+    if (userId < 0) {
+        LOG_ERROR("User id is invalid!");
+        callback->OnResult(EFM_ERR_INVALID_PARAMETER);
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    int32_t ret = EFM_SUCCESS;
+    if (service_ != nullptr) {
+        ret = service_->AcquireUserAccess(userId);
+    } else {
+        LOG_ERROR("Failed to get policy.");
+        PostDelayedUnloadTask(API_DELAY_TIME);
+    }
+    if (ret != EFM_SUCCESS) {
+        LOG_ERROR("Acquire user access failed, userId:%{public}d ret:%{public}d.", userId, ret);
+    }
+    callback->OnResult(ret);
+    return EFM_SUCCESS;
+}
+
+int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId,
+    const sptr<El5FilekeyUserAccessResultInterface> &callback)
+{
+    LOG_INFO("Release user %{public}d access.", userId);
+    if (callback == nullptr) {
+        LOG_ERROR("Callback is null!");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    // the request is handled on the binder thread: the ext policy library relies on
+    // IPCSkeleton::GetCalling* to obtain the foundation identity for its business logic
+    if (!VerifyNativeCallingProcess(FOUNDATION, IPCSkeleton::GetCallingTokenID())) {
+        LOG_ERROR("Release user access permission denied.");
+        callback->OnResult(EFM_ERR_NO_PERMISSION);
+        return EFM_ERR_NO_PERMISSION;
+    }
+    if (userId < 0) {
+        LOG_ERROR("User id is invalid!");
+        callback->OnResult(EFM_ERR_INVALID_PARAMETER);
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    int32_t ret = EFM_SUCCESS;
+    if (service_ != nullptr) {
+        ret = service_->ReleaseUserAccess(userId);
+    } else {
+        LOG_ERROR("Failed to get policy.");
+        PostDelayedUnloadTask(API_DELAY_TIME);
+    }
+    if (ret != EFM_SUCCESS) {
+        LOG_ERROR("Release user access failed, userId:%{public}d ret:%{public}d.", userId, ret);
+    }
+    callback->OnResult(ret);
+    return EFM_SUCCESS;
 }
 
 bool El5FilekeyManagerService::IsSystemApp()

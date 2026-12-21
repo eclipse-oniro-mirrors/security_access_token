@@ -4,7 +4,7 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- * http://www.apache.org/licenses/LICENSE-2.0
+ *     http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -18,8 +18,9 @@
 
 #include "el5_filekey_manager_interface.h"
 #include "el5_filekey_manager_types.h"
+#include "el5_filekey_user_access_receiver.h"
 
-#include <condition_variable>
+#include <memory>
 
 namespace OHOS {
 namespace Security {
@@ -40,6 +41,10 @@ public:
     int32_t DeleteGroupIDKey(uint32_t uid, const std::string &groupID);
     int32_t QueryAppKeyState(DataLockType type);
     int32_t LoadUserAppKey(int32_t userId, const LoadOption &option);
+    int32_t AcquireUserAccess(int32_t userId,
+        const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver);
+    int32_t ReleaseUserAccess(int32_t userId,
+        const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver);
     int32_t CallProxyWithRetry(const std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> &func,
         const char *funcName, int32_t retryTimes = DEFAULT_SA_REQUEST_RETRY_TIMES);
     bool IsRequestNeedRetry(int32_t ret);
