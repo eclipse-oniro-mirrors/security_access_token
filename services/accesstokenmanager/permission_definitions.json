@@ -8502,7 +8502,8 @@
             "since": 18,
             "deprecated": "",
             "provisionEnable": true,
-            "distributedSceneEnable": false
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone", "2in1"]
         },
         {
             "name": "ohos.permission.GET_EDM_CONFIG",
