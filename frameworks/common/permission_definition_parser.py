@@ -145,6 +145,9 @@ class PermissionDef(object):
                 raise Exception("Must be filled with available device type list, name = {}".format(self.name))
         else:
             self.device_types = ["general"]
+        if ("general" in self.device_types) and self.is_general_forbidden_version(
+                permission_def_dict["since"]):
+            raise Exception("'general' is not supported by deviceTypes since 26.1.0, name = {}".format(self.name))
         self.is_enable = "true"
 
         self.code = code
@@ -161,6 +164,14 @@ class PermissionDef(object):
             return True
         else:
             raise Exception("Since version({}) error.".format(version))
+
+    def is_general_forbidden_version(self, version):
+        if isinstance(version, str):
+            parts = version.split('.')
+            minor = int(parts[1]) if len(parts) > 1 else 0
+            if (int(parts[0]), minor) >= (26, 1):
+                return True
+        return False
 
     def dump_permission_name(self):
         return PERMISSION_NAME_STRING % (
