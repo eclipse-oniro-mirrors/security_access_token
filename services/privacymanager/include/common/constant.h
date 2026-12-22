@@ -148,6 +148,7 @@ public:
         // virtual permission: no entity permission, not in permission_definitions.json,
         // only used as carrier for automation control usage records
         OP_AUTOMATION_CONTROL = 141,
+        OP_OPERATE_TEXT_ACROSS_APPLICATION = 142,
     };
 
     enum ErrorCode {
