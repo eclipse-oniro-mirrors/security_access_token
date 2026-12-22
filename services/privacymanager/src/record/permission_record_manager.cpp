@@ -1775,7 +1775,8 @@ void PermissionRecordManager::RemoveHistoryPermissionUsedRecords(std::unordered_
         std::lock_guard<std::mutex> lock(permUsedRecMutex_);
         permUsedRecList_.erase(std::remove_if(permUsedRecList_.begin(), permUsedRecList_.end(),
             [&tokenIDList](const PermissionRecordCache& recordCache) {
-                return tokenIDList.find(recordCache.record.tokenId) != tokenIDList.end();
+                return tokenIDList.find(recordCache.record.tokenId) != tokenIDList.end() ||
+                    tokenIDList.find(recordCache.record.targetTokenId) != tokenIDList.end();
             }), permUsedRecList_.end());
     }
 
@@ -1803,7 +1804,8 @@ int32_t PermissionRecordManager::RemovePermissionUsedRecords(
         std::lock_guard<std::mutex> lock(permUsedRecMutex_);
         permUsedRecList_.erase(std::remove_if(permUsedRecList_.begin(), permUsedRecList_.end(),
             [tokenId, &enhancedIdentity](const PermissionRecordCache& recordCache) {
-                bool tokenMatched = (recordCache.record.tokenId == tokenId);
+                bool tokenMatched = ((recordCache.record.tokenId == tokenId) ||
+                    (recordCache.record.targetTokenId == tokenId));
                 bool identityMatched = (enhancedIdentity.empty() ||
                     (recordCache.record.enhancedIdentity == enhancedIdentity));
                 return tokenMatched && identityMatched;
@@ -1816,12 +1818,20 @@ int32_t PermissionRecordManager::RemovePermissionUsedRecords(
     if (!enhancedIdentity.empty()) {
         conditions.Put(PrivacyFiledConst::FIELD_ENHANCED_IDENTITY, enhancedIdentity);
     }
+    bool needTargetRemove = enhancedIdentity.empty();
     PostAsyncTask(
-        [conditions = std::move(conditions)]() {
+        [conditions = std::move(conditions), tokenId, needTargetRemove]() {
             PermissionUsedRecordDb::GetInstance().Remove(
                 PermissionUsedRecordDb::DataType::PERMISSION_RECORD, conditions);
             PermissionUsedRecordDb::GetInstance().Remove(
                 PermissionUsedRecordDb::DataType::PERMISSION_USED_TYPE, conditions);
+            if (needTargetRemove) {
+                GenericValues targetConditions;
+                targetConditions.Put(PrivacyFiledConst::FIELD_TARGET_TOKEN_ID,
+                    static_cast<int32_t>(tokenId));
+                PermissionUsedRecordDb::GetInstance().Remove(
+                    PermissionUsedRecordDb::DataType::PERMISSION_RECORD, targetConditions);
+            }
         },
         TASK_DELETE_RECORD);
 

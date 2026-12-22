@@ -901,6 +901,18 @@ std::string PermissionUsedRecordDb::CreateDeleteHistoryRecordsPrepareSqlCmd(Data
         }
     }
     sql.append(" )");
+    if (type == DataType::PERMISSION_RECORD) {
+        sql.append(" or ");
+        sql.append(PrivacyFiledConst::FIELD_TARGET_TOKEN_ID);
+        sql.append(" in ( ");
+        for (auto token = tokenIDList.begin(); token != tokenIDList.end(); ++token) {
+            sql.append(std::to_string(*token));
+            if (std::next(token) != tokenIDList.end()) {
+                sql.append(", ");
+            }
+        }
+        sql.append(" )");
+    }
     return sql;
 }
 
