@@ -26,6 +26,7 @@
 #include "permission_map.h"
 #include "table_item.h"
 #include "token_field_const.h"
+#include "test_common.h"
 
 using namespace testing::ext;
 using namespace OHOS;
@@ -93,6 +94,7 @@ static HapPolicy g_policy = {
 
 void AccessTokenDbConsistencyTest::SetUpTestCase()
 {
+    TestCommon::SetTestEvironment(GetSelfTokenID());
 }
 
 void AccessTokenDbConsistencyTest::TearDownTestCase()
@@ -118,6 +120,7 @@ void AccessTokenDbConsistencyTest::CreateHapToken(const HapInfoParcel& infoParCe
         atManagerService_->Initialize();
     }
 
+    MockNativeToken mock("foundation");
     uint64_t fullTokenId;
     HapInfoCheckResultIdl result;
     int32_t res = atManagerService_->InitHapToken(infoParCel, policyParcel, fullTokenId, result);
@@ -166,6 +169,7 @@ HWTEST_F(AccessTokenDbConsistencyTest, CreateHapTokenCompareTest001, TestSize.Le
         AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, conditionValue, results2));
     EXPECT_EQ(1, results2.size());
 
+    MockNativeToken mock("foundation");
     EXPECT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenId, false));
 }
 
@@ -177,6 +181,7 @@ HWTEST_F(AccessTokenDbConsistencyTest, CreateHapTokenCompareTest001, TestSize.Le
  */
 HWTEST_F(AccessTokenDbConsistencyTest, UpdateHapTokenCompareTest001, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel infoParCel;
     infoParCel.hapInfoParameter = g_info;
     HapPolicyParcel policyParcel;
@@ -278,6 +283,7 @@ HWTEST_F(AccessTokenDbConsistencyTest, HapTokenSideloadPersistTest001, TestSize.
     ASSERT_EQ(1, results2.size());
     EXPECT_EQ(0, results2[0].GetInt(TokenFiledConst::FIELD_IS_SIDELOAD));
 
+    MockNativeToken mock("foundation");
     EXPECT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenId, false));
     EXPECT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenId2, false));
 }
@@ -290,6 +296,7 @@ HWTEST_F(AccessTokenDbConsistencyTest, HapTokenSideloadPersistTest001, TestSize.
  */
 HWTEST_F(AccessTokenDbConsistencyTest, UpdateHapTokenSideloadConsistencyTest001, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel infoParCel;
     infoParCel.hapInfoParameter = g_info;
     infoParCel.hapInfoParameter.appDistributionType = "developer_id";
@@ -354,6 +361,7 @@ HWTEST_F(AccessTokenDbConsistencyTest, UpdateHapTokenSideloadConsistencyTest001,
  */
 HWTEST_F(AccessTokenDbConsistencyTest, SideloadParamNormalizeTest001, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     // create with inconsistent sideload params succeeds and is normalized to non-sideload
     HapInfoParcel infoParCel;
     infoParCel.hapInfoParameter = g_info;
@@ -418,6 +426,7 @@ HWTEST_F(AccessTokenDbConsistencyTest, SideloadParamNormalizeTest001, TestSize.L
  */
 HWTEST_F(AccessTokenDbConsistencyTest, UpdateNonSideloadAclFailTest001, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     // test perm definitions: KERNEL_ATM_SELF_USE supports sideload, MANUAL_ATM_SELF_USE does not
     PermissionBriefDef kernelDef;
     ASSERT_TRUE(GetPermissionBriefDef("ohos.permission.KERNEL_ATM_SELF_USE", kernelDef));
@@ -502,6 +511,7 @@ HWTEST_F(AccessTokenDbConsistencyTest, UpdateNonSideloadAclFailTest001, TestSize
  */
 HWTEST_F(AccessTokenDbConsistencyTest, SideloadDefaultInstallFailTest001, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     // isSideloadApp 缺省（false）+ developer_id 分发 → 非侧载（PC 插件同场景）
     HapInfoParcel infoParCel;
     infoParCel.hapInfoParameter = g_info;
@@ -585,6 +595,7 @@ HWTEST_F(AccessTokenDbConsistencyTest, UpdatePermStatusCompareTest001, TestSize.
         AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, conditionValue, results3));
     EXPECT_EQ(1, results3.size());
 
+    MockNativeToken mock("foundation");
     EXPECT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenId, false));
 }
 
@@ -605,6 +616,7 @@ HWTEST_F(AccessTokenDbConsistencyTest, DeleteHapTokenCompareTest001, TestSize.Le
     CreateHapToken(infoParCel, policyParcel, tokenId, tokenIdAplMap);
 
     // delete
+    MockNativeToken mock("foundation");
     EXPECT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenId, false));
 
     // get hap token info empty

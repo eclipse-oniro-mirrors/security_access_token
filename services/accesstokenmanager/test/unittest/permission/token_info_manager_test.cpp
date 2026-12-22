@@ -55,6 +55,7 @@
 #include "string_ex.h"
 #include "token_setproc.h"
 #include "system_ability_definition.h"
+#include "test_common.h"
 
 using namespace testing::ext;
 using namespace OHOS;
@@ -388,6 +389,7 @@ public:
 void TokenInfoManagerTest::SetUpTestCase()
 {
     g_selfTokenId = GetSelfTokenID();
+    TestCommon::SetTestEvironment(g_selfTokenId);
     uint32_t hapSize = 0;
     uint32_t nativeSize = 0;
     uint32_t pefDefSize = 0;
@@ -795,6 +797,7 @@ HWTEST_F(TokenInfoManagerTest, CreateHapTokenInfo008, TestSize.Level0)
  */
 HWTEST_F(TokenInfoManagerTest, InitHapToken001, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel hapinfoParcel;
     hapinfoParcel.hapInfoParameter = {
         .userID = -1,
@@ -822,6 +825,7 @@ HWTEST_F(TokenInfoManagerTest, InitHapToken001, TestSize.Level0)
  */
 HWTEST_F(TokenInfoManagerTest, InitHapToken002, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel hapinfoParcel;
     hapinfoParcel.hapInfoParameter = {
         .userID = -1,
@@ -849,6 +853,7 @@ HWTEST_F(TokenInfoManagerTest, InitHapToken002, TestSize.Level0)
  */
 HWTEST_F(TokenInfoManagerTest, InitHapToken003, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel info;
     info.hapInfoParameter = {
         .userID = 0,
@@ -943,6 +948,7 @@ void TestPrepareKernelPermissionStatus(HapPolicy& policyParams)
  */
 HWTEST_F(TokenInfoManagerTest, InitHapToken004, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel info;
     HapPolicyParcel policy;
     GetHapParams(info.hapInfoParameter, policy.hapPolicy);
@@ -982,6 +988,7 @@ HWTEST_F(TokenInfoManagerTest, InitHapToken004, TestSize.Level0)
  */
 HWTEST_F(TokenInfoManagerTest, InitHapToken005, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel info;
     HapPolicyParcel policy;
     GetHapParams(info.hapInfoParameter, policy.hapPolicy);
@@ -1021,6 +1028,7 @@ HWTEST_F(TokenInfoManagerTest, InitHapToken005, TestSize.Level0)
  */
 HWTEST_F(TokenInfoManagerTest, InitHapToken006, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel info;
     HapPolicyParcel policy;
     GetHapParams(info.hapInfoParameter, policy.hapPolicy);
@@ -1057,6 +1065,7 @@ HWTEST_F(TokenInfoManagerTest, InitHapToken006, TestSize.Level0)
  */
 HWTEST_F(TokenInfoManagerTest, InitHapToken007, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel info;
     HapPolicyParcel policy;
     GetHapParams(info.hapInfoParameter, policy.hapPolicy);
@@ -1088,6 +1097,7 @@ HWTEST_F(TokenInfoManagerTest, InitHapToken007, TestSize.Level0)
  */
 HWTEST_F(TokenInfoManagerTest, InitHapToken008, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel info;
     info.hapInfoParameter = {
         .userID = 0,
@@ -1522,6 +1532,7 @@ HWTEST_F(TokenInfoManagerTest, UpdateHapToken003, TestSize.Level0)
  */
 HWTEST_F(TokenInfoManagerTest, UpdateHapToken004, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel info;
     HapPolicyParcel policy;
     GetHapParams(info.hapInfoParameter, policy.hapPolicy);
@@ -3137,6 +3148,7 @@ HWTEST_F(TokenInfoManagerTest, GetPermDialogCap001, TestSize.Level0)
  */
 HWTEST_F(TokenInfoManagerTest, AllocHapToken001, TestSize.Level0)
 {
+    MockNativeToken mock("foundation");
     HapInfoParcel hapinfoParcel;
     hapinfoParcel.hapInfoParameter = {
         .userID = -1,

@@ -46,7 +46,7 @@ ohos_static_library("libani_common") {
 
 generate_static_abc("Permission_Request_Result") {
   base_url = "./ets"
-  files = [ "./ets/security/PermissionRequestResult.ets" ]
+  files = [ "./ets/security/PermissionRequestResult.ats" ]
 
   is_boot_abc = "True"
   device_dst_file = "/system/framework/Permission_Request_Result.abc"
@@ -62,7 +62,7 @@ ohos_prebuilt_etc("Permission_Request_Result_etc") {
 
 generate_static_abc("permissions") {
   base_url = "./ets"
-  files = [ "./ets/permissions.ets" ]
+  files = [ "./ets/permissions.ats" ]
 
   is_boot_abc = "True"
   device_dst_file = "/system/framework/permissions.abc"

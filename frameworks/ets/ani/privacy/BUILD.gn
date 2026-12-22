@@ -58,7 +58,7 @@ ohos_shared_library("privacy_ani") {
 
 generate_static_abc("privacy_manager") {
   base_url = "./ets"
-  files = [ "./ets/@ohos.privacyManager.ets" ]
+  files = [ "./ets/@ohos.privacyManager.ats" ]
 
   is_boot_abc = "True"
   device_dst_file = "/system/framework/privacy_manager.abc"

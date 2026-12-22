@@ -24,11 +24,13 @@
 #define private public
 #include "accesstoken_manager_client.h"
 #undef private
+#include "hap_token_info.h"
 #include "ipc_object_stub.h"
 #include "native_token_info_parcel.h"
 #include "permission_map.h"
 #include "permission_grant_info.h"
 #include "perm_state_change_scope_parcel.h"
+#include "pre_authorization_list_rawdata_helper.h"
 #include "system_ability_status_change_listener.h"
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
 #include "securec.h"
@@ -100,6 +102,56 @@ sptr<ResetDatabaseRecoveryStatusRemoteObject> InstallResetDatabaseRecoveryStatus
 {
     AccessTokenManagerClient::GetInstance().ReleaseProxy();
     sptr<ResetDatabaseRecoveryStatusRemoteObject> remote = new (std::nothrow) ResetDatabaseRecoveryStatusRemoteObject();
+    if (remote == nullptr) {
+        return nullptr;
+    }
+    sptr<AccessTokenManagerProxy> proxy = new (std::nothrow) AccessTokenManagerProxy(remote);
+    if (proxy == nullptr) {
+        return nullptr;
+    }
+    AccessTokenManagerClient::GetInstance().proxy_ = proxy;
+    return remote;
+}
+
+class UpdatePreAuthorizationListRemoteObject final : public IPCObjectStub {
+public:
+    UpdatePreAuthorizationListRemoteObject() : IPCObjectStub(u"UpdatePreAuthorizationListRemoteObject") {}
+
+    int OnRemoteRequest(uint32_t code, MessageParcel& data, MessageParcel& reply, MessageOption& option) override
+    {
+        (void)option;
+        (void)data.ReadInterfaceToken();
+        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_UPDATE_PRE_AUTHORIZATION_LIST)) {
+            return ERR_INVALID_DATA;
+        }
+        ++callCount_;
+        // mirror the generated stub-side rawdata unmarshalling (size + buffer), which
+        // also validates the generated proxy-side marshalling format at runtime
+        uint32_t rawdataSize = data.ReadUint32();
+        receivedSize_ = rawdataSize;
+        const void* rawdataBuffer = data.ReadRawData(rawdataSize);
+        if ((rawdataBuffer != nullptr) && (rawdataSize > 0)) {
+            PreAuthorizationListRawdata rawdata;
+            rawdata.size = rawdataSize;
+            if (rawdata.RawDataCpy(rawdataBuffer) == 0) {
+                (void)PreAuthorizationListRawdataHelper::ReadFromRawData(rawdata, receivedList_);
+            }
+        }
+        (void)reply.WriteInt32(result_);
+        return ERR_NONE;
+    }
+
+    int32_t result_ = RET_SUCCESS;
+    uint32_t callCount_ = 0;
+    uint32_t receivedSize_ = 0;
+    std::vector<BundlePreAuthorization> receivedList_;
+};
+
+sptr<UpdatePreAuthorizationListRemoteObject> InstallUpdatePreAuthorizationListRemoteObject()
+{
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    sptr<UpdatePreAuthorizationListRemoteObject> remote =
+        new (std::nothrow) UpdatePreAuthorizationListRemoteObject();
     if (remote == nullptr) {
         return nullptr;
     }
@@ -898,6 +950,150 @@ HWTEST_F(AccessTokenMockTest, ResetDatabaseRecoveryStatus002, TestSize.Level4)
 }
 
 /**
+ * @tc.name: UpdatePreAuthorizationList001
+ * @tc.desc: UpdatePreAuthorizationList with proxy is null.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList001, TestSize.Level4)
+{
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "com.updatepreauth.clienttest",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+    EXPECT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
+        AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList002
+ * @tc.desc: an empty list is serialized, forwarded over ipc and rejected by the service.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList002, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = AccessTokenError::ERR_PARAM_INVALID; // the service rejects an empty list
+    std::vector<BundlePreAuthorization> preAuthList = {};
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(1U, remote->callCount_); // the empty list is serialized and forwarded
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList003
+ * @tc.desc: UpdatePreAuthorizationList rejects a list over 2048 entries before any ipc.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList003, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    std::vector<BundlePreAuthorization> preAuthList;
+    preAuthList.reserve(2049); // 2048: max list size pushed in one call
+    for (size_t i = 0; i <= 2048; ++i) {
+        preAuthList.push_back({.bundleName = "bundle_" + std::to_string(i),
+            .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}});
+    }
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(0U, remote->callCount_); // the kit count check short-circuits the ipc
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList004
+ * @tc.desc: UpdatePreAuthorizationList forwards the serialized payload and service result.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList004, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = RET_SUCCESS;
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "com.updatepreauth.clienttest",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true},
+                                  {.permissionName = "ohos.permission.MICROPHONE", .userCancelable = false}}}
+    };
+
+    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(1U, remote->callCount_);
+    // the whole serialization chain preserves the pushed list
+    ASSERT_EQ(1U, remote->receivedList_.size());
+    EXPECT_EQ(preAuthList[0].bundleName, remote->receivedList_[0].bundleName);
+    ASSERT_EQ(2U, remote->receivedList_[0].preAuthorizationInfo.size());
+    EXPECT_EQ(preAuthList[0].preAuthorizationInfo[0].permissionName,
+        remote->receivedList_[0].preAuthorizationInfo[0].permissionName);
+    EXPECT_EQ(preAuthList[0].preAuthorizationInfo[0].userCancelable,
+        remote->receivedList_[0].preAuthorizationInfo[0].userCancelable);
+    EXPECT_EQ(preAuthList[0].preAuthorizationInfo[1].userCancelable,
+        remote->receivedList_[0].preAuthorizationInfo[1].userCancelable);
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList005
+ * @tc.desc: UpdatePreAuthorizationList converts and returns the service error code.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList005, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = ERR_PERMISSION_DENIED;
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "com.updatepreauth.clienttest",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+
+    EXPECT_EQ(ERR_PERMISSION_DENIED, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList006
+ * @tc.desc: UpdatePreAuthorizationList keeps the service ERR_BUNDLE_NOT_EXIST contract.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList006, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = ERR_BUNDLE_NOT_EXIST;
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "bundle_not_installed",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+
+    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList007
+ * @tc.desc: UpdatePreAuthorizationList keeps the service ERR_PARAM_INVALID passthrough contract.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList007, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = AccessTokenError::ERR_PARAM_INVALID;
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "com.updatepreauth.clienttest",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
  * @tc.name: InitHapToken001
  * @tc.desc: InitHapToken with proxy is null
  * @tc.type: FUNC
@@ -1676,7 +1872,7 @@ HWTEST_F(AccessTokenMockTest, RegisterSelfPermStateChangeCallback001, TestSize.L
     ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::UnRegisterPermStateChangeCallback(callbackPtr));
 }
 
-#ifdef ATM_BUILD_VARIANT_USER_ENABLE
+#ifndef ATM_BUILD_VARIANT_USER_ENABLE
 /**
  * @tc.name: ReloadNativeTokenInfo001
  * @tc.desc: ReloadNativeTokenInfo with proxy is null
@@ -2057,7 +2253,7 @@ HWTEST_F(AccessTokenMockTest, UpdateSecCompEnhance001, TestSize.Level4)
 HWTEST_F(AccessTokenMockTest, GetSecCompEnhance001, TestSize.Level4)
 {
     SecCompEnhanceData data;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetSecCompEnhance(getpid(), data));
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetSecCompEnhance(getpid(), 0, data));
 }
 
 /**

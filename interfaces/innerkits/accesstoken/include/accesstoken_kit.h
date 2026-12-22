@@ -673,7 +673,7 @@ public:
      * @param enhance enhance data
      * @return error code, see access_token_error.h
      */
-    static int32_t GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhance);
+    static int32_t GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhance);
 
     /**
      * @brief Store the latest stable security component enhance key.
@@ -990,6 +990,14 @@ public:
      * @return error code, see access_token_error.h
      */
     static int32_t ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList);
+    /**
+     * @brief Update pre-authorization status of the listed bundles: the listed user_grant
+     * permissions declared by each bundle are granted without user consent. At most
+     * 2048 bundles can be pushed in one call.
+     * @param preAuthorizationList bundle pre-authorization list
+     * @return error code, see access_token_error.h
+     */
+    static int32_t UpdatePreAuthorizationList(const std::vector<BundlePreAuthorization>& preAuthorizationList);
 };
 } // namespace AccessToken
 } // namespace Security

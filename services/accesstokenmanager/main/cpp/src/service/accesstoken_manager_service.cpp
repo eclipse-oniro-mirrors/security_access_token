@@ -74,6 +74,7 @@
 #endif
 #include "permission_status_parcel.h"
 #include "permission_validator.h"
+#include "pre_authorization_list_rawdata_helper.h"
 #include "random.h"
 #ifdef SPM_DATA_ENABLE
 #include "delete_bundle_manager.h"
@@ -97,6 +98,7 @@
 #include "token_field_const.h"
 #include "temp_permission_observer.h"
 #include "user_policy_manager.h"
+#include "rd_device_checker.h"
 #ifdef TOKEN_SYNC_ENABLE
 #include "token_modify_notifier.h"
 #endif // TOKEN_SYNC_ENABLE
@@ -126,6 +128,7 @@ const std::string MANAGE_HAP_TOKENID_PERMISSION = "ohos.permission.MANAGE_HAP_TO
 const std::string GET_TRUSTED_BUNDLE_INFO = "ohos.permission.GET_TRUSTED_BUNDLE_INFO";
 static constexpr int MAX_PERMISSION_SIZE = 1024;
 static constexpr size_t MAX_VERIFY_PERMISSION_LIST_SIZE = 2048;
+static constexpr size_t MAX_UPDATE_PRE_AUTHORIZATION_LIST_SIZE = 2048;
 static constexpr int32_t BASE_USER_RANGE = 200000;
 #ifdef IS_SUPPORT_HAP_RUNNING
 #ifdef ATM_TEST_ENABLE
@@ -1213,8 +1216,7 @@ int32_t AccessTokenManagerService::AllocHapToken(const HapInfoParcel& info, cons
     AccessTokenIDEx tokenIdEx {0};
 
     AccessTokenID tokenID = IPCSkeleton::GetCallingTokenID();
-    if (!IsPrivilegedCalling() &&
-        (VerifyAccessToken(tokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED)) {
+    if (!IsHapTokenManagePermAllowed(tokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", tokenID);
         fullTokenId = static_cast<uint64_t>(tokenIdEx.tokenIDEx);
         return ERR_OK;
@@ -1266,8 +1268,7 @@ int32_t AccessTokenManagerService::InitHapToken(const HapInfoParcel& info, const
     LOGI(ATM_DOMAIN, ATM_TAG, "Init hap %{public}s, callerPid %{public}d.",
         hapInfoParm.bundleName.c_str(), IPCSkeleton::GetCallingPid());
     AccessTokenID tokenID = IPCSkeleton::GetCallingTokenID();
-    if (!IsPrivilegedCalling() &&
-        (VerifyAccessToken(tokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED)) {
+    if (!IsHapTokenManagePermAllowed(tokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", tokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
@@ -1316,8 +1317,7 @@ int AccessTokenManagerService::DeleteToken(AccessTokenID tokenID, bool isTokenRe
 {
     LOGI(ATM_DOMAIN, ATM_TAG, "Id %{public}d, callerPid %{public}d.", tokenID, IPCSkeleton::GetCallingPid());
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if (!IsPrivilegedCalling() &&
-        (VerifyAccessToken(callingTokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED)) {
+    if (!IsHapTokenManagePermAllowed(callingTokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
@@ -1542,8 +1542,7 @@ int32_t AccessTokenManagerService::UpdateHapToken(uint64_t& fullTokenId, const U
     AccessTokenID tokenID = tokenIdEx.tokenIdExStruct.tokenID;
     LOGI(ATM_DOMAIN, ATM_TAG, "Id %{public}u, callerPid %{public}d.", tokenID, IPCSkeleton::GetCallingPid());
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if (!IsPrivilegedCalling() &&
-        (VerifyAccessToken(callingTokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED)) {
+    if (!IsHapTokenManagePermAllowed(callingTokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
@@ -2294,6 +2293,7 @@ void AccessTokenManagerService::DoAsyncInitializingTasks(const InitDfxInfo& dfxI
         }
 #endif
         ReportAccessTokenRdbFileInfo();
+        AccessTokenDbOperator::ClearCache();
     });
     initAsyncThread.detach();
 }
@@ -2358,9 +2358,9 @@ void AccessTokenManagerService::HandleVerifyFinished()
     }
 #ifdef IS_SUPPORT_HAP_RUNNING
     if (!ReconcileVerifyWorker::GetInstance().IsVerifyFinished()) {
-        // Wait for the reconcile: if no worker starts within 60s, the timer clears
+        // Wait for the reconcile: if no worker starts within 300s, the timer clears
         // pending and re-runs this judge.
-        constexpr int32_t RECONCILE_START_TIMEOUT_SECONDS = 60;
+        constexpr int32_t RECONCILE_START_TIMEOUT_SECONDS = 300;
         ReconcileVerifyWorker::GetInstance().StartTimeoutTimer(RECONCILE_START_TIMEOUT_SECONDS, []() {
             DelayedSingleton<AccessTokenManagerService>::GetInstance()->HandleVerifyFinished();
         });
@@ -2397,6 +2397,19 @@ bool AccessTokenManagerService::IsPrivilegedCalling() const
     return callingUid == ROOT_UID;
 #else
     return false;
+#endif
+}
+
+bool AccessTokenManagerService::IsHapTokenManagePermAllowed(AccessTokenID tokenID)
+{
+#ifndef ATM_BUILD_VARIANT_USER_ENABLE
+    // non-user variant: root bypasses; non-root caller must hold MANAGE_HAP_TOKENID
+    return (IPCSkeleton::GetCallingUid() == ROOT_UID) ||
+        (VerifyAccessToken(tokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_GRANTED);
+#else
+    // user variant: RD device requires MANAGE_HAP_TOKENID; production device denies all
+    return (RdDeviceChecker::IsRdDevice()) &&
+        (VerifyAccessToken(tokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_GRANTED);
 #endif
 }
 
@@ -2577,14 +2590,15 @@ int32_t AccessTokenManagerService::UpdateSecCompEnhance(int32_t pid, uint32_t se
     return SecCompEnhanceAgent::GetInstance().UpdateSecCompEnhance(pid, seqNum);
 }
 
-int32_t AccessTokenManagerService::GetSecCompEnhance(int32_t pid, SecCompEnhanceDataParcel& enhanceParcel)
+int32_t AccessTokenManagerService::GetSecCompEnhance(
+    int32_t pid, uint32_t tokenId, SecCompEnhanceDataParcel& enhanceParcel)
 {
     if (!IsSecCompServiceCalling()) {
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
 
     SecCompEnhanceData enhanceData;
-    int32_t res = SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(pid, enhanceData);
+    int32_t res = SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(pid, tokenId, enhanceData);
     if (res != RET_SUCCESS) {
         LOGW(ATM_DOMAIN, ATM_TAG, "Pid %{public}d get enhance failed.", pid);
         return res;
@@ -3202,6 +3216,40 @@ int32_t AccessTokenManagerService::CheckHapManagerPermission()
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
     return RET_SUCCESS;
+}
+
+int32_t AccessTokenManagerService::UpdatePreAuthorizationList(
+    const PreAuthorizationListRawdata& preAuthorizationListRawdata)
+{
+    AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
+    LOGI(ATM_DOMAIN, ATM_TAG, "UpdatePreAuthorizationList called, callerPid %{public}d.",
+        IPCSkeleton::GetCallingPid());
+    if (VerifyAccessToken(callingTokenID, MANAGE_HAP_TOKENID_PERMISSION) == PERMISSION_DENIED) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
+        return AccessTokenError::ERR_PERMISSION_DENIED;
+    }
+
+    std::vector<BundlePreAuthorization> preAuthList;
+    if (!PreAuthorizationListRawdataHelper::ReadFromRawData(preAuthorizationListRawdata, preAuthList) ||
+        preAuthList.empty() || (preAuthList.size() > MAX_UPDATE_PRE_AUTHORIZATION_LIST_SIZE)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "ReadFromRawData failed or size is invalid.");
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
+    for (const auto& bundlePreAuth : preAuthList) {
+        if (!DataValidator::IsBundleNameValid(bundlePreAuth.bundleName) ||
+            bundlePreAuth.preAuthorizationInfo.empty() ||
+            bundlePreAuth.preAuthorizationInfo.size() > static_cast<size_t>(MAX_PERMISSION_SIZE)) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Bundle %{public}s preAuthorizationInfo is invalid.",
+                bundlePreAuth.bundleName.c_str());
+            return AccessTokenError::ERR_PARAM_INVALID;
+        }
+        for (const auto& info : bundlePreAuth.preAuthorizationInfo) {
+            if (!DataValidator::IsPermissionNameValid(info.permissionName)) {
+                return AccessTokenError::ERR_PARAM_INVALID;
+            }
+        }
+    }
+    return AccessTokenInfoManager::GetInstance().UpdatePreAuthorizationList(preAuthList);
 }
 
 } // namespace AccessToken

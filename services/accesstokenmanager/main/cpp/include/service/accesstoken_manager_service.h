@@ -132,7 +132,7 @@ public:
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
     int32_t RegisterSecCompEnhance(const SecCompEnhanceDataParcel& enhanceParcel) override;
     int32_t UpdateSecCompEnhance(int32_t pid, uint32_t seqNum) override;
-    int32_t GetSecCompEnhance(int32_t pid, SecCompEnhanceDataParcel& enhanceParcel) override;
+    int32_t GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceDataParcel& enhanceParcel) override;
     int32_t StoreSecCompEnhanceKey(const SecCompEnhanceKeyIdl& enhanceKey) override;
     int32_t GetSecCompEnhanceKey(SecCompEnhanceKeyIdl& enhanceKey) override;
 #endif
@@ -211,6 +211,8 @@ public:
     int32_t CallbackEnter(uint32_t code) override;
     int32_t CallbackExit(uint32_t code, int32_t result) override;
 
+    int32_t UpdatePreAuthorizationList(const PreAuthorizationListRawdata& preAuthorizationList) override;
+
 private:
     void GetValidConfigFilePathList(std::vector<std::string>& pathList);
     bool GetConfigGrantValueFromFile(std::string& fileContent);
@@ -237,6 +239,7 @@ private:
     bool IsPermissionValid(bool isSideloadApp, int32_t hapApl, const PermissionBriefDef& data,
         const std::string& value, bool isAcl);
     void DoAsyncInitializingTasks(const InitDfxInfo& dfxInfo);
+    bool IsHapTokenManagePermAllowed(AccessTokenID tokenID);
 #ifdef SUPPORT_MANAGE_USER_POLICY
     void RollbackPolicyWhiteList(const PolicyWhiteListUpdateInfo& context);
     int32_t HandlePolicyWhiteListUpdate(const PolicyWhiteListUpdateInfo& policyContext);

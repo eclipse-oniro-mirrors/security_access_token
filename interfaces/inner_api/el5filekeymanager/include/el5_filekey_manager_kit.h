@@ -16,10 +16,13 @@
 #ifndef EL5_FILEKEY_MANAGER_KIT_H
 #define EL5_FILEKEY_MANAGER_KIT_H
 
+#include <memory>
 #include <string>
 
 #include "data_lock_type.h"
 #include "el5_filekey_callback_interface.h"
+#include "el5_filekey_manager_types.h"
+#include "el5_filekey_user_access_receiver.h"
 
 namespace OHOS {
 namespace Security {
@@ -94,6 +97,34 @@ public:
      * @return error code, see el5_filekey_manager_error.h
      */
     static int32_t QueryAppKeyState(DataLockType type);
+
+    /**
+     * @brief Load app keys of the specified user.
+     * Only the storage_daemon process is allowed to call this interface.
+     * @param userId The user id
+     * @param option Load option, set isLoadAllKeys to load all app keys of the user
+     * @return error code, see el5_filekey_manager_error.h
+     */
+    static int32_t LoadUserAppKey(int32_t userId, const LoadOption &option);
+
+    /**
+     * @brief Acquire the access lock of the specified user's app keys asynchronously.
+     * Only the foundation process (which hosts the ability manager service) is allowed.
+     * @param userId The user id
+     * @param receiver The async result receiver, see El5FilekeyUserAccessResultReceiver
+     * @return error code, see el5_filekey_manager_error.h
+     */
+    static int32_t AcquireUserAccessLock(int32_t userId,
+        const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver);
+    /**
+     * @brief Release the access lock of the specified user's app keys asynchronously.
+     * Only the foundation process (which hosts the ability manager service) is allowed.
+     * @param userId The user id
+     * @param receiver The async result receiver, see El5FilekeyUserAccessResultReceiver
+     * @return error code, see el5_filekey_manager_error.h
+     */
+    static int32_t ReleaseUserAccessLock(int32_t userId,
+        const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver);
 };
 }  // namespace AccessToken
 }  // namespace Security

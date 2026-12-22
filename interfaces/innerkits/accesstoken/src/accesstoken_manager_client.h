@@ -181,7 +181,7 @@ public:
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
     int32_t RegisterSecCompEnhance(const SecCompEnhanceData& enhance);
     int32_t UpdateSecCompEnhance(int32_t pid, uint32_t seqNum);
-    int32_t GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhance);
+    int32_t GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhance);
     int32_t StoreSecCompEnhanceKey(const SecCompEnhanceKey& enhanceKey);
     int32_t GetSecCompEnhanceKey(SecCompEnhanceKey& enhanceKey);
 #endif // SECURITY_COMPONENT_ENHANCE_ENABLE
@@ -203,6 +203,8 @@ public:
         const std::vector<AccessTokenID>& targetList,
         std::vector<AutomationControlAccessDecision>& decisionResults);
 #endif
+
+    int32_t UpdatePreAuthorizationList(const std::vector<BundlePreAuthorization>& preAuthorizationList);
 
 private:
     AccessTokenManagerClient();

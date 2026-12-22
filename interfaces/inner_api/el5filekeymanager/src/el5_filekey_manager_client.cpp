@@ -15,6 +15,7 @@
 
 #include "el5_filekey_manager_client.h"
 
+#include "el5_filekey_callback.h"
 #include "el5_filekey_manager_log.h"
 #include "el5_filekey_manager_interface_proxy.h"
 #include "el5_filekey_manager_error.h"
@@ -112,6 +113,62 @@ int32_t El5FilekeyManagerClient::QueryAppKeyState(DataLockType type)
         return proxy->QueryAppKeyState(type);
     };
     return CallProxyWithRetry(func, __FUNCTION__);
+}
+
+int32_t El5FilekeyManagerClient::LoadUserAppKey(int32_t userId, const LoadOption &option)
+{
+    LoadOptionIdl idlOption;
+    idlOption.isLoadAllKeys = option.isLoadAllKeys;
+    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
+        return proxy->LoadUserAppKey(userId, idlOption);
+    };
+    return CallProxyWithRetry(func, __FUNCTION__);
+}
+
+int32_t El5FilekeyManagerClient::AcquireUserAccess(int32_t userId,
+    const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
+{
+    if (receiver == nullptr) {
+        LOG_ERROR("Callback is null.");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    sptr<El5FilekeyUserAccessResultInterface> wrapper =
+        new (std::nothrow) UserAccessResultStub(receiver);
+    if (wrapper == nullptr) {
+        receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
+        return EFM_ERR_REMOTE_CONNECTION;
+    }
+    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
+        return proxy->AcquireUserAccess(userId, wrapper);
+    };
+    int32_t ret = CallProxyWithRetry(func, __FUNCTION__);
+    if (ret != EFM_SUCCESS) {
+        wrapper->OnResult(ret);
+    }
+    return EFM_SUCCESS;
+}
+
+int32_t El5FilekeyManagerClient::ReleaseUserAccess(int32_t userId,
+    const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
+{
+    if (receiver == nullptr) {
+        LOG_ERROR("Callback is null.");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    sptr<El5FilekeyUserAccessResultInterface> wrapper =
+        new (std::nothrow) UserAccessResultStub(receiver);
+    if (wrapper == nullptr) {
+        receiver->OnResult(EFM_ERR_REMOTE_CONNECTION);
+        return EFM_ERR_REMOTE_CONNECTION;
+    }
+    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
+        return proxy->ReleaseUserAccess(userId, wrapper);
+    };
+    int32_t ret = CallProxyWithRetry(func, __FUNCTION__);
+    if (ret != EFM_SUCCESS) {
+        wrapper->OnResult(ret);
+    }
+    return EFM_SUCCESS;
 }
 
 sptr<El5FilekeyManagerInterface> El5FilekeyManagerClient::GetProxy()

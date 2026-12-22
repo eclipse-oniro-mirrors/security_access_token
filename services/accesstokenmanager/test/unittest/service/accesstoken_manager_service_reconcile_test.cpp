@@ -31,14 +31,17 @@
 #include "hap_identity_list_rawdata_helper.h"
 #include "hap_token_info.h"
 #include "idl_common.h"
+#include "message_parcel.h"
 #include "mock_permission.h"
 #include "table_item.h"
 #include "test_common.h"
 #include "token_setproc.h"
-#if defined(IS_SUPPORT_HAP_RUNNING) && defined(ATM_TEST_ENABLE)
+#if defined(IS_SUPPORT_HAP_RUNNING)
 #include "reconcile_verify_worker.h"
 #endif
 #undef private
+#include "access_token_db_operator.h"
+#include "token_field_const.h"
 
 using namespace testing::ext;
 
@@ -104,6 +107,20 @@ AccessTokenIDEx CreateReconcileHapToken(const std::string& bundleName)
         hapInfo, hapPolicy, tokenIdEx, undefValues);
     EXPECT_EQ(RET_SUCCESS, ret);
     return tokenIdEx;
+}
+
+// Drop any rows a previous binary run restored for the bundle, so the paths comparison
+// always starts from an empty state (the device db persists across runs).
+void PreCleanReconcileRows(const std::string& bundleName)
+{
+    GenericValues delValue;
+    delValue.Put(TokenFiledConst::FIELD_BUNDLE_NAME, bundleName);
+    delValue.Put(TokenFiledConst::FIELD_MODE,
+        static_cast<int32_t>(MultipleModeEnumIdl::DEFAULT_OR_MAIN_MODE));
+    DelInfo delInfo;
+    delInfo.delType = AtmDataType::ACCESSTOKEN_HAP_PACKAGE_INFO;
+    delInfo.delValue = delValue;
+    (void)AccessTokenDbOperator::DeleteAndInsertValues({ delInfo }, {});
 }
 } // namespace
 
@@ -320,41 +337,159 @@ HWTEST_F(AccessTokenManagerServiceReconcileTest, ReconcileHapPathInfoListRecover
     EXPECT_EQ(ERR_OK, atManagerService_->ReconcileHapPathInfoList(infoList));
 }
 
-#if defined(IS_SUPPORT_HAP_RUNNING) && defined(ATM_TEST_ENABLE)
+#if defined(IS_SUPPORT_HAP_RUNNING)
 /**
- * @tc.name: ReconcileVerifyKeepCurrent001
- * @tc.desc: The synchronous reconcile entry keeps the current data untouched when the verify
- *           resource is busy or unavailable (AC-1.5 semantics surface; the signature-failure
- *           untrusted/cache handling and the RECONCILE_VERIFY_FAILED event need the device
- *           boot window / e2e cases).
+ * @tc.name: ReconcileClaimAndPersistSuccess001
+ * @tc.desc: With a non-empty prepared batch (tasks.empty() is false), ClaimAndPersist-
+ *           ReconcileTasks settles the boot verify state, persists the restored rows and
+ *           stages the verify context: the IDL pre-authorization entries are converted
+ *           (ParseAndValidateReconcileParams loop) and staged under the bundle mode key.
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenManagerServiceReconcileTest, ReconcileVerifyKeepCurrent, TestSize.Level1)
+HWTEST_F(AccessTokenManagerServiceReconcileTest, ReconcileClaimAndPersistSuccess001, TestSize.Level1)
 {
     MockToken mock(g_reconcileShellTokenId, "accesstoken_service", false);
     mock.Grant(MANAGE_HAP_TOKENID_PERMISSION);
 
-    const std::string bundleName = "com.example.reconcile.keepcurrent.test";
+    const std::string bundleName = "com.example.reconcile.preauth.test";
+    PreCleanReconcileRows(bundleName);
     AccessTokenIDEx tokenIdEx = CreateReconcileHapToken(bundleName);
 
-    std::vector<HapTokenIdentity> beforeInfos;
-    AccessTokenInfoManager::GetInstance().GetHapTokenIdentityFromCache(beforeInfos);
+    std::vector<HapReconcileInfoIdl> infoList;
+    HapReconcileInfoIdl info;
+    info.bundleName = bundleName;
+    info.mode = MultipleModeEnumIdl::DEFAULT_OR_MAIN_MODE;
+    info.hapPaths = { "/data/service/el1/bundle/public/com.example.reconcile.preauth.test/entry.hap" };
+    PreAuthorizationInfoIdl preAuthIdl;
+    preAuthIdl.permissionName = "ohos.permission.CAMERA";
+    preAuthIdl.userCancelable = true;
+    info.preAuthorizationInfo = { preAuthIdl };
+    info.isPreinstalled = true;
+    infoList.emplace_back(info);
 
-    ReconcileVerifyWorker::ReconcileParam param;
-    param.bundleName = bundleName;
-    param.mode = static_cast<int32_t>(MultipleModeEnumIdl::DEFAULT_OR_MAIN_MODE);
-    param.hapPaths = {"/data/service/el1/bundle/public/nonexistent.hap"};
-    std::vector<ReconcileVerifyWorker::ReconcileParam> params;
-    params.emplace_back(param);
-    ReconcileVerifyWorker::GetInstance().ReconcileBundleListForTest(params);
+    EXPECT_EQ(ERR_OK, atManagerService_->ReconcileHapPathInfoList(infoList));
 
-    std::vector<HapTokenIdentity> afterInfos;
-    AccessTokenInfoManager::GetInstance().GetHapTokenIdentityFromCache(afterInfos);
-    // Keep-current observation: the reconcile entry did not add or drop cache entries here.
-    EXPECT_EQ(beforeInfos.size(), afterInfos.size());
+    // ClaimAndPersistReconcileTasks ran: the restored path rows are durable.
+    std::vector<GenericValues> results;
+    GenericValues condition;
+    condition.Put(TokenFiledConst::FIELD_BUNDLE_NAME, bundleName);
+    ASSERT_EQ(RET_SUCCESS, AccessTokenDbOperator::Find(
+        AtmDataType::ACCESSTOKEN_HAP_PACKAGE_INFO, condition, results));
+    ASSERT_EQ(1U, results.size());
+    EXPECT_EQ(info.hapPaths.front(), results[0].GetString(TokenFiledConst::FIELD_PATH));
+
+    // The pre-authorization entries were transferred and staged under the mode key.
+    // The lock must stay scoped: DeleteToken re-enters the reconcile executor through
+    // PreVerifyHapTokenIfNeeded→RunVerifyPipeline→PrepareSignInfo, which locks the same
+    // non-recursive verifyMutex — calling it while holding the lock self-deadlocks.
+    {
+        const std::string key = bundleName + "0";
+        auto& worker = ReconcileVerifyWorker::GetInstance();
+        std::lock_guard<std::mutex> lock(worker.executor_->context_.verifyMutex);
+        ASSERT_EQ(1U, worker.executor_->context_.preAuthReconcileMap.count(key));
+        EXPECT_EQ(1U, worker.executor_->context_.preAuthReconcileMap[key].permissions.size());
+        EXPECT_TRUE(worker.executor_->context_.preAuthReconcileMap[key].permissions["ohos.permission.CAMERA"]);
+    }
 
     ASSERT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenIdEx.tokenIdExStruct.tokenID, false));
+}
+
+/**
+ * @tc.name: GetHapTokenIdentityListClosedBootWindow001
+ * @tc.desc: When the boot async verify window is closed (GetBootVerifyTokenIdentities
+ *           returns false), GetHapTokenIdentityList serves the list from the
+ *           AccessTokenInfoManager cache source (AC-1.1 two-state source).
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceReconcileTest, GetHapTokenIdentityListClosedBootWindow001,
+    TestSize.Level1)
+{
+    MockToken mock(g_reconcileShellTokenId, "accesstoken_service", false);
+    mock.Grant(MANAGE_HAP_TOKENID_PERMISSION);
+
+    const std::string bundleName = "com.example.reconcile.closedwindow.test";
+    AccessTokenIDEx tokenIdEx = CreateReconcileHapToken(bundleName);
+
+    // Close the boot verify window: the cache source must serve the identity list.
+    BootVerifyScheduler::GetInstance().isAllHapBundlesVerified_.store(true);
+    HapIdentityListRawdata infos;
+    EXPECT_EQ(ERR_OK, atManagerService_->GetHapTokenIdentityList(infos));
+    BootVerifyScheduler::GetInstance().isAllHapBundlesVerified_.store(false);
+
+    std::vector<HapTokenIdentity> parsedInfos;
+    ASSERT_TRUE(HapIdentityListRawdataHelper::ReadFromRawData(infos, parsedInfos));
+    bool found = false;
+    for (const auto& parsed : parsedInfos) {
+        if (parsed.baseInfo.bundleName != bundleName) {
+            continue;
+        }
+        found = true;
+        EXPECT_EQ(USER_ID, parsed.baseInfo.userID);
+        EXPECT_EQ(-1, parsed.identity.uid); // uid stays reserved, appUid carries the identity
+        uint64_t expectedFullTokenId = (static_cast<uint64_t>(tokenIdEx.tokenIdExStruct.tokenAttr)
+            << 32) | tokenIdEx.tokenIdExStruct.tokenID;
+        EXPECT_EQ(expectedFullTokenId, parsed.identity.tokenId);
+    }
+    EXPECT_TRUE(found);
+
+    ASSERT_EQ(RET_SUCCESS, atManagerService_->DeleteToken(tokenIdEx.tokenIdExStruct.tokenID, false));
+}
+#endif
+
+#if defined(IS_SUPPORT_HAP_RUNNING)
+/**
+ * @tc.name: ReconcileClaimInFlightKeepsCurrent001
+ * @tc.desc: ClaimAndPersistReconcileTasks fails when the boot async verify is still
+ *           in-flight for the requested bundle: the batch claim cannot settle the key,
+ *           ReconcileHapPathInfoList returns ERR_SERVICE_ABNORMAL with the pending marker
+ *           cleared and nothing persisted — the current data is kept untouched (AC-1.5).
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceReconcileTest, ReconcileClaimInFlightKeepsCurrent001,
+    TestSize.Level3)
+{
+    MockToken mock(g_reconcileShellTokenId, "accesstoken_service", false);
+    mock.Grant(MANAGE_HAP_TOKENID_PERMISSION);
+
+    const std::string bundleName = "com.example.reconcile.inflight.test";
+    PreCleanReconcileRows(bundleName);
+    std::vector<HapReconcileInfoIdl> infoList;
+    HapReconcileInfoIdl info;
+    info.bundleName = bundleName;
+    info.mode = MultipleModeEnumIdl::DEFAULT_OR_MAIN_MODE;
+    info.hapPaths = { "/data/service/el1/bundle/public/com.example.reconcile.inflight.test/entry.hap" };
+    infoList.emplace_back(info);
+
+    // Seed the boot verify state: the bundle mode key is in-flight (verifying, not yet
+    // verified), so the batch claim retries the bounded waits and finally fails.
+    BootVerifyScheduler& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& bootCtx = scheduler.executor_->context_;
+    const std::string key = bundleName + "0";
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifyingMap[key] = true;
+        bootCtx.isVerifiedMap[key] = false;
+    }
+
+    EXPECT_EQ(ERR_SERVICE_ABNORMAL, atManagerService_->ReconcileHapPathInfoList(infoList));
+    // The failure path clears the pending marker: no batch will run for this request.
+    EXPECT_FALSE(ReconcileVerifyWorker::GetInstance().verifyPending_.load());
+
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifyingMap.erase(key);
+        bootCtx.isVerifiedMap.erase(key);
+    }
+    // Keep-current: no restored rows were persisted for the bundle.
+    std::vector<GenericValues> results;
+    GenericValues condition;
+    condition.Put(TokenFiledConst::FIELD_BUNDLE_NAME, bundleName);
+    ASSERT_EQ(RET_SUCCESS, AccessTokenDbOperator::Find(
+        AtmDataType::ACCESSTOKEN_HAP_PACKAGE_INFO, condition, results));
+    EXPECT_TRUE(results.empty());
 }
 #endif
 
@@ -402,8 +537,8 @@ HWTEST_F(AccessTokenManagerServiceReconcileTest, InitHapInfoAppUidDuplicateReass
 
 /**
  * @tc.name: ReconcileEmptyHapPathsSkipped001
- * @tc.desc: ReconcileSingleBundle skips a bundle defensively when hapPaths is empty: no
- *           db write, no verify context and no queue state are touched.
+ * @tc.desc: BuildReconcileTask skips a bundle defensively when hapPaths is empty: no task
+ *           is produced, so nothing is persisted and no verify context is touched.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -412,13 +547,12 @@ HWTEST_F(AccessTokenManagerServiceReconcileTest, ReconcileEmptyHapPathsSkipped00
     std::vector<ReconcileVerifyWorker::ReconcileParam> params;
     ReconcileVerifyWorker::ReconcileParam param;
     param.bundleName = "com.example.reconcile.empty.paths";
-    param.mode = 0;
+    param.mode = static_cast<int32_t>(MultipleModeEnumIdl::DEFAULT_OR_MAIN_MODE);
     // hapPaths stays empty on purpose.
     params.emplace_back(param);
-    ReconcileVerifyWorker::GetInstance().ReconcileBundleListForTest(params);
-    BootVerifyScheduler& scheduler = BootVerifyScheduler::GetInstance();
-    std::lock_guard<std::mutex> lock(scheduler.context_.verifyMutex);
-    EXPECT_EQ(0U, scheduler.context_.bundleInfoMap.count(param.bundleName));
+    std::vector<ReconcileVerifyWorker::ReconcileTask> tasks;
+    ReconcileVerifyWorker::GetInstance().PrepareReconcileTasks(params, tasks);
+    EXPECT_TRUE(tasks.empty());
 }
 
 /**
@@ -486,10 +620,43 @@ HWTEST_F(AccessTokenManagerServiceReconcileTest, ReconcileVerifyStateClaim001, T
     EXPECT_TRUE(pendingKeys.empty());
     EXPECT_TRUE(isVerified(key));
 
+    // Empty key list: nothing claimed, nothing pending.
+    scheduler.executor_->CheckAndSetVerifyState({}, pendingKeys);
+    EXPECT_TRUE(pendingKeys.empty());
+
     clear(key);
     clear(otherKey);
 }
 #endif
+
+/**
+ * @tc.name: WriteIdentityListToParcelOverLimit001
+ * @tc.desc: WriteIdentityListToParcel rejects a list larger than the reader cap (10000).
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceReconcileTest, WriteIdentityListToParcelOverLimit001, TestSize.Level1)
+{
+    constexpr uint32_t readListCap = 10000;
+    std::vector<HapTokenIdentity> infos(readListCap + 1);
+    OHOS::MessageParcel parcel;
+    EXPECT_FALSE(HapIdentityListRawdataHelper::WriteIdentityListToParcel(infos, parcel));
+    EXPECT_EQ(0, parcel.GetDataSize());
+}
+
+/**
+ * @tc.name: ReadFromRawDataEmpty001
+ * @tc.desc: ReadFromRawData rejects empty rawdata (null buffer or zero size).
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenManagerServiceReconcileTest, ReadFromRawDataEmpty001, TestSize.Level1)
+{
+    HapIdentityListRawdata rawData;
+    std::vector<HapTokenIdentity> infos;
+    EXPECT_FALSE(HapIdentityListRawdataHelper::ReadFromRawData(rawData, infos));
+    EXPECT_TRUE(infos.empty());
+}
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

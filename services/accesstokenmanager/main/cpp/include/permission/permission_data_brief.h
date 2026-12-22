@@ -75,6 +75,9 @@ public:
         std::vector<BriefPermData>& permBriefDataList);
     static PermissionStatus BuildPermissionStatusFromBrief(const BriefPermData& briefPermData);
     void UpdatePermStatus(const BriefPermData& permOld, BriefPermData& permNew);
+    static bool MergePreAuthorizationIntoBriefData(
+        const std::vector<PreAuthorizationInfo>& preAuthorizationList,
+        std::vector<BriefPermData>& briefData);
     void ReplaceBriefPermDataByTokenId(AccessTokenID tokenID, const std::vector<BriefPermData>& data,
         const std::vector<PermissionWithValue>& aclExtendedList = {});
     void ToString(std::string& info);
@@ -101,6 +104,10 @@ public:
         const std::map<std::string, std::string>& aclExtendedMap, bool needUpdatePermByProvision);
     int32_t BuildPermissionStateValues(AccessTokenID tokenId, const std::vector<GenericValues>& oldPermStateValues,
         std::vector<GenericValues>& permStateValueList);
+    int32_t BuildPermissionStateValuesFromBriefData(AccessTokenID tokenId,
+        const std::vector<BriefPermData>& permBriefDatalist,
+        const std::vector<GenericValues>& oldPermStateValues,
+        std::vector<GenericValues>& permStateValueList);
     int32_t UpdatePermissionStatus(AccessTokenID tokenId,
         const std::string& permissionName, bool isGranted, uint32_t flag, PermissionStatusChangeType& changeType);
     int32_t UpdatePermissionFlag(AccessTokenID tokenId, uint32_t permCode, uint32_t flagMask, bool addFlag,
@@ -113,6 +120,7 @@ public:
 private:
     bool GetPermissionBriefData(AccessTokenID tokenID, const PermissionStatus &permState,
         const std::map<std::string, std::string>& aclExtendedMap, BriefPermData& briefPermData);
+    // Pure conversion: BriefPermData -> PermissionStatus (no cache state read).
     PermissionStatus GetPermissionStatus(const BriefPermData& briefPermData);
     void GetPermissionBriefDataList(AccessTokenID tokenID,
         const std::vector<PermissionStatus>& permStateList,

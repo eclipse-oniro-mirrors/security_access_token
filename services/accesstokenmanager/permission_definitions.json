@@ -5524,7 +5524,7 @@
             "name": "ohos.permission.GET_BLUETOOTH_PEERS_MAC",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
-            "availableType": "NORMAL",
+            "availableType": "SYSTEM",
             "since": 12,
             "deprecated": "",
             "provisionEnable": true,
@@ -6759,12 +6759,13 @@
             "name": "ohos.permission.WRITE_CONTACTS",
             "grantMode": "user_grant",
             "availableLevel": "system_basic",
-            "availableType": "SYSTEM",
+            "availableType": "NORMAL",
             "since": 8,
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
             "label": "$string:ohos_lab_write_contacts",
+            "deviceTypes": [ "tablet", "tv", "2in1", "wearable", "phone", "car", "smarthomehost" ],
             "description": "$string:ohos_desc_write_contacts"
         },
         {
@@ -8674,6 +8675,17 @@
             "deviceTypes": ["general"]
         },
         {
+            "name": "ohos.permission.MANAGE_SCREEN_TIME_GUARD",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "NORMAL",
+            "since": 20,
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone", "tablet"]
+        },
+        {
             "name": "ohos.permission.SANDBOX_ACCESS_MANAGER",
             "grantMode": "system_grant",
             "availableLevel": "system_core",
@@ -10345,6 +10357,39 @@
             "deviceTypes": ["car"]
         },
         {
+            "name": "ohos.permission.vehicle.GET_SYSTEM_VERSION_INFO",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.1.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["car"]
+        },
+        {
+            "name": "ohos.permission.vehicle.CONTROL_OTA_HMI",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.1.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["car"]
+        },
+        {
+            "name": "ohos.permission.vehicle.CONTROL_APP_DEVICE_INSTALL",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.1.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["car"]
+        },
+        {
             "name": "ohos.permission.ACQUIRE_LOCAL_ACCOUNT_AUTHORIZATION",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
@@ -10754,28 +10799,6 @@
             "deviceTypes": ["general"]
         },
         {
-            "name": "ohos.permission.ENCRYPT_VOLUME_MANAGER",
-            "grantMode": "system_grant",
-            "availableLevel": "system_basic",
-            "availableType": "SYSTEM",
-            "since": 24,
-            "deprecated": "",
-            "provisionEnable": true,
-            "distributedSceneEnable": false,
-            "deviceTypes": ["general"]
-        },
-        {
-            "name": "ohos.permission.ODD_MANAGER",
-            "grantMode": "system_grant",
-            "availableLevel": "system_basic",
-            "availableType": "SYSTEM",
-            "since": 24,
-            "deprecated": "",
-            "provisionEnable": true,
-            "distributedSceneEnable": false,
-            "deviceTypes": ["general"]
-        },
-        {
             "name": "ohos.permission.NOTIFICATION_SYSTEM_SUBSCRIBER",
             "grantMode": "system_grant",
             "availableLevel": "system_core",
@@ -10847,6 +10870,28 @@
             "availableLevel": "system_basic",
             "availableType": "SYSTEM",
             "since": "26.0.1",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone", "2in1", "tablet"]
+        },
+        {
+            "name": "ohos.permission.DELETE_MODEL_FILE",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.1.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone", "2in1", "tablet"]
+        },
+        {
+            "name": "ohos.permission.ACCESS_MODEL_FILE",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.1.0",
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
@@ -12027,7 +12072,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["phone", "2in1", "car", "tablet", "tv"]
+            "deviceTypes": ["phone", "2in1", "car", "tablet", "tv", "wearable"]
         },
         {
             "name": "ohos.permission.ENABLE_AGENT_PERMISSION_MGR",
@@ -13092,7 +13137,7 @@
             "name": "ohos.permission.CONTROL_COMPONENT",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
-            "availableType": "NORMAL",
+            "availableType": "SYSTEM",
             "since": "26.1.0",
             "deprecated": "",
             "provisionEnable": true,
@@ -13353,6 +13398,17 @@
             "provisionEnable": true,
             "distributedSceneEnable": false,
             "deviceTypes": ["car"]
+        },
+        {
+            "name": "ohos.permission.ACCESS_ADMIN_PROVISIONING",
+            "grantMode": "system_grant",
+            "availableLevel": "system_basic",
+            "availableType": "SYSTEM",
+            "since": "26.1.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1", "tablet"]
         },
         {
             "name": "ohos.permission.KEEP_BACKGROUND_RUNNING_WHEN_IDLE",

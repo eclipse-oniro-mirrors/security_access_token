@@ -16,7 +16,10 @@
 #ifndef EL5_FILEKEY_MANAGER_SERVICE_H
 #define EL5_FILEKEY_MANAGER_SERVICE_H
 
+#include <mutex>
 #include <singleton.h>
+#include <vector>
+
 #include "nocopyable.h"
 
 #include "accesstoken_kit.h"
@@ -51,6 +54,11 @@ public:
     int32_t GenerateGroupIDKey(uint32_t uid, const std::string &groupID, std::string &keyId) override;
     int32_t DeleteGroupIDKey(uint32_t uid, const std::string &groupID) override;
     int32_t QueryAppKeyState(DataLockType type) override;
+    int32_t LoadUserAppKey(int32_t userId, const LoadOptionIdl &option) override;
+    int32_t AcquireUserAccess(int32_t userId,
+        const sptr<El5FilekeyUserAccessResultInterface> &callback) override;
+    int32_t ReleaseUserAccess(int32_t userId,
+        const sptr<El5FilekeyUserAccessResultInterface> &callback) override;
 
     void OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId);
     int32_t SetPolicyScreenLocked();

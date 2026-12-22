@@ -22,7 +22,6 @@
 
 #include "access_token_error.h"
 #include "accesstoken_common_log.h"
-#include "boot_verify_scheduler.h"
 #include "bundle_sign_info.h"
 #include "bundle_verify_helper.h"
 #include "hisysevent_adapter.h"
@@ -375,28 +374,6 @@ void ReconcileVerifyWorker::StartTimeoutTimer(int32_t timeoutSeconds, std::funct
 
 #endif
 
-#ifdef ATM_TEST_ENABLE
-void ReconcileVerifyWorker::ReconcileBundleListForTest(const std::vector<ReconcileParam>& params)
-{
-#ifdef IS_SUPPORT_HAP_RUNNING
-    // Deterministic test path: the same synchronous phases (compare → claim → persist)
-    // as production, without the queue or the lazy worker.
-    std::vector<ReconcileTask> tasks;
-    PrepareReconcileTasks(params, tasks);
-    if (!tasks.empty()) {
-        std::vector<std::string> keys;
-        keys.reserve(tasks.size());
-        for (const auto& task : tasks) {
-            keys.emplace_back(MultipleModeUtils::GetBundleModeKey(task.param.bundleName, task.param.mode));
-        }
-        (void)BootVerifyScheduler::GetInstance().CheckAndSetVerifyState(keys);
-        PersistReconcileTasks(tasks);
-    }
-#else
-    LOGW(ATM_DOMAIN, ATM_TAG, "Reconcile is not supported in this build, keep current state.");
-#endif
-}
-#endif
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

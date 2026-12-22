@@ -44,6 +44,7 @@
       OHOS::Security::AccessToken::PermissionStateChangeInfoParcel::Unmarshalling*;
       OHOS::Security::AccessToken::PermissionStatusParcel::Marshalling*;
       OHOS::Security::AccessToken::PermissionStatusParcel::Unmarshalling*;
+      OHOS::Security::AccessToken::PreAuthorizationListRawdataHelper*;
       OHOS::Security::AccessToken::SecCompEnhanceDataParcel::Marshalling*;
       OHOS::Security::AccessToken::SecCompEnhanceDataParcel::Unmarshalling*;
       "vtable for OHOS::Security::AccessToken::AtmToolsParamInfoParcel";
@@ -75,10 +76,12 @@
       "VTT for OHOS::Security::AccessToken::PermissionStateChangeInfoParcel";
       "vtable for OHOS::Security::AccessToken::PermissionStatusParcel";
       "VTT for OHOS::Security::AccessToken::PermissionStatusParcel";
+      "vtable for OHOS::Security::AccessToken::PreAuthorizationListRawdata";
       "vtable for OHOS::Security::AccessToken::SecCompEnhanceDataParcel";
       "VTT for OHOS::Security::AccessToken::SecCompEnhanceDataParcel";
       "typeinfo for OHOS::Security::AccessToken::BundleInfosRawdata";
       "typeinfo for OHOS::Security::AccessToken::CheckHapSignResultRawdata";
+      "typeinfo for OHOS::Security::AccessToken::PreAuthorizationListRawdata";
       "typeinfo for OHOS::Security::AccessToken::RawdataBuffer";
     };
   local:

@@ -1665,6 +1665,8 @@ napi_value NapiAtManager::IsPermissionSupported(napi_env env, napi_callback_info
     void* data = nullptr;
     NAPI_CALL_BASE(env, napi_get_cb_info(env, info, &argc, argv, &thisVar, &data), nullptr);
     if (argc < MAX_PARAMS_ONE) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "IsPermissionSupported failed, errorCode: %{public}d, errorMessage: %{public}s",
+            JsErrorCode::JS_ERROR_PARAM_ILLEGAL, "Parameter is missing.");
         NAPI_CALL_BASE(env, napi_throw(env, GenerateBusinessError(env,
             JsErrorCode::JS_ERROR_PARAM_ILLEGAL, "Parameter is missing.")), nullptr);
         return nullptr;
@@ -1673,6 +1675,8 @@ napi_value NapiAtManager::IsPermissionSupported(napi_env env, napi_callback_info
     std::string permissionName;
     if (!ParseString(env, argv[0], permissionName)) {
         std::string errMsg = GetParamErrorMsg("permissionName", "Permissions");
+        LOGE(ATM_DOMAIN, ATM_TAG, "IsPermissionSupported failed, errorCode: %{public}d, errorMessage: %{public}s",
+            JsErrorCode::JS_ERROR_PARAM_ILLEGAL, errMsg.c_str());
         NAPI_CALL_BASE(env,
             napi_throw(env, GenerateBusinessError(env, JsErrorCode::JS_ERROR_PARAM_ILLEGAL, errMsg)), nullptr);
         return nullptr;
@@ -1681,6 +1685,8 @@ napi_value NapiAtManager::IsPermissionSupported(napi_env env, napi_callback_info
     if (!DataValidator::IsPermissionNameValid(permissionName)) {
         std::string errMsg = GetErrorMessage(
             JS_ERROR_PARAM_INVALID, "The permissionName is empty or exceeds 256 characters.");
+        LOGE(ATM_DOMAIN, ATM_TAG, "IsPermissionSupported failed, errorCode: %{public}d, errorMessage: %{public}s",
+            JS_ERROR_PARAM_INVALID, errMsg.c_str());
         NAPI_CALL_BASE(env, napi_throw(env, GenerateBusinessError(env, JS_ERROR_PARAM_INVALID, errMsg)), nullptr);
         return nullptr;
     }
@@ -1689,7 +1695,10 @@ napi_value NapiAtManager::IsPermissionSupported(napi_env env, napi_callback_info
     int32_t errCode = AccessTokenKit::IsSupportedPermission(permissionName, result);
     if (errCode != RET_SUCCESS) {
         int32_t jsCode = GetJsErrorCode(errCode);
-        NAPI_CALL_BASE(env, napi_throw(env, GenerateBusinessError(env, jsCode, GetErrorMessage(jsCode))), nullptr);
+        std::string errMsg = GetErrorMessage(jsCode);
+        LOGE(ATM_DOMAIN, ATM_TAG, "IsPermissionSupported failed, errorCode: %{public}d, errorMessage: %{public}s",
+            jsCode, errMsg.c_str());
+        NAPI_CALL_BASE(env, napi_throw(env, GenerateBusinessError(env, jsCode, errMsg)), nullptr);
         return nullptr;
     }
 

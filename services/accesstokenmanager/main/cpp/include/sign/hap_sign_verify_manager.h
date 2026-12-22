@@ -27,6 +27,7 @@
 #include "hap_data_structure.h"
 #include "hap_token_info.h"
 #include "interfaces/hap_verify.h"
+#include "rd_device_checker.h"
 
 namespace AppExecFwk {
 namespace Spm {
@@ -114,28 +115,6 @@ private:
     int32_t BuildTrustedBundleInfo(
         const std::shared_ptr<Security::Verify::BootstrapInfo>& bootstrapInfo,
         const Security::Verify::ProvisionInfo& provisionInfo, TrustedBundleInfoInner& info) const;
-};
-
-class RdDeviceChecker final {
-public:
-    static bool IsRdDevice();
-
-private:
-    enum DeviceMode {
-        NOT_INITIALIZE = 0,
-        DEVICE_MODE_RD,
-        DEVICE_MODE_NOT_RD
-    };
-
-    static constexpr int32_t CMDLINE_MAX_BUF_LEN = 4096;
-    static constexpr const char* PROC_CMDLINE_FILE_PATH = "/proc/cmdline";
-
-    static int32_t isRdDevice;
-    static std::mutex rdDeviceMutex;
-
-    static bool CheckDeviceMode(char *buf, ssize_t bufLen);
-    static bool CheckEfuseStatus(char *buf, ssize_t bufLen);
-    static void ParseCMDLine();
 };
 } // namespace AccessToken
 } // namespace Security
