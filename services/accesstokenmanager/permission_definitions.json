@@ -3821,7 +3821,8 @@
             "since": 11,
             "deprecated": "",
             "provisionEnable": true,
-            "distributedSceneEnable": false
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1", "tablet"]
         },
         {
             "name": "ohos.permission.ACCESS_DDK_USB_SERIAL",
@@ -3831,7 +3832,8 @@
             "since": 18,
             "deprecated": "",
             "provisionEnable": true,
-            "distributedSceneEnable": false
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1", "tablet"]
         },
         {
             "name": "ohos.permission.ACCESS_DDK_SCSI_PERIPHERAL",
@@ -3841,7 +3843,8 @@
             "since": 18,
             "deprecated": "",
             "provisionEnable": true,
-            "distributedSceneEnable": false
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1", "tablet"]
         },
         {
             "name": "ohos.permission.ACCESS_EXTENSIONAL_DEVICE_DRIVER",
@@ -3863,7 +3866,8 @@
             "provisionEnable": true,
             "distributedSceneEnable": false,
             "isKernelEffect": false,
-            "hasValue": true
+            "hasValue": true,
+            "deviceTypes": ["2in1", "tablet"]
         },
         {
             "name": "ohos.permission.AGENT_REQUIRE_FORM",
@@ -4699,7 +4703,8 @@
             "since": 11,
             "deprecated": "",
             "provisionEnable": true,
-            "distributedSceneEnable": false
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1", "tablet"]
         },
         {
             "name": "ohos.permission.MANAGE_APP_BOOT",
@@ -7908,7 +7913,8 @@
             "since": 13,
             "deprecated": "",
             "provisionEnable": true,
-            "distributedSceneEnable": false
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1"]
         },
         {
             "name": "ohos.permission.READ_WRITE_USER_FILE",
