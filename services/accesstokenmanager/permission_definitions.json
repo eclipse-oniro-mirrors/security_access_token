@@ -13275,7 +13275,7 @@
             "provisionEnable": false,
             "distributedSceneEnable": false,
             "isKernelEffect": true,
-            "deviceTypes": ["general", "2in1", "car", "phone", "tablet", "tv", "wearable"]
+            "deviceTypes": ["2in1", "car", "phone", "tablet", "tv", "wearable", "smarthomehost"]
         },
         {
             "name": "ohos.permission.OPERATE_TEXT_ACROSS_APPLICATION",
