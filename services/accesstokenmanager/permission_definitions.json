@@ -3854,7 +3854,8 @@
             "since": 11,
             "deprecated": "",
             "provisionEnable": false,
-            "distributedSceneEnable": false
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1", "tablet"]
         },
         {
             "name": "ohos.permission.ACCESS_DDK_DRIVERS",
