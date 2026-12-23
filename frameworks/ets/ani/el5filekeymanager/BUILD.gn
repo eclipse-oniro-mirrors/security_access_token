@@ -54,7 +54,7 @@ ohos_shared_library("el5filekeymanager_ani") {
 
 generate_static_abc("screen_lock_file_manager") {
   base_url = "./ets"
-  files = [ "./ets/@ohos.ability.screenLockFileManager.ets" ]
+  files = [ "./ets/@ohos.ability.screenLockFileManager.ats" ]
 
   is_boot_abc = "True"
   device_dst_file = "/system/framework/screen_lock_file_manager.abc"

@@ -673,7 +673,7 @@ public:
      * @param enhance enhance data
      * @return error code, see access_token_error.h
      */
-    static int32_t GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhance);
+    static int32_t GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhance);
 
     /**
      * @brief Store the latest stable security component enhance key.
@@ -691,11 +691,16 @@ public:
 #endif
 
     /**
-     * @brief Set security component enhance service running status.
-     * @param isEnable true when security component service is started, false when it is stopped
+     * @brief Prepare security component enhance before the service is pulled up.
      * @return error code, see access_token_error.h
      */
-    static int32_t SetSecCompEnhanceStatus(bool isEnable);
+    static int32_t PrepareSecCompEnhance();
+
+    /**
+     * @brief Restore security component enhance to default, only for security component service.
+     * @return error code, see access_token_error.h
+     */
+    static int32_t RestoreSecCompEnhance();
 
     /**
      * Whether it is a atomic service
@@ -968,6 +973,31 @@ public:
      * @return error code, see access_token_error.h
      */
     static int32_t GetHapBaseInfoByUid(int32_t appUid, HapBaseInfo& info);
+    /**
+     * @brief Get hap token identity list for reconcile.
+     * @param infos hap token identity list, each item pairs the base info
+     *        (bundleName/userID/instIndex) with the identity (full tokenId(64)/
+     *        uid/appUid; uid is reserved and returns -1), see HapTokenIdentity
+     *        in hap_token_info.h
+     * @return error code, see access_token_error.h
+     */
+    static int32_t GetHapTokenIdentityList(std::vector<HapTokenIdentity>& infos);
+    /**
+     * @brief Reconcile hap path info list with the caller's data; inconsistent
+     *        apps are persisted first and then verified asynchronously,
+     *        see HapReconcileInfo in hap_token_info.h
+     * @param infoList reconcile info list, 1~50 apps per request
+     * @return error code, see access_token_error.h
+     */
+    static int32_t ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList);
+    /**
+     * @brief Update pre-authorization status of the listed bundles: the listed user_grant
+     * permissions declared by each bundle are granted without user consent. At most
+     * 2048 bundles can be pushed in one call.
+     * @param preAuthorizationList bundle pre-authorization list
+     * @return error code, see access_token_error.h
+     */
+    static int32_t UpdatePreAuthorizationList(const std::vector<BundlePreAuthorization>& preAuthorizationList);
 };
 } // namespace AccessToken
 } // namespace Security

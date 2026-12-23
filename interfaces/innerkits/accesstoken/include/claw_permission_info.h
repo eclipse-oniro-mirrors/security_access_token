@@ -27,15 +27,6 @@ namespace Security {
 namespace AccessToken {
 constexpr size_t MAX_CLAW_SUB_CLI_NAME_LEN = 256;
 
-enum class PermissionDecisionStatus : int32_t {
-    NEED_PERMISSION_DIALOG = 0,
-    NO_DIALOG_DENIED = 1,
-    NO_DIALOG_RESTRICTED = 2,
-    NO_DIALOG_GRANTED = 3,
-    NO_DIALOG_NOT_DECLARED = 4,
-    NO_DIALOG_CLI_PERMISSION_RESOLVED = 5,
-};
-
 struct CliInfo final {
     std::string cliName;
     std::string subCliName;
@@ -50,12 +41,6 @@ struct CliInitInfo final {
 struct CliPermissionQueryResult final {
     int32_t result = RET_FAILED;
     std::vector<std::string> usedPermissions;
-};
-
-struct CliAuthInfo final {
-    CliInfo cliInfo;
-    std::vector<std::string> permissionNames;
-    std::vector<bool> authorizationResults;
 };
 } // namespace AccessToken
 } // namespace Security

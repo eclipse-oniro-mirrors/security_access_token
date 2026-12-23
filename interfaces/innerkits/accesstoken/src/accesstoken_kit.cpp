@@ -40,6 +40,11 @@ static const uint64_t TOKEN_ID_LOWMASK = 0xffffffff;
 static const int INVALID_DLP_TOKEN_FLAG = -1;
 static const int FIRSTCALLER_TOKENID_DEFAULT = 0;
 static const int MAX_LENGTH = 256;
+#ifdef SPM_DATA_ENABLE
+// Reconcile batch upper bound: one request carries 1~50 apps, delivered in batches
+// by the caller.
+static constexpr size_t MAX_RECONCILE_APP_NUM = 50;
+#endif
 } // namespace
 
 PermUsedTypeEnum AccessTokenKit::GetPermissionUsedType(
@@ -1094,9 +1099,9 @@ int32_t AccessTokenKit::UpdateSecCompEnhance(int32_t pid, uint32_t seqNum)
     return AccessTokenManagerClient::GetInstance().UpdateSecCompEnhance(pid, seqNum);
 }
 
-int32_t AccessTokenKit::GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhance)
+int32_t AccessTokenKit::GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhance)
 {
-    return AccessTokenManagerClient::GetInstance().GetSecCompEnhance(pid, enhance);
+    return AccessTokenManagerClient::GetInstance().GetSecCompEnhance(pid, tokenId, enhance);
 }
 
 int32_t AccessTokenKit::StoreSecCompEnhanceKey(const SecCompEnhanceKey& enhanceKey)
@@ -1114,9 +1119,14 @@ int32_t AccessTokenKit::GetSecCompEnhanceKey(SecCompEnhanceKey& enhanceKey)
 }
 #endif
 
-int32_t AccessTokenKit::SetSecCompEnhanceStatus(bool isEnable)
+int32_t AccessTokenKit::PrepareSecCompEnhance()
 {
-    return AccessTokenManagerClient::GetInstance().SetSecCompEnhanceStatus(isEnable);
+    return AccessTokenManagerClient::GetInstance().PrepareSecCompEnhance();
+}
+
+int32_t AccessTokenKit::RestoreSecCompEnhance()
+{
+    return AccessTokenManagerClient::GetInstance().RestoreSecCompEnhance();
 }
 
 bool AccessTokenKit::IsAtomicServiceByFullTokenID(uint64_t tokenId)
@@ -1176,7 +1186,15 @@ int32_t AccessTokenKit::IsSupportedPermission(const std::string& permissionName,
         result = true;
         return RET_SUCCESS;
     }
-    return AccessTokenManagerClient::GetInstance().IsSupportedPermission(permissionName, result);
+    int32_t ret = AccessTokenManagerClient::GetInstance().SyncExtPermissionDefinitionOnce();
+    if (ret != RET_SUCCESS) {
+        return ret;
+    }
+    if (AccessToken::GetPermissionBriefDef(permissionName, permissionBriefDef, permCode)
+        && permissionBriefDef.isEnable) {
+        result = true;
+    }
+    return RET_SUCCESS;
 }
  	 
 
@@ -1485,6 +1503,62 @@ int32_t AccessTokenKit::GetCachePolicyBySessionId(int32_t sessionId, const std::
     LOGW(ATM_DOMAIN, ATM_TAG, "Not support.");
     return RET_SUCCESS;
 #endif
+}
+
+int32_t AccessTokenKit::GetHapTokenIdentityList(std::vector<HapTokenIdentity>& infos)
+{
+#ifdef SPM_DATA_ENABLE
+    LOGI(ATM_DOMAIN, ATM_TAG, "GetHapTokenIdentityList called.");
+    return AccessTokenManagerClient::GetInstance().GetHapTokenIdentityList(infos);
+#else
+    LOGW(ATM_DOMAIN, ATM_TAG, "Not support.");
+    return AccessTokenError::ERR_CAPABILITY_NOT_SUPPORT;
+#endif
+}
+
+int32_t AccessTokenKit::ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList)
+{
+#ifdef SPM_DATA_ENABLE
+    LOGI(ATM_DOMAIN, ATM_TAG, "ReconcileHapPathInfoList appNum=%{public}zu.", infoList.size());
+    // Client-side pre-validation mirrors the service contract: 1~50 apps, each
+    // with a valid bundleName and an explicit mode; rejection modifies no data.
+    if (infoList.empty() || infoList.size() > MAX_RECONCILE_APP_NUM) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Invalid app num, appNum=%{public}zu.", infoList.size());
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
+    for (const auto& info : infoList) {
+        if (!DataValidator::IsBundleNameValid(info.bundleName) ||
+            (info.mode != MultipleMode::DEFAULT_OR_MAIN_MODE &&
+            info.mode != MultipleMode::SUB_MODE)) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Invalid params, bundleName=%{public}s, mode=%{public}d.",
+                info.bundleName.c_str(), static_cast<int32_t>(info.mode));
+            return AccessTokenError::ERR_PARAM_INVALID;
+        }
+    }
+    return AccessTokenManagerClient::GetInstance().ReconcileHapPathInfoList(infoList);
+#else
+    LOGW(ATM_DOMAIN, ATM_TAG, "Not support.");
+    return AccessTokenError::ERR_CAPABILITY_NOT_SUPPORT;
+#endif
+}
+
+int32_t AccessTokenKit::UpdatePreAuthorizationList(const std::vector<BundlePreAuthorization>& preAuthorizationList)
+{
+    constexpr size_t MAX_PRE_AUTH_BUNDLE_COUNT = 2048;
+    LOGI(ATM_DOMAIN, ATM_TAG, "UpdatePreAuthorizationList size=%{public}zu.", preAuthorizationList.size());
+    if (preAuthorizationList.size() > MAX_PRE_AUTH_BUNDLE_COUNT) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Pre-authorization bundle count is over limitation.");
+        return AccessTokenError::ERR_PARAM_INVALID;
+    }
+
+    for (const auto& bundle : preAuthorizationList) {
+        if (bundle.bundleName.empty() || bundle.preAuthorizationInfo.empty()) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Invalid pre-authorization bundle.");
+            return AccessTokenError::ERR_PARAM_INVALID;
+        }
+    }
+
+    return AccessTokenManagerClient::GetInstance().UpdatePreAuthorizationList(preAuthorizationList);
 }
 
 } // namespace AccessToken

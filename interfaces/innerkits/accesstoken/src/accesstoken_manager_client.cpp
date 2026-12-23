@@ -34,6 +34,7 @@
 #include "permission_grant_info_parcel.h"
 #include "permission_map.h"
 #include "permission_status_parcel.h"
+#include "pre_authorization_list_rawdata_helper.h"
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
 #include "sec_comp_enhance_data_parcel.h"
 #include "securec.h"
@@ -43,6 +44,7 @@
 #ifdef SPM_DATA_ENABLE
 #include "bundle_infos_rawdata_helper.h"
 #include "check_hap_sign_result_rawdata_helper.h"
+#include "hap_identity_list_rawdata_helper.h"
 #include "proxy_death_callback_stub.h"
 #endif
 
@@ -66,10 +68,14 @@ static constexpr int32_t ERR_DEAD_OBJECT = 32;
 static constexpr uint32_t MAX_PERMISSION_BITMAP_WORDS = 64;
 static constexpr uint32_t DEFAULT_NATIVE_EXTENDED_PERMS = 8;
 static constexpr uint32_t SPM_NAME_BUF_SIZE = 256;
+// Used only by the SPM-gated CheckMigratedUidSet; guarding the constant keeps the
+// non-SPM build free of unused-const-variable errors.
+#ifdef SPM_DATA_ENABLE
 #ifdef ACCESSTOKEN_MANAGER_CLIENT_TEST_ENABLE
 static constexpr size_t MAX_MIGRATED_UID_SET_SIZE = 99;
 #else
 static constexpr size_t MAX_MIGRATED_UID_SET_SIZE = 65536 * 999;
+#endif
 #endif
 
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
@@ -1104,6 +1110,68 @@ int32_t AccessTokenManagerClient::GetCachePolicyBySessionId(int32_t sessionId, c
     return res;
 }
 
+int32_t AccessTokenManagerClient::GetHapTokenIdentityList(std::vector<HapTokenIdentity>& infos)
+{
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
+        return AccessTokenError::ERR_SERVICE_ABNORMAL;
+    }
+
+    HapIdentityListRawdata rawData;
+    int32_t res = proxy->GetHapTokenIdentityList(rawData);
+    if (res != RET_SUCCESS) {
+        res = ConvertResult(res);
+        LOGE(ATM_DOMAIN, ATM_TAG, "Failed, err=%{public}d.", res);
+        return res;
+    }
+    if (!HapIdentityListRawdataHelper::ReadFromRawData(rawData, infos)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "ReadFromRawData failed.");
+        infos.clear();
+        return AccessTokenError::ERR_READ_PARCEL_FAILED;
+    }
+
+    LOGI(ATM_DOMAIN, ATM_TAG, "Result=%{public}d, listSize=%{public}zu.", res, infos.size());
+    return res;
+}
+
+int32_t AccessTokenManagerClient::ReconcileHapPathInfoList(const std::vector<HapReconcileInfo>& infoList)
+{
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
+        return AccessTokenError::ERR_SERVICE_ABNORMAL;
+    }
+
+    std::vector<HapReconcileInfoIdl> infoListIdl;
+    infoListIdl.reserve(infoList.size());
+    for (const auto& info : infoList) {
+        HapReconcileInfoIdl infoIdl;
+        infoIdl.bundleName = info.bundleName;
+        infoIdl.mode = static_cast<MultipleModeEnumIdl>(info.mode);
+        infoIdl.hapPaths = info.hapPaths;
+        infoIdl.isPreinstalled = info.isPreinstalled;
+        infoIdl.preAuthorizationInfo.reserve(info.preAuthorizationInfo.size());
+        for (const auto& preInfo : info.preAuthorizationInfo) {
+            PreAuthorizationInfoIdl preInfoIdl;
+            preInfoIdl.permissionName = preInfo.permissionName;
+            preInfoIdl.userCancelable = preInfo.userCancelable;
+            infoIdl.preAuthorizationInfo.emplace_back(preInfoIdl);
+        }
+        infoListIdl.emplace_back(infoIdl);
+    }
+
+    int32_t res = proxy->ReconcileHapPathInfoList(infoListIdl);
+    if (res != RET_SUCCESS) {
+        res = ConvertResult(res);
+        LOGE(ATM_DOMAIN, ATM_TAG, "Failed, err=%{public}d, appNum=%{public}zu.", res, infoList.size());
+        return res;
+    }
+
+    LOGI(ATM_DOMAIN, ATM_TAG, "Result=%{public}d, appNum=%{public}zu.", res, infoList.size());
+    return res;
+}
+
 sptr<ProxyDeathCallBack> AccessTokenManagerClient::GetAnonyStub()
 {
     std::lock_guard<std::mutex> lock(stubMutex_);
@@ -1145,9 +1213,7 @@ int32_t AccessTokenManagerClient::GetHapBaseInfoByUid(int32_t appUid, HapBaseInf
     HapBaseInfoParcel infoParcel;
     int32_t errCode = proxy->GetHapBaseInfoByUid(appUid, infoParcel);
     if (errCode != RET_SUCCESS) {
-        errCode = ConvertResult(errCode);
-        LOGE(ATM_DOMAIN, ATM_TAG, "Request fail, result: %{public}d", errCode);
-        return errCode;
+        return ConvertResult(errCode);
     }
     info = infoParcel.hapBaseInfo;
     return RET_SUCCESS;
@@ -1713,20 +1779,42 @@ int32_t AccessTokenManagerClient::GetVersion(uint32_t& version)
     return errCode;
 }
 
-int32_t AccessTokenManagerClient::IsSupportedPermission(const std::string& permissionName, bool& result)
+int32_t AccessTokenManagerClient::GetPermissionDefinitionExt(std::vector<uint16_t>& permCodeList)
 {
+    permCodeList.clear();
     auto proxy = GetProxy();
     if (proxy == nullptr) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
         return AccessTokenError::ERR_SERVICE_ABNORMAL;
     }
 
-    int32_t errCode = proxy->IsSupportPermission(permissionName, result);
+    int32_t errCode = proxy->GetPermissionDefinitionExt(permCodeList);
     if (errCode != RET_SUCCESS) {
         errCode = ConvertResult(errCode);
         LOGE(ATM_DOMAIN, ATM_TAG, "Request fail, errcode: %{public}d", errCode);
         return errCode;
     }
+    return RET_SUCCESS;
+}
+
+int32_t AccessTokenManagerClient::SyncExtPermissionDefinitionOnce()
+{
+    if (extPermDefSynced_.load()) {
+        return RET_SUCCESS;
+    }
+    std::vector<uint16_t> permCodeList;
+    int32_t errCode = GetPermissionDefinitionExt(permCodeList);
+    if (errCode != RET_SUCCESS) {
+        return errCode;
+    }
+    std::lock_guard<std::mutex> lock(permMapSyncMutex_);
+    if (extPermDefSynced_.load()) {
+        return RET_SUCCESS;
+    }
+    std::vector<uint32_t> permCodes(permCodeList.begin(), permCodeList.end());
+    (void)SetPermissionBriefEnabled(permCodes, true);
+    extPermDefSynced_.store(true);
+    LOGI(ATM_DOMAIN, ATM_TAG, "Sync ext permission definition size: %{public}zu", permCodeList.size());
     return RET_SUCCESS;
 }
 
@@ -2149,7 +2237,7 @@ int32_t AccessTokenManagerClient::UpdateSecCompEnhance(int32_t pid, uint32_t seq
     return ConvertResult(ret);
 }
 
-int32_t AccessTokenManagerClient::GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhance)
+int32_t AccessTokenManagerClient::GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhance)
 {
     auto proxy = GetProxy();
     if (proxy == nullptr) {
@@ -2157,7 +2245,7 @@ int32_t AccessTokenManagerClient::GetSecCompEnhance(int32_t pid, SecCompEnhanceD
         return AccessTokenError::ERR_SERVICE_ABNORMAL;
     }
     SecCompEnhanceDataParcel parcel;
-    int32_t res = proxy->GetSecCompEnhance(pid, parcel);
+    int32_t res = proxy->GetSecCompEnhance(pid, tokenId, parcel);
     if (res != RET_SUCCESS) {
         return ConvertResult(res);
     }
@@ -2198,14 +2286,29 @@ int32_t AccessTokenManagerClient::GetSecCompEnhanceKey(SecCompEnhanceKey& enhanc
 }
 #endif // SECURITY_COMPONENT_ENHANCE_ENABLE
 
-int32_t AccessTokenManagerClient::SetSecCompEnhanceStatus(bool isEnable)
+int32_t AccessTokenManagerClient::PrepareSecCompEnhance()
 {
     auto proxy = GetProxy();
     if (proxy == nullptr) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
         return AccessTokenError::ERR_SERVICE_ABNORMAL;
     }
-    int32_t errCode = proxy->SetSecCompEnhanceStatus(isEnable);
+    int32_t errCode = proxy->PrepareSecCompEnhance();
+    if (errCode != RET_SUCCESS) {
+        errCode = ConvertResult(errCode);
+        LOGE(ATM_DOMAIN, ATM_TAG, "Request fail, result: %{public}d", errCode);
+    }
+    return errCode;
+}
+
+int32_t AccessTokenManagerClient::RestoreSecCompEnhance()
+{
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
+        return AccessTokenError::ERR_SERVICE_ABNORMAL;
+    }
+    int32_t errCode = proxy->RestoreSecCompEnhance();
     if (errCode != RET_SUCCESS) {
         errCode = ConvertResult(errCode);
         LOGE(ATM_DOMAIN, ATM_TAG, "Request fail, result: %{public}d", errCode);
@@ -2379,6 +2482,27 @@ int32_t AccessTokenManagerClient::CheckAutomationControlAccess(AccessTokenID con
 }
 #endif
 
+int32_t AccessTokenManagerClient::UpdatePreAuthorizationList(
+    const std::vector<BundlePreAuthorization>& preAuthorizationList)
+{
+    auto proxy = GetProxy();
+    if (proxy == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Proxy is null.");
+        return AccessTokenError::ERR_SERVICE_ABNORMAL;
+    }
+
+    PreAuthorizationListRawdata rawData;
+    if (!PreAuthorizationListRawdataHelper::WriteToRawData(preAuthorizationList, rawData)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "WriteToRawData failed.");
+        return AccessTokenError::ERR_WRITE_PARCEL_FAILED;
+    }
+
+    int32_t result = proxy->UpdatePreAuthorizationList(rawData);
+    if (result != RET_SUCCESS) {
+        return ConvertResult(result);
+    }
+    return RET_SUCCESS;
+}
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

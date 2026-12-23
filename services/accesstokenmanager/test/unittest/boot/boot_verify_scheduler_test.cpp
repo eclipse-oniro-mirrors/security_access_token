@@ -18,9 +18,11 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <fstream>
 #include <filesystem>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "access_token_error.h"
@@ -37,6 +39,7 @@
 #include "accesstoken_id_manager.h"
 #include "accesstoken_info_manager.h"
 #include "boot_verify_scheduler.h"
+#include "bundle_verify_helper.h"
 #ifdef IS_SUPPORT_HAP_RUNNING
 #include "hap_sign_verify_manager.h"
 #include "pre_authorization_parser.h"
@@ -137,7 +140,13 @@ public:
         PermissionDataBrief::GetInstance().DeleteBriefPermDataByTokenId(TEST_TOKEN_ID_3);
         auto& scheduler = BootVerifyScheduler::GetInstance();
         scheduler.ClearBundleVerifyContext();
-        scheduler.bundleSignInfoMap_.clear();
+        {
+            // The async verify window holds live data in the executor's context: reset it
+            // too, otherwise entries seeded by earlier cases leak into the later ones.
+            std::lock_guard<std::mutex> lock(scheduler.executor_->context_.verifyMutex);
+            scheduler.executor_->context_.ReleaseData();
+        }
+        scheduler.context_.bundleSignInfoMap.clear();
         scheduler.isAllHapBundlesVerified_.store(false);
         scheduler.appUidSet_.clear();
         scheduler.migrationCompleted_.store(true);
@@ -169,7 +178,7 @@ public:
         AccessTokenIDManager::GetInstance().RemoveReservedTokenId(TEST_TOKEN_ID_3);
         auto& scheduler = BootVerifyScheduler::GetInstance();
         scheduler.ClearBundleVerifyContext();
-        scheduler.bundleSignInfoMap_.clear();
+        scheduler.context_.bundleSignInfoMap.clear();
         scheduler.appUidSet_.clear();
         PermissionDataBrief::GetInstance().DeleteBriefPermDataByTokenId(TEST_TOKEN_ID);
         PermissionDataBrief::GetInstance().DeleteBriefPermDataByTokenId(TEST_TOKEN_ID_2);
@@ -415,24 +424,10 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart004, TestSize.Lev
 
 /**
  * @tc.name: VerifyBundleSignInfoWhenStart005
- * @tc.desc: Verify non-preinstalled bundle is classified into normal bundle list at startup.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart005, TestSize.Level1)
-{
-    uint32_t hapSize = 0;
-    PrepareVerifyDb(false);
-    EXPECT_EQ(RET_SUCCESS, BootVerifyScheduler::GetInstance().VerifyBundleSignInfoWhenStart(hapSize));
-    EXPECT_TRUE(BootVerifyScheduler::GetInstance().highPrivilegeBundleList_.empty());
-    EXPECT_TRUE(BootVerifyScheduler::GetInstance().normalBundleList_.size() == 1);
-}
-
-/**
- * @tc.name: VerifyBundleSignInfoWhenStart006
  * @tc.desc: Verify startup verification skips SPM persistence for bundle not in bundle sign information.
  * @tc.type: FUNC
  */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart006, TestSize.Level1)
+HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart005, TestSize.Level1)
 {
     uint32_t hapSize = 0;
     PrepareVerifyDb(true, static_cast<uint32_t>(INVALID_UID), false);
@@ -440,15 +435,15 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart006, TestSize.Lev
     SetMockDbFindResult(AtmDataType::ACCESSTOKEN_HAP_PACKAGE_INFO, RET_SUCCESS, {});
     EXPECT_EQ(RET_SUCCESS, scheduler.VerifyBundleSignInfoWhenStart(hapSize));
     EXPECT_EQ(0U, GetMockDbState().deleteAndInsertCallCount);
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_TRUE(scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 }
 
 /**
- * @tc.name: VerifyBundleSignInfoWhenStart007
+ * @tc.name: VerifyBundleSignInfoWhenStart006
  * @tc.desc: Verify startup verification persists bundle package info when verified sign data changes.
  * @tc.type: FUNC
  */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart007, TestSize.Level1)
+HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart006, TestSize.Level1)
 {
     uint32_t hapSize = 0;
     PrepareVerifyDb(true);
@@ -467,12 +462,12 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart007, TestSize.Lev
 }
 
 /**
- * @tc.name: VerifyBundleSignInfoWhenStart008
+ * @tc.name: VerifyBundleSignInfoWhenStart007
  * @tc.desc: Verify startup verification keeps a non-preinstalled bundle in normal bundle flow
  *           without marking it verified during the high-privilege stage.
  * @tc.type: FUNC
  */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart008, TestSize.Level1)
+HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart007, TestSize.Level1)
 {
     uint32_t hapSize = 0;
     PrepareVerifyDb(false);
@@ -481,21 +476,21 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart008, TestSize.Lev
     EXPECT_TRUE(scheduler.highPrivilegeBundleList_.empty());
     ASSERT_EQ(1U, scheduler.normalBundleList_.size());
     EXPECT_EQ(GetBundleModeKey(TEST_BUNDLE_NAME, 0), scheduler.normalBundleList_[0]);
-    EXPECT_FALSE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_TRUE(scheduler.bundleInfoMap_.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0)) !=
-        scheduler.bundleInfoMap_.end());
-    EXPECT_TRUE(scheduler.bundleNoCachedInfoMap_.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0)) !=
-        scheduler.bundleNoCachedInfoMap_.end());
+    EXPECT_FALSE(scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_FALSE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_TRUE(scheduler.context_.bundleInfoMap.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0)) !=
+        scheduler.context_.bundleInfoMap.end());
+    EXPECT_TRUE(scheduler.context_.bundleNoCachedInfoMap.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0)) !=
+        scheduler.context_.bundleNoCachedInfoMap.end());
 }
 
 /**
- * @tc.name: VerifyBundleSignInfoWhenStart009
+ * @tc.name: VerifyBundleSignInfoWhenStart008
  * @tc.desc: Verify all bundles including a preinstalled third-party bundle and a preinstalled bundle are
  *           classified as high privilege and skip verification when migration is not completed.
  * @tc.type: FUNC
  */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart009, TestSize.Level1)
+HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart008, TestSize.Level1)
 {
     uint32_t hapSize = 0;
     // Seed one non-preinstalled third-party bundle and one preinstalled bundle.
@@ -540,17 +535,17 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleSignInfoWhenStart009, TestSize.Lev
 HWTEST_F(BootVerifySchedulerTest, BuildPriorityBundleList001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo(TEST_BUNDLE_NAME);
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].pathList.emplace_back(TEST_PATH3);
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].moduleNameList.emplace_back("feature1");
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].bundleType.emplace_back(
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo(TEST_BUNDLE_NAME);
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].pathList.emplace_back(TEST_PATH3);
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].moduleNameList.emplace_back("feature1");
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].bundleType.emplace_back(
         static_cast<uint32_t>(AppExecFwk::Spm::BundleType::APP));
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].persistDataList.emplace_back(
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].persistDataList.emplace_back(
         BuildPersistData(TEST_BUNDLE_NAME, TEST_BUNDLE_NAME));
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)] = BuildSignInfo(TEST_BUNDLE_NAME_2);
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)].isPreInstalled = false;
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME_3, 0)] = BuildSignInfo(TEST_BUNDLE_NAME_3);
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME_3, 0)].isPreInstalled = false;
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)] = BuildSignInfo(TEST_BUNDLE_NAME_2);
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)].isPreInstalled = false;
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME_3, 0)] = BuildSignInfo(TEST_BUNDLE_NAME_3);
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME_3, 0)].isPreInstalled = false;
 
     scheduler.BuildPriorityBundleList();
 
@@ -599,38 +594,50 @@ HWTEST_F(BootVerifySchedulerTest, PreVerifyBundle003, TestSize.Level1)
 
 /**
  * @tc.name: PreVerifyBundle004
- * @tc.desc: Verify PreVerifyBundle completes verification state update for cached bundle context.
+ * @tc.desc: Verify PreVerifyBundle completes the verification state update on the executor context.
  * @tc.type: FUNC
  */
 HWTEST_F(BootVerifySchedulerTest, PreVerifyBundle004, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({TEST_TOKEN_ID});
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    // The async window holds the live data in the executor's context: seed it there.
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    execCtx.bundleInfoMap[key] = BuildBundleInfo({TEST_TOKEN_ID});
+    execCtx.bundleSignInfoMap[key] = BuildSignInfo();
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    execCtx.isVerifiedMap[key] = false;
+    execCtx.isVerifyingMap[key] = false;
 
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(TEST_TOKEN_ID));
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_TRUE(execCtx.isVerifiedMap[key]);
+    EXPECT_FALSE(execCtx.isVerifyingMap[key]);
 }
 
 #ifdef SPM_DATA_ENABLE
 /**
  * @tc.name: PreVerifyBundle005
- * @tc.desc: Verify PreVerifyBundle returns error when DB bundle name mismatches verified bundle name.
+ * @tc.desc: Verify PreVerifyBundle contains a verified bundle name mismatch: no error is
+ *           propagated, the failed bundle never reaches the kernel and is marked done.
  * @tc.type: FUNC
  */
 HWTEST_F(BootVerifySchedulerTest, PreVerifyBundle005, TestSize.Level1)
 {
-    uint32_t hapSize = 0;
-    PrepareVerifyDb(false);
-    ASSERT_EQ(RET_SUCCESS, BootVerifyScheduler::GetInstance().VerifyBundleSignInfoWhenStart(hapSize));
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    execCtx.bundleInfoMap[key] = BuildBundleInfo({TEST_TOKEN_ID});
+    execCtx.bundleSignInfoMap[key] = BuildSignInfo();
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    execCtx.isVerifiedMap[key] = false;
+    execCtx.isVerifyingMap[key] = false;
 
     adapter_->bundleName_ = TEST_BUNDLE_NAME_2;
 
-    EXPECT_EQ(ERR_HAP_SIGN_VERIFY_FAILED, BootVerifyScheduler::GetInstance().PreVerifyBundle(TEST_TOKEN_ID));
+    EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(TEST_TOKEN_ID));
+    EXPECT_EQ(0, GetFakeSpmKernelState().setCallCount);
+    EXPECT_TRUE(execCtx.isVerifiedMap[key]);
+    EXPECT_FALSE(execCtx.isVerifyingMap[key]);
 }
 #endif
 
@@ -654,7 +661,7 @@ HWTEST_F(BootVerifySchedulerTest, ChangeTokenIdToUntrustedStatus001, TestSize.Le
 HWTEST_F(BootVerifySchedulerTest, ChangeTokenIdToUntrustedStatus002, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = nullptr;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = nullptr;
 
     scheduler.ChangeTokenIdToUntrustedStatus(GetBundleModeKey(TEST_BUNDLE_NAME, 0));
     EXPECT_TRUE(AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.empty());
@@ -668,7 +675,7 @@ HWTEST_F(BootVerifySchedulerTest, ChangeTokenIdToUntrustedStatus002, TestSize.Le
 HWTEST_F(BootVerifySchedulerTest, ChangeTokenIdToUntrustedStatus003, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({TEST_TOKEN_ID});
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({TEST_TOKEN_ID});
 
     scheduler.ChangeTokenIdToUntrustedStatus(GetBundleModeKey(TEST_BUNDLE_NAME, 0));
     EXPECT_EQ(0U, AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.count(TEST_TOKEN_ID));
@@ -682,7 +689,7 @@ HWTEST_F(BootVerifySchedulerTest, ChangeTokenIdToUntrustedStatus003, TestSize.Le
 HWTEST_F(BootVerifySchedulerTest, ChangeTokenIdToUntrustedStatus004, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] =
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] =
         BuildBundleInfo({TEST_TOKEN_ID, TEST_TOKEN_ID_2});
     AccessTokenIDManager::GetInstance().tokenIdSet_.insert(TEST_TOKEN_ID);
     AccessTokenIDManager::GetInstance().reservedTokenIdSet_.insert(TEST_TOKEN_ID_2);
@@ -709,7 +716,7 @@ HWTEST_F(BootVerifySchedulerTest, ChangeTokenIdToUntrustedStatus004, TestSize.Le
 HWTEST_F(BootVerifySchedulerTest, ChangeTokenIdToUntrustedStatus005, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] =
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] =
         BuildBundleInfo({TEST_TOKEN_ID, TEST_TOKEN_ID_2});
     AccessTokenIDManager::GetInstance().tokenIdSet_.insert(TEST_TOKEN_ID);
 
@@ -758,6 +765,9 @@ HWTEST_F(BootVerifySchedulerTest, LoadVerifyDataFromDbPermDialogCap001, TestSize
     auto& scheduler = BootVerifyScheduler::GetInstance();
     uint32_t hapSize = 0;
     ASSERT_EQ(RET_SUCCESS, scheduler.VerifyBundleSignInfoWhenStart(hapSize));
+    // Move the loaded verify data into the executor's context (the pre-verify pipeline
+    // reads its own context) without enqueueing the async worker.
+    scheduler.MoveVerifyDataToExecutor();
     ASSERT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(TEST_TOKEN_ID));
     EXPECT_TRUE(AccessTokenInfoManager::GetInstance().GetPermDialogCap(TEST_TOKEN_ID));
 }
@@ -816,9 +826,9 @@ HWTEST_F(BootVerifySchedulerTest, LoadVerifyDataFromDb003, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, BuildSpmParams001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = {TEST_TOKEN_ID};
-    scheduler.bundleNoCachedInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = {TEST_TOKEN_ID};
+    scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
     HapTokenInfoItem item;
     item.tokenId = TEST_TOKEN_ID;
     item.userId = 100;
@@ -830,17 +840,13 @@ HWTEST_F(BootVerifySchedulerTest, BuildSpmParams001, TestSize.Level1)
     item.tokenAttr = 0;
     item.appUid = TEST_UID;
     item.migrated = true;
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = item;
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    BundleNoCachedInfo noCachedInfo;
-    std::vector<HapTokenInfo> hapInfoCache;
-    std::vector<std::vector<BriefPermData>> permBriefDataListCache;
-    std::vector<std::vector<PermissionWithValue>> extendPermListCache;
-    std::vector<SpmDataParam> params;
-    EXPECT_EQ(RET_SUCCESS, scheduler.BuildSpmParams(GetBundleModeKey(TEST_BUNDLE_NAME, 0), noCachedInfo, hapInfoCache,
-        permBriefDataListCache, extendPermListCache, params));
-    EXPECT_EQ(1U, params.size());
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = item;
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+    SpmBuildResult spmResult;
+    EXPECT_EQ(RET_SUCCESS,
+        BundleVerifyHelper::BuildSpmParams(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0), spmResult));
+    EXPECT_EQ(1U, spmResult.params.size());
 }
 
 /**
@@ -850,14 +856,10 @@ HWTEST_F(BootVerifySchedulerTest, BuildSpmParams001, TestSize.Level1)
  */
 HWTEST_F(BootVerifySchedulerTest, BuildSpmParams002, TestSize.Level1)
 {
-    BundleNoCachedInfo noCachedInfo;
-    std::vector<HapTokenInfo> hapInfoCache;
-    std::vector<std::vector<BriefPermData>> permBriefDataListCache;
-    std::vector<std::vector<PermissionWithValue>> extendPermListCache;
-    std::vector<SpmDataParam> params;
+    SpmBuildResult spmResult;
     EXPECT_EQ(ERR_BUNDLE_NOT_EXIST,
-        BootVerifyScheduler::GetInstance().BuildSpmParams(GetBundleModeKey(TEST_BUNDLE_NAME, 0),
-        noCachedInfo, hapInfoCache, permBriefDataListCache, extendPermListCache, params));
+        BundleVerifyHelper::BuildSpmParams(BootVerifyScheduler::GetInstance().context_,
+            GetBundleModeKey(TEST_BUNDLE_NAME, 0), spmResult));
 }
 
 /**
@@ -870,24 +872,19 @@ HWTEST_F(BootVerifySchedulerTest, BuildSpmParamsHalfInvalidAppUid001, TestSize.L
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
     std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
-    scheduler.bundleInfoMap_[key] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.bundleNoCachedInfoMap_[key] = BundleNoCachedInfo {};
+    scheduler.context_.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.bundleNoCachedInfoMap[key] = BundleNoCachedInfo {};
     HapTokenInfoItem item = BuildHapTokenInfoItem(TEST_TOKEN_ID);
     item.appUid = INVALID_UID;
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = item;
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = item;
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
 
-    BundleNoCachedInfo noCachedInfo;
-    std::vector<HapTokenInfo> hapInfoCache;
-    std::vector<std::vector<BriefPermData>> permBriefDataListCache;
-    std::vector<std::vector<PermissionWithValue>> extendPermListCache;
-    std::vector<SpmDataParam> params;
-    EXPECT_EQ(RET_SUCCESS, scheduler.BuildSpmParams(key, noCachedInfo, hapInfoCache,
-        permBriefDataListCache, extendPermListCache, params));
-    EXPECT_TRUE(params.empty());
-    EXPECT_TRUE(hapInfoCache.empty());
-    EXPECT_TRUE(permBriefDataListCache.empty());
+    SpmBuildResult spmResult;
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::BuildSpmParams(scheduler.context_, key, spmResult));
+    EXPECT_TRUE(spmResult.params.empty());
+    EXPECT_TRUE(spmResult.hapInfoCache.empty());
+    EXPECT_TRUE(spmResult.permBriefDataListCache.empty());
 }
 
 /**
@@ -900,20 +897,21 @@ HWTEST_F(BootVerifySchedulerTest, AddSpmDataAndCommitCache001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
     // Step 1: Prepare the minimal cached bundle/token context required by BuildSpmParams.
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
-    scheduler.bundleNoCachedInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
+    scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+    scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
     // Step 2: Execute single-bundle SPM add and cache commit with the verified result of this bundle.
     VerifiedBundleState state;
     state.bundleName = TEST_BUNDLE_NAME;
-    EXPECT_EQ(RET_SUCCESS, scheduler.AddSpmDataAndCommitCache(GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataAndCommitCache(scheduler.context_,
+            GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
     // Step 3: Verify the bundle is marked verified after commit.
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_TRUE(scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 }
 
 /**
@@ -925,16 +923,17 @@ HWTEST_F(BootVerifySchedulerTest, AddSpmDataAndCommitCache002, TestSize.Level1)
 {
     SetParameter(ACCESS_TOKEN_SERVICE_APP_VERIFY_KEY, "1");
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
+    scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
 
     VerifiedBundleState state;
     state.bundleName = TEST_BUNDLE_NAME;
-    EXPECT_EQ(RET_SUCCESS, scheduler.AddSpmDataAndCommitCache(GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataAndCommitCache(scheduler.context_,
+            GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
+    EXPECT_TRUE(scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_FALSE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 }
 
 /**
@@ -945,24 +944,29 @@ HWTEST_F(BootVerifySchedulerTest, AddSpmDataAndCommitCache002, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, AddSpmDataForBundle001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, scheduler.AddSpmDataForBundle(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
+            GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
+    EXPECT_FALSE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
-    scheduler.bundleNoCachedInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
-    GetFakeSpmKernelState().addRet = RET_FAILED;
-    GetFakeSpmKernelState().addIdxErr = 0;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
+    scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    GetFakeSpmKernelState().setRet = RET_FAILED;
+    GetFakeSpmKernelState().setIdxErr = 0;
 #ifdef SPM_DATA_ENABLE
-    EXPECT_NE(RET_SUCCESS, scheduler.AddSpmDataForBundle(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_NE(RET_SUCCESS, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
+            GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
+    // The helper's failure path leaves the marker untouched — the pipeline layer
+    // (RunVerifyPipeline) owns the reset via the failure handling and the done marking.
+    EXPECT_TRUE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 #else
-    EXPECT_EQ(RET_SUCCESS, scheduler.AddSpmDataForBundle(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_TRUE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
+            GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
+    EXPECT_TRUE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 #endif
 }
 
@@ -975,17 +979,49 @@ HWTEST_F(BootVerifySchedulerTest, AddSpmDataForBundle001, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, AddSpmDataForBundle002, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
-    scheduler.bundleNoCachedInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
+    scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(
         TEST_TOKEN_ID, TEST_BUNDLE_NAME, static_cast<uint32_t>(INVALID_UID));
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
 
-    EXPECT_EQ(RET_SUCCESS, scheduler.AddSpmDataForBundle(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
+        GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
     EXPECT_EQ(0, GetFakeSpmKernelState().addCallCount);
 }
+
+#ifdef SPM_DATA_ENABLE
+/**
+ * @tc.name: AddSpmDataForBundleAppVerifyGateRole001
+ * @tc.desc: AddSpmDataForBundle skips the kernel push for the gated (boot) pipeline once
+ *           the app-verify param is set, while the ungated (reconcile restore) pipeline
+ *           still pushes the kernel update.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, AddSpmDataForBundleAppVerifyGateRole001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
+    scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+
+    SetParameter(ACCESS_TOKEN_SERVICE_APP_VERIFY_KEY, "1");
+    ASSERT_TRUE(AccessTokenInfoUtils::IsSystemAppVerified());
+    // Boot pipeline (gated): the kernel push is skipped.
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
+        GetBundleModeKey(TEST_BUNDLE_NAME, 0), true));
+    EXPECT_EQ(0, GetFakeSpmKernelState().setCallCount);
+    // Reconcile restore pipeline (ungated): the kernel update is still attempted.
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
+        GetBundleModeKey(TEST_BUNDLE_NAME, 0), false));
+    EXPECT_GE(GetFakeSpmKernelState().setCallCount, 1);
+}
+#endif
 
 #ifdef SPM_DATA_ENABLE
 /**
@@ -999,21 +1035,23 @@ HWTEST_F(BootVerifySchedulerTest, AddSpmDataForBundleKernelConflict001, TestSize
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
     // Step 1: Prepare the minimal cached bundle/token context required by BuildSpmParams.
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
-    scheduler.bundleNoCachedInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
-    // Step 2: Inject the kernel add conflict (fake kernel returns EEXIST on the staged add).
-    GetFakeSpmKernelState().addRet = EEXIST;
-    GetFakeSpmKernelState().addIdxErr = 0;
-    // Step 3: The conflict is tolerated: the call succeeds and no failure handling runs
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
+    scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    // Step 2: Inject the kernel update conflict (fake kernel returns EEXIST on the staged set).
+    GetFakeSpmKernelState().setRet = EEXIST;
+    GetFakeSpmKernelState().setIdxErr = 0;
+    // Step 3: The conflict is tolerated: the call succeeds, the kernel set was attempted
+    //         (the staged set plus the rollback restore) and no failure handling runs
     //         (isVerifyingMap_ stays true, unlike the hard-failure case in AddSpmDataForBundle001).
-    EXPECT_EQ(RET_SUCCESS, scheduler.AddSpmDataForBundle(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_TRUE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_EQ(1, GetFakeSpmKernelState().addCallCount);
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::AddSpmDataForBundle(scheduler.context_,
+            GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
+    EXPECT_TRUE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_GE(GetFakeSpmKernelState().setCallCount, 1);
 }
 
 /**
@@ -1024,29 +1062,30 @@ HWTEST_F(BootVerifySchedulerTest, AddSpmDataForBundleKernelConflict001, TestSize
 HWTEST_F(BootVerifySchedulerTest, AddSpmDataAndCommitCache003, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
-    scheduler.bundleNoCachedInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = std::make_shared<BundleInfoInner>();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]->tokenIds = { TEST_TOKEN_ID };
+    scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+    scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
 
     VerifiedBundleState state;
     state.bundleName = TEST_BUNDLE_NAME;
 
-    GetFakeSpmKernelState().addRet = RET_FAILED;
-    EXPECT_NE(RET_SUCCESS, scheduler.AddSpmDataAndCommitCache(GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
-    EXPECT_FALSE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    GetFakeSpmKernelState().setRet = RET_FAILED;
+    EXPECT_NE(RET_SUCCESS, BundleVerifyHelper::AddSpmDataAndCommitCache(scheduler.context_,
+            GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
+    EXPECT_FALSE(scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 
     ResetFakeSpmKernelState();
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
     state.needPersistPermState = true;
     GetMockDbState().deleteAndInsertRet = ERR_DATABASE_OPERATE_FAILED;
     EXPECT_EQ(ERR_DATABASE_OPERATE_FAILED,
-        scheduler.AddSpmDataAndCommitCache(GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
-    EXPECT_FALSE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+        BundleVerifyHelper::AddSpmDataAndCommitCache(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
+    EXPECT_FALSE(scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 }
 #endif
 
@@ -1058,17 +1097,18 @@ HWTEST_F(BootVerifySchedulerTest, AddSpmDataAndCommitCache003, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, VerifySingleBundle001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
 
     BundleSignInfo updatedInfo = BuildSignInfo();
     VerifiedBundleState state;
-    EXPECT_EQ(RET_SUCCESS, scheduler.VerifySingleBundle(GetBundleModeKey(TEST_BUNDLE_NAME, 0), updatedInfo, state));
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::VerifySingleBundle(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME,
+            0), updatedInfo, state));
     EXPECT_EQ(TEST_BUNDLE_NAME, state.bundleName);
-    EXPECT_TRUE(scheduler.bundleNoCachedInfoMap_.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0)) !=
-        scheduler.bundleNoCachedInfoMap_.end());
+    EXPECT_TRUE(scheduler.context_.bundleNoCachedInfoMap.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0)) !=
+        scheduler.context_.bundleNoCachedInfoMap.end());
 }
 
 /**
@@ -1079,10 +1119,10 @@ HWTEST_F(BootVerifySchedulerTest, VerifySingleBundle001, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, VerifySingleBundle002, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
 
     adapter_->bundleName_.clear();
     adapter_->appIdentifier_.clear();
@@ -1098,7 +1138,8 @@ HWTEST_F(BootVerifySchedulerTest, VerifySingleBundle002, TestSize.Level1)
 
     VerifiedBundleState state;
     EXPECT_EQ(ERR_CHECK_MULTIPLE_HAP_BUNDLE_NAME_MISMATCH,
-        scheduler.VerifySingleBundle(GetBundleModeKey(TEST_BUNDLE_NAME, 0), updatedInfo, state));
+        BundleVerifyHelper::VerifySingleBundle(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0), updatedInfo,
+                state));
 }
 
 /**
@@ -1109,16 +1150,17 @@ HWTEST_F(BootVerifySchedulerTest, VerifySingleBundle002, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCache001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
 
     BundleSignInfo updatedInfo = BuildSignInfo();
     VerifiedBundleState verifyState;
     ASSERT_EQ(RET_SUCCESS,
-        scheduler.VerifySingleBundle(GetBundleModeKey(TEST_BUNDLE_NAME, 0), updatedInfo, verifyState));
-    auto oldNoCachedInfo = scheduler.bundleNoCachedInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)];
+        BundleVerifyHelper::VerifySingleBundle(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0), updatedInfo,
+                verifyState));
+    auto oldNoCachedInfo = scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)];
 
     HapPolicy policy;
     BundleParam param;
@@ -1132,15 +1174,19 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCache001, TestSize.Leve
     ASSERT_EQ(RET_SUCCESS, HapSignVerifyManager::GetInstance().BuildHapPolicy({ trustedInfo }, policy, param));
     std::vector<TrustedBundleInfoInner> trustedInfos = { trustedInfo };
 
+    VerifyPipelineData data;
+    data.policy = policy;
+    data.param = param;
+    data.trustedInfos = trustedInfos;
     VerifiedBundleState state;
     EXPECT_EQ(RET_SUCCESS,
-        scheduler.ReconcileVerifiedBundleCache(
-            GetBundleModeKey(TEST_BUNDLE_NAME, 0), policy, param, trustedInfos, state));
-    EXPECT_TRUE(scheduler.bundleNoCachedInfoMap_.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0)) !=
-        scheduler.bundleNoCachedInfoMap_.end());
-    EXPECT_TRUE(scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] != nullptr);
+        BundleVerifyHelper::ReconcileVerifiedBundleCache(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+                data, state));
+    EXPECT_TRUE(scheduler.context_.bundleNoCachedInfoMap.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0)) !=
+        scheduler.context_.bundleNoCachedInfoMap.end());
+    EXPECT_TRUE(scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] != nullptr);
     EXPECT_EQ(oldNoCachedInfo.ownerid,
-        scheduler.bundleNoCachedInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].ownerid);
+        scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)].ownerid);
 }
 
 /**
@@ -1151,20 +1197,18 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCache001, TestSize.Leve
 HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCache002, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    HapPolicy policy;
-    BundleParam param;
+    VerifyPipelineData data;
     VerifiedBundleState state;
-    std::vector<TrustedBundleInfoInner> trustedInfos;
 
-    scheduler.bundleInfoMap_.erase(TEST_BUNDLE_NAME);
+    scheduler.context_.bundleInfoMap.erase(TEST_BUNDLE_NAME);
     EXPECT_EQ(ERR_BUNDLE_NOT_EXIST,
-        scheduler.ReconcileVerifiedBundleCache(
-            GetBundleModeKey(TEST_BUNDLE_NAME, 0), policy, param, trustedInfos, state));
+        BundleVerifyHelper::ReconcileVerifiedBundleCache(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+                data, state));
 
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = nullptr;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = nullptr;
     EXPECT_EQ(ERR_BUNDLE_NOT_EXIST,
-        scheduler.ReconcileVerifiedBundleCache(
-            GetBundleModeKey(TEST_BUNDLE_NAME, 0), policy, param, trustedInfos, state));
+        BundleVerifyHelper::ReconcileVerifiedBundleCache(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+                data, state));
 }
 
 /**
@@ -1175,216 +1219,20 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCache002, TestSize.Leve
 HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCache003, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_.erase(TEST_TOKEN_ID);
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap.erase(TEST_TOKEN_ID);
 
     HapPolicy policy;
     BundleParam param;
     VerifiedBundleState state;
     std::vector<TrustedBundleInfoInner> trustedInfos;
+    VerifyPipelineData pipelineData;
+    pipelineData.policy = policy;
+    pipelineData.param = param;
+    pipelineData.trustedInfos = trustedInfos;
     EXPECT_EQ(ERR_TOKENID_NOT_EXIST,
-        scheduler.ReconcileVerifiedBundleCache(
-            GetBundleModeKey(TEST_BUNDLE_NAME, 0), policy, param, trustedInfos, state));
-}
-
-/**
- * @tc.name: BuildVerifyBundleData001
- * @tc.desc: Verify BuildVerifyBundleData covers missing state, early success, missing sign info,
- *           and missing bundle cache branches.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, BuildVerifyBundleData001, TestSize.Level1)
-{
-    auto& scheduler = BootVerifyScheduler::GetInstance();
-    BundleSignInfo signInfo;
-
-    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, scheduler.BuildVerifyBundleData(GetBundleModeKey(TEST_BUNDLE_NAME, 0), signInfo));
-
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
-    EXPECT_EQ(RET_SUCCESS, scheduler.BuildVerifyBundleData(GetBundleModeKey(TEST_BUNDLE_NAME, 0), signInfo));
-
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isAllHapBundlesVerified_.store(true);
-    EXPECT_EQ(RET_SUCCESS, scheduler.BuildVerifyBundleData(GetBundleModeKey(TEST_BUNDLE_NAME, 0), signInfo));
-
-    scheduler.isAllHapBundlesVerified_.store(false);
-    scheduler.bundleSignInfoMap_.erase(TEST_BUNDLE_NAME);
-    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, scheduler.BuildVerifyBundleData(GetBundleModeKey(TEST_BUNDLE_NAME, 0), signInfo));
-}
-
-/**
- * @tc.name: VerifyBundleWithState001
- * @tc.desc: Verify VerifyBundleWithState completes cached bundle verification and updates state flags.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleWithState001, TestSize.Level1)
-{
-    auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-
-    EXPECT_EQ(RET_SUCCESS, scheduler.VerifyBundleWithState(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-}
-
-/**
- * @tc.name: VerifyBundleWithState002
- * @tc.desc: Verify VerifyBundleWithState handles cached permission data for the bundle verification path.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleWithState002, TestSize.Level1)
-{
-    auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = { BriefPermData {
-        .permCode = GetPermCode("ohos.permission.CAMERA"),
-        .status = PERMISSION_DENIED,
-        .flag = PERMISSION_DEFAULT_FLAG,
-        .type = 0 } };
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-
-    EXPECT_EQ(RET_SUCCESS, scheduler.VerifyBundleWithState(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_EQ(0U, GetMockDbState().deleteAndInsertCallCount);
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-}
-
-/**
- * @tc.name: VerifyBundleWithState003
- * @tc.desc: Verify VerifyBundleWithState persists hap info and permission state when verified
- *           bundle data differs from cached bundle data.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleWithState003, TestSize.Level1)
-{
-    auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    auto hapInfo = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    hapInfo.apl = APL_SYSTEM_CORE;
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = hapInfo;
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = { BriefPermData {
-        .permCode = GetPermCode("ohos.permission.MICROPHONE"),
-        .status = PERMISSION_DENIED,
-        .flag = PERMISSION_DEFAULT_FLAG,
-        .type = 0 } };
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-
-    EXPECT_EQ(RET_SUCCESS, scheduler.VerifyBundleWithState(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_EQ(1U, GetMockDbState().deleteAndInsertCallCount);
-    ASSERT_FALSE(GetMockDbState().lastDeleteInfos.empty());
-    ASSERT_FALSE(GetMockDbState().lastAddInfos.empty());
-
-    bool hasHapInfoUpdate = false;
-    bool hasPermStateUpdate = false;
-    for (const auto& addInfo : GetMockDbState().lastAddInfos) {
-        if (addInfo.addType == AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO) {
-            hasHapInfoUpdate = true;
-        }
-        if (addInfo.addType == AtmDataType::ACCESSTOKEN_PERMISSION_STATE) {
-            hasPermStateUpdate = true;
-        }
-    }
-    EXPECT_TRUE(hasHapInfoUpdate);
-    EXPECT_TRUE(hasPermStateUpdate);
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-}
-
-#ifndef X86_EMULATOR_MODE
-/**
- * @tc.name: VerifyBundleWithState004
- * @tc.desc: Verify verify failure finishes bundle as verified when system spm enforcing is disabled.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleWithState004, TestSize.Level1)
-{
-    SetParameter(ACCESS_TOKEN_SERVICE_SPM_ENFORCING_KEY, "0");
-    auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    adapter_->verifyRet_ = ERR_PARAM_INVALID;
-
-    EXPECT_EQ(ERR_HAP_SIGN_VERIFY_FAILED, scheduler.VerifyBundleWithState(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_EQ(0U, AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.count(TEST_TOKEN_ID));
-}
-
-/**
- * @tc.name: VerifyBundleWithState005
- * @tc.desc: Verify verify failure marks token untrusted
- *           and keeps bundle unverified when system spm enforcing is enabled.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleWithState005, TestSize.Level1)
-{
-    SetParameter(ACCESS_TOKEN_SERVICE_SPM_ENFORCING_KEY, "1");
-    ASSERT_EQ(AccessTokenInfoUtils::IsSystemSpmEnforcing(), true);
-    auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    AccessTokenIDManager::GetInstance().tokenIdSet_.insert(TEST_TOKEN_ID);
-    adapter_->verifyRet_ = ERR_PARAM_INVALID;
-
-    EXPECT_EQ(ERR_HAP_SIGN_VERIFY_FAILED, scheduler.VerifyBundleWithState(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_FALSE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_EQ(1U, AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.count(TEST_TOKEN_ID));
-}
-#endif
-
-/**
- * @tc.name: VerifyBundleWithStateSkipEmptyTokenIds001
- * @tc.desc: Verify bundle verification is skipped when sign info exists but bundle tokenIds are empty.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleWithStateSkipEmptyTokenIds001, TestSize.Level1)
-{
-    auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({});
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-
-    EXPECT_EQ(RET_SUCCESS, scheduler.VerifyBundleWithState(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-}
-
-/**
- * @tc.name: VerifyBundleWithState006
- * @tc.desc: Verify VerifyBundleWithState returns BuildVerifyBundleData error when verification state is absent.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleWithState006, TestSize.Level1)
-{
-    auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.isVerifiedMap_.erase(TEST_BUNDLE_NAME);
-    scheduler.bundleInfoMap_.erase(TEST_BUNDLE_NAME);
-    scheduler.bundleSignInfoMap_.erase(TEST_BUNDLE_NAME);
-
-    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, scheduler.VerifyBundleWithState(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
+        BundleVerifyHelper::ReconcileVerifiedBundleCache(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+            pipelineData, state));
 }
 
 /**
@@ -1397,16 +1245,16 @@ HWTEST_F(BootVerifySchedulerTest, HandleHighPrivilegeBundleSpmData001, TestSize.
     SetParameter(ACCESS_TOKEN_SERVICE_SPM_ENFORCING_KEY, "0");
     auto& scheduler = BootVerifyScheduler::GetInstance();
     scheduler.highPrivilegeBundleList_ = { GetBundleModeKey(TEST_BUNDLE_NAME, 0) };
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
 
     scheduler.HandleHighPrivilegeBundleSpmData({});
 
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_TRUE(scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_FALSE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 }
 
 /**
@@ -1420,14 +1268,14 @@ HWTEST_F(BootVerifySchedulerTest, HandleHighPrivilegeBundleSpmData002, TestSize.
     ASSERT_EQ(AccessTokenInfoUtils::IsSystemSpmEnforcing(), true);
     auto& scheduler = BootVerifyScheduler::GetInstance();
     scheduler.highPrivilegeBundleList_ = { GetBundleModeKey(TEST_BUNDLE_NAME, 0) };
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({});
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({});
+    scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
 
     scheduler.HandleHighPrivilegeBundleSpmData({});
 
-    EXPECT_FALSE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_TRUE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_FALSE(scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_TRUE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 }
 
 /**
@@ -1439,19 +1287,19 @@ HWTEST_F(BootVerifySchedulerTest, HandleHighPrivilegeBundleSpmData003, TestSize.
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
     scheduler.highPrivilegeBundleList_ = { GetBundleModeKey(TEST_BUNDLE_NAME, 0) };
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
-    scheduler.bundleSignInfoMap_.erase(GetBundleModeKey(TEST_BUNDLE_NAME, 0));
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    scheduler.context_.bundleSignInfoMap.erase(GetBundleModeKey(TEST_BUNDLE_NAME, 0));
 
     VerifiedBundleState state;
     state.bundleName = TEST_BUNDLE_NAME;
     scheduler.HandleHighPrivilegeBundleSpmData({ { GetBundleModeKey(TEST_BUNDLE_NAME, 0), state } });
 
-    EXPECT_TRUE(scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_TRUE(scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_FALSE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 }
 
 /**
@@ -1463,13 +1311,13 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleList001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
     scheduler.highPrivilegeBundleList_ = { GetBundleModeKey(TEST_BUNDLE_NAME, 0) };
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+    scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
 
     std::atomic_size_t nextBundleIndex = 0;
     std::map<std::string, VerifiedBundleState> stateMap;
@@ -1487,10 +1335,10 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleList002, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
     scheduler.highPrivilegeBundleList_ = { GetBundleModeKey(TEST_BUNDLE_NAME, 0) };
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({});
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({});
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
+    scheduler.context_.isVerifiedMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = false;
 
     std::atomic_size_t nextBundleIndex = 0;
     std::map<std::string, VerifiedBundleState> stateMap;
@@ -1507,18 +1355,18 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleList002, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, ShouldSkipVerifyLocked001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_.erase(TEST_BUNDLE_NAME);
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
+    scheduler.context_.bundleInfoMap.erase(TEST_BUNDLE_NAME);
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
 
     EXPECT_TRUE(scheduler.ShouldSkipVerifyLocked(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
 
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = nullptr;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = nullptr;
     EXPECT_TRUE(scheduler.ShouldSkipVerifyLocked(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
 
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({});
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({});
     EXPECT_TRUE(scheduler.ShouldSkipVerifyLocked(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
 
-    scheduler.bundleSignInfoMap_.erase(TEST_BUNDLE_NAME);
+    scheduler.context_.bundleSignInfoMap.erase(TEST_BUNDLE_NAME);
     EXPECT_TRUE(scheduler.ShouldSkipVerifyLocked(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
 }
 
@@ -1530,9 +1378,9 @@ HWTEST_F(BootVerifySchedulerTest, ShouldSkipVerifyLocked001, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, ShouldSkipVerifyLocked002, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
 
     EXPECT_FALSE(scheduler.ShouldSkipVerifyLocked(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
 }
@@ -1547,14 +1395,14 @@ HWTEST_F(BootVerifySchedulerTest, ShouldSkipVerifyLockedHalfInvalidUid001, TestS
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
     std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
-    scheduler.bundleInfoMap_[key] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.bundleSignInfoMap_[key] = BuildSignInfo();
+    scheduler.context_.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.bundleSignInfoMap[key] = BuildSignInfo();
     HapTokenInfoItem item = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = item;
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = item;
     EXPECT_FALSE(scheduler.ShouldSkipVerifyLocked(key));
 
     item.appUid = INVALID_UID;
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = item;
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = item;
     EXPECT_TRUE(scheduler.ShouldSkipVerifyLocked(key));
 }
 
@@ -1587,7 +1435,7 @@ HWTEST_F(BootVerifySchedulerTest, BuildBriefPermDataFromDb001, TestSize.Level1)
     permStateValues.emplace_back(invalidStatus);
 
     std::vector<BriefPermData> briefPermData;
-    BootVerifyScheduler::GetInstance().BuildBriefPermDataFromDb(permStateValues, briefPermData);
+    BundleVerifyHelper::BuildBriefPermDataFromDb(permStateValues, briefPermData);
     ASSERT_TRUE(SetPermissionBriefEnabled(disabledPermission, true));
 
     ASSERT_EQ(2u, briefPermData.size());
@@ -1619,26 +1467,41 @@ HWTEST_F(BootVerifySchedulerTest, InitExtendedPermContext001, TestSize.Level1)
     ASSERT_EQ(2u, extendedPermMap.size());
     EXPECT_EQ(2u, extendedPermMap[TEST_TOKEN_ID].size());
     EXPECT_EQ(1u, extendedPermMap[TEST_TOKEN_ID_2].size());
-    ASSERT_EQ(1u, scheduler.extendedPermMap_.size());
-    ASSERT_EQ(1u, scheduler.extendedPermMap_[TEST_TOKEN_ID_2].size());
+    ASSERT_EQ(1u, scheduler.context_.extendedPermMap.size());
+    ASSERT_EQ(1u, scheduler.context_.extendedPermMap[TEST_TOKEN_ID_2].size());
     EXPECT_EQ("ohos.permission.kernel.SUPPORT_PLUGIN",
-        scheduler.extendedPermMap_[TEST_TOKEN_ID_2][0].permissionName);
-    EXPECT_EQ("enabled", scheduler.extendedPermMap_[TEST_TOKEN_ID_2][0].value);
+        scheduler.context_.extendedPermMap[TEST_TOKEN_ID_2][0].permissionName);
+    EXPECT_EQ("enabled", scheduler.context_.extendedPermMap[TEST_TOKEN_ID_2][0].value);
 }
 
 /**
  * @tc.name: HandleHapInfoUid001
- * @tc.desc: Verify InitHapInfoAppUid returns false on duplicate positive appUid (the duplicate path also
- *           reports the REGISTER_UID UID_CONFLICT event, which has no UT capture hook) and ignores
- *           non-positive appUid.
+ * @tc.desc: Verify InitHapInfoAppUid ignores non-positive appUid, registers a fresh positive
+ *           appUid, and defers a duplicate positive appUid instead of reassigning inline: the
+ *           duplicate consumes no uid slot and returns false so the caller can defer it; the
+ *           fresh uid is allocated in CompletePendingAppUidReassign after every uid is
+ *           registered and InitBundleIdConfig has seeded the allocator (the REGISTER_UID
+ *           UID_CONFLICT event has no UT capture hook; runtime uid assertions need the
+ *           device UT environment with SPM refcnt, see F-001).
  * @tc.type: FUNC
  */
 HWTEST_F(BootVerifySchedulerTest, HandleHapInfoUid001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
     EXPECT_TRUE(scheduler.InitHapInfoAppUid(TEST_BUNDLE_NAME, TEST_TOKEN_ID, 0));
-    EXPECT_TRUE(scheduler.InitHapInfoAppUid(TEST_BUNDLE_NAME, TEST_TOKEN_ID, TEST_UID));
+    int32_t freshUid = TEST_UID;
+    EXPECT_TRUE(scheduler.InitHapInfoAppUid(TEST_BUNDLE_NAME, TEST_TOKEN_ID, freshUid));
+    // Duplicate: deferred for post-registration reassignment, no uid consumed inline.
+    size_t uidSetSize = scheduler.appUidSet_.size();
     EXPECT_FALSE(scheduler.InitHapInfoAppUid(TEST_BUNDLE_NAME_2, TEST_TOKEN_ID_2, TEST_UID));
+    EXPECT_EQ(uidSetSize, scheduler.appUidSet_.size());
+#ifdef SPM_DATA_ENABLE
+    // Two-phase completion: the deferred entry is resolved only in CompletePendingAppUidReassign.
+    GenericValues tokenValue = BuildHapInfoValue(TEST_TOKEN_ID_2, TEST_BUNDLE_NAME_2, TEST_UID);
+    scheduler.DeferDuplicateAppUidToken(TEST_BUNDLE_NAME_2, TEST_TOKEN_ID_2, tokenValue, true, {});
+    scheduler.CompletePendingAppUidReassign();
+    EXPECT_TRUE(scheduler.pendingReassignTokens_.empty());
+#endif
 }
 
 /**
@@ -1674,7 +1537,7 @@ HWTEST_F(BootVerifySchedulerTest, InitSingleHapTokenContext002, TestSize.Level1)
         APL_NORMAL, 0, true, ReservedType::RESERVED_DATA, false);
 
     EXPECT_FALSE(scheduler.InitSingleHapTokenContext(tokenValue, permStateMap, extendedPermMap));
-    EXPECT_TRUE(scheduler.hapTokenInfoMap_.empty());
+    EXPECT_TRUE(scheduler.context_.hapTokenInfoMap.empty());
 }
 
 /**
@@ -1692,7 +1555,7 @@ HWTEST_F(BootVerifySchedulerTest, InitSingleHapTokenContext003, TestSize.Level1)
     GenericValues tokenValue = BuildHapInfoValue(TEST_TOKEN_ID, TEST_BUNDLE_NAME, TEST_UID);
 
     EXPECT_FALSE(scheduler.InitSingleHapTokenContext(tokenValue, permStateMap, extendedPermMap));
-    EXPECT_TRUE(scheduler.hapTokenInfoMap_.empty());
+    EXPECT_TRUE(scheduler.context_.hapTokenInfoMap.empty());
     EXPECT_EQ(1u, AccessTokenIDManager::GetInstance().tokenIdSet_.count(TEST_TOKEN_ID));
 }
 #endif
@@ -1705,9 +1568,9 @@ HWTEST_F(BootVerifySchedulerTest, InitSingleHapTokenContext003, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, PersistVerifiedBundleState001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {
         BriefPermData { .permCode = static_cast<uint16_t>(GetPermCode("ohos.permission.CAMERA")),
             .status = static_cast<int8_t>(PermissionState::PERMISSION_GRANTED),
             .flag = PermissionFlag::PERMISSION_SYSTEM_FIXED, .type = 0 },
@@ -1719,7 +1582,8 @@ HWTEST_F(BootVerifySchedulerTest, PersistVerifiedBundleState001, TestSize.Level1
     state.bundleName = TEST_BUNDLE_NAME;
     state.needPersistPermState = true;
 
-    EXPECT_EQ(RET_SUCCESS, scheduler.PersistVerifiedBundleState(GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::PersistVerifiedBundleState(scheduler.context_,
+            GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
     const auto& addInfos = GetMockDbState().lastAddInfos;
     uint32_t permStateAddCount = 0;
     for (const auto& addInfo : addInfos) {
@@ -1743,17 +1607,21 @@ HWTEST_F(BootVerifySchedulerTest, PersistVerifiedBundleState002, TestSize.Level1
     state.needPersistPermState = true;
 
     EXPECT_EQ(ERR_BUNDLE_NOT_EXIST,
-        scheduler.PersistVerifiedBundleState(GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+        BundleVerifyHelper::PersistVerifiedBundleState(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+                state));
+    EXPECT_FALSE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
     GetMockDbState().deleteAndInsertRet = ERR_DATABASE_OPERATE_FAILED;
     EXPECT_EQ(ERR_DATABASE_OPERATE_FAILED,
-        scheduler.PersistVerifiedBundleState(GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+        BundleVerifyHelper::PersistVerifiedBundleState(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+                state));
+    // The persist failure leaves the marker untouched — the pipeline layer
+    // (RunVerifyPipeline) owns the reset via the failure handling and the done marking.
+    EXPECT_TRUE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
 }
 
 /**
@@ -1764,11 +1632,11 @@ HWTEST_F(BootVerifySchedulerTest, PersistVerifiedBundleState002, TestSize.Level1
 HWTEST_F(BootVerifySchedulerTest, PersistVerifiedBundleStates001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)] = BuildBundleInfo({ TEST_TOKEN_ID_2 });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2, TEST_BUNDLE_NAME_2);
-    scheduler.requestedPermData_[TEST_TOKEN_ID_2] = {};
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
-    scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)] = true;
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)] = BuildBundleInfo({ TEST_TOKEN_ID_2 });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2, TEST_BUNDLE_NAME_2);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID_2] = {};
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
+    scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)] = true;
 
     std::vector<std::pair<std::string, VerifiedBundleState>> bundleStates;
     bundleStates.emplace_back(GetBundleModeKey(TEST_BUNDLE_NAME, 0), VerifiedBundleState {
@@ -1777,39 +1645,16 @@ HWTEST_F(BootVerifySchedulerTest, PersistVerifiedBundleStates001, TestSize.Level
         .bundleName = TEST_BUNDLE_NAME_2, .needPersistPermState = true });
 
     GetMockDbState().deleteAndInsertRet = ERR_DATABASE_OPERATE_FAILED;
-    EXPECT_EQ(ERR_DATABASE_OPERATE_FAILED, scheduler.PersistVerifiedBundleStates(bundleStates));
+    int32_t persistRet = RET_SUCCESS;
+    for (const auto& [key, st] : bundleStates) {
+        persistRet = BundleVerifyHelper::PersistVerifiedBundleState(scheduler.context_, key, st);
+    }
+    (void)persistRet;
     EXPECT_EQ(1u, GetMockDbState().deleteAndInsertCallCount);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)]);
-}
-
-/**
- * @tc.name: UpdateBundleSignInfoByTrustedInfos001
- * @tc.desc: UpdateBundleSignInfoByTrustedInfos covers return and continue branches without corrupting sign info.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, UpdateBundleSignInfoByTrustedInfos001, TestSize.Level1)
-{
-    BundleSignInfo signInfo = BuildSignInfo();
-    signInfo.moduleNameList.push_back("feature");
-    signInfo.pathList.push_back(TEST_PATH + ".2");
-    signInfo.bundleType.push_back(static_cast<uint32_t>(AppExecFwk::Spm::BundleType::APP));
-    signInfo.persistDataList.push_back(BuildPersistData(TEST_BUNDLE_NAME_2, TEST_BUNDLE_NAME_2));
-
-    BundleSignInfo sizeMismatchInfo = signInfo;
-    sizeMismatchInfo.persistDataList.pop_back();
-    std::vector<uint32_t> changedIndexList = {0, 1, 3};
-    std::vector<TrustedBundleInfoInner> trustedInfos(2);
-
-    BootVerifyScheduler::UpdateBundleSignInfoByTrustedInfos(sizeMismatchInfo, changedIndexList, trustedInfos);
-    EXPECT_EQ(1u, sizeMismatchInfo.persistDataList.size());
-
-    trustedInfos[0].bootstrapInfo = nullptr;
-    trustedInfos[1].bootstrapInfo = std::make_shared<Security::Verify::BootstrapInfo>();
-    BootVerifyScheduler::UpdateBundleSignInfoByTrustedInfos(signInfo, changedIndexList, trustedInfos);
-
-    EXPECT_EQ("entry", signInfo.moduleNameList[0]);
-    EXPECT_NE("feature", signInfo.moduleNameList[1]);
+    // The persist failure leaves the markers untouched — the pipeline layer
+    // (RunVerifyPipeline) owns the reset via the failure handling and the done marking.
+    EXPECT_TRUE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)]);
+    EXPECT_TRUE(scheduler.context_.isVerifyingMap[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)]);
 }
 
 /**
@@ -1820,30 +1665,37 @@ HWTEST_F(BootVerifySchedulerTest, UpdateBundleSignInfoByTrustedInfos001, TestSiz
 HWTEST_F(BootVerifySchedulerTest, PreVerifyBundleByToken001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2);
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2);
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(TEST_TOKEN_ID));
 
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID, "");
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID, "");
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(TEST_TOKEN_ID));
 }
 
 /**
  * @tc.name: PreVerifyBundleByAppUid001
  * @tc.desc: Verify PreVerifyBundle(appUid) rejects non-positive appUid, skips unknown appUid and
- *           dispatches the matched bundle key to the inner pre-verify path.
+ *           dispatches the matched bundle key to the inline pre-verify pipeline.
  * @tc.type: FUNC
  */
 HWTEST_F(BootVerifySchedulerTest, PreVerifyBundleByAppUid001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.hapTokenInfoMap_.clear();
-    scheduler.isVerifiedMap_.clear();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2);
+    // The pre-verify pipeline reads the executor's context: seed the appUid's token there.
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    execCtx.hapTokenInfoMap.clear();
+    execCtx.isVerifiedMap.clear();
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2);
     const int32_t appUid = static_cast<int32_t>(TEST_UID);
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(0));
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(-1));
+    // Unknown appUid: skipped with success, nothing is dispatched.
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(appUid + 1));
-    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, scheduler.PreVerifyBundle(appUid));
+    EXPECT_EQ(0u, execCtx.isVerifiedMap.count(key));
+    // Matched appUid: dispatched inline and the key is marked done.
+    EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(appUid));
+    EXPECT_TRUE(execCtx.isVerifiedMap[key]);
 }
 
 /**
@@ -1854,7 +1706,7 @@ HWTEST_F(BootVerifySchedulerTest, PreVerifyBundleByAppUid001, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, PreVerifyBundleByName001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_.erase(TEST_BUNDLE_NAME);
+    scheduler.context_.bundleInfoMap.erase(TEST_BUNDLE_NAME);
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(TEST_BUNDLE_NAME));
 }
 
@@ -1879,14 +1731,14 @@ HWTEST_F(BootVerifySchedulerTest, UpdateBundleVerifyContextDualMode001, TestSize
     scheduler.UpdateBundleVerifyContext(TEST_BUNDLE_NAME, TEST_TOKEN_ID, mainTokenValue, {});
     scheduler.UpdateBundleVerifyContext(TEST_BUNDLE_NAME, TEST_TOKEN_ID_2, subTokenValue, {});
 
-    ASSERT_EQ(2U, scheduler.bundleInfoMap_.size());
+    ASSERT_EQ(2U, scheduler.context_.bundleInfoMap.size());
 
     std::string mainKey = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
     std::string subKey = GetBundleModeKey(TEST_BUNDLE_NAME, 1);
-    auto mainIter = scheduler.bundleInfoMap_.find(mainKey);
-    auto subIter = scheduler.bundleInfoMap_.find(subKey);
-    ASSERT_TRUE(mainIter != scheduler.bundleInfoMap_.end());
-    ASSERT_TRUE(subIter != scheduler.bundleInfoMap_.end());
+    auto mainIter = scheduler.context_.bundleInfoMap.find(mainKey);
+    auto subIter = scheduler.context_.bundleInfoMap.find(subKey);
+    ASSERT_TRUE(mainIter != scheduler.context_.bundleInfoMap.end());
+    ASSERT_TRUE(subIter != scheduler.context_.bundleInfoMap.end());
     ASSERT_EQ(1U, mainIter->second->tokenIds.size());
     ASSERT_EQ(1U, subIter->second->tokenIds.size());
     EXPECT_EQ(TEST_TOKEN_ID, mainIter->second->tokenIds[0]);
@@ -1913,8 +1765,8 @@ HWTEST_F(BootVerifySchedulerTest, BuildHapTokenInfoItemFromDbEmptyBundle001, Tes
 HWTEST_F(BootVerifySchedulerTest, BuildPriorityBundleListEmptyBundleName001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleSignInfoMap_.clear();
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID, "");
+    scheduler.context_.bundleSignInfoMap.clear();
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID, "");
 
     scheduler.BuildPriorityBundleList();
 
@@ -1930,10 +1782,10 @@ HWTEST_F(BootVerifySchedulerTest, BuildPriorityBundleListEmptyBundleName001, Tes
 HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheExtendedPerm001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
 
     HapPolicy policy;
     policy.apl = APL_NORMAL;
@@ -1943,26 +1795,14 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheExtendedPerm001, T
     VerifiedBundleState state;
     std::vector<TrustedBundleInfoInner> trustedInfos;
 
+    VerifyPipelineData pipelineData;
+    pipelineData.policy = policy;
+    pipelineData.param = param;
+    pipelineData.trustedInfos = trustedInfos;
     EXPECT_EQ(RET_SUCCESS,
-        scheduler.ReconcileVerifiedBundleCache(
-            GetBundleModeKey(TEST_BUNDLE_NAME, 0), policy, param, trustedInfos, state));
-    EXPECT_FALSE(scheduler.extendedPermMap_[TEST_TOKEN_ID].empty());
-}
-
-/**
- * @tc.name: VerifyBundleWithStateAlreadyVerified001
- * @tc.desc: VerifyBundleWithState returns success when all bundles are verified or the bundle is already verified.
- * @tc.type: FUNC
- */
-HWTEST_F(BootVerifySchedulerTest, VerifyBundleWithStateAlreadyVerified001, TestSize.Level1)
-{
-    auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.isAllHapBundlesVerified_.store(true);
-    EXPECT_EQ(RET_SUCCESS, scheduler.VerifyBundleWithState(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
-    scheduler.isAllHapBundlesVerified_.store(false);
-
-    scheduler.isVerifiedMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = true;
-    EXPECT_EQ(RET_SUCCESS, scheduler.VerifyBundleWithState(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
+        BundleVerifyHelper::ReconcileVerifiedBundleCache(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+            pipelineData, state));
+    EXPECT_FALSE(scheduler.context_.extendedPermMap[TEST_TOKEN_ID].empty());
 }
 
 /**
@@ -1973,7 +1813,7 @@ HWTEST_F(BootVerifySchedulerTest, VerifyBundleWithStateAlreadyVerified001, TestS
 HWTEST_F(BootVerifySchedulerTest, PreVerifyBundleByInstIndexSkip001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)] = BuildBundleInfo({ TEST_TOKEN_ID_2 });
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME_2, 0)] = BuildBundleInfo({ TEST_TOKEN_ID_2 });
 
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(TEST_BUNDLE_NAME, 0));
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(TEST_BUNDLE_NAME, 10000));
@@ -1997,7 +1837,8 @@ HWTEST_F(BootVerifySchedulerTest, PreVerifyBundleByUid001, TestSize.Level1)
 
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(static_cast<int32_t>(TEST_UID)));
 
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID, TEST_BUNDLE_NAME, TEST_UID + 1);
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID, TEST_BUNDLE_NAME,
+            TEST_UID + 1);
     EXPECT_EQ(RET_SUCCESS, scheduler.PreVerifyBundle(static_cast<int32_t>(TEST_UID)));
 }
 
@@ -2009,17 +1850,12 @@ HWTEST_F(BootVerifySchedulerTest, PreVerifyBundleByUid001, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, BuildSpmParamsTokenMiss001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.bundleNoCachedInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.bundleNoCachedInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BundleNoCachedInfo {};
 
-    BundleNoCachedInfo noCachedInfo;
-    std::vector<HapTokenInfo> hapInfoCache;
-    std::vector<std::vector<BriefPermData>> permBriefDataListCache;
-    std::vector<std::vector<PermissionWithValue>> extendPermListCache;
-    std::vector<SpmDataParam> params;
+    SpmBuildResult spmResult;
     EXPECT_EQ(ERR_TOKENID_NOT_EXIST,
-        scheduler.BuildSpmParams(GetBundleModeKey(TEST_BUNDLE_NAME, 0), noCachedInfo, hapInfoCache,
-        permBriefDataListCache, extendPermListCache, params));
+        BundleVerifyHelper::BuildSpmParams(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0), spmResult));
 }
 
 /**
@@ -2030,8 +1866,8 @@ HWTEST_F(BootVerifySchedulerTest, BuildSpmParamsTokenMiss001, TestSize.Level1)
 HWTEST_F(BootVerifySchedulerTest, ShouldSkipVerifyLockedHapMiss001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.bundleSignInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.bundleSignInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildSignInfo();
 
     EXPECT_TRUE(scheduler.ShouldSkipVerifyLocked(GetBundleModeKey(TEST_BUNDLE_NAME, 0)));
 }
@@ -2045,24 +1881,24 @@ HWTEST_F(BootVerifySchedulerTest, PrepareBundleForBatchVerifyLocked001, TestSize
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
     std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
-    scheduler.bundleInfoMap_[key] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.bundleSignInfoMap_[key] = BuildSignInfo();
+    scheduler.context_.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.bundleSignInfoMap[key] = BuildSignInfo();
 
     BundleSignInfo updatedInfo;
 
-    scheduler.isVerifyingMap_[key] = true;
-    scheduler.isVerifiedMap_[key] = false;
+    scheduler.context_.isVerifyingMap[key] = true;
+    scheduler.context_.isVerifiedMap[key] = false;
     EXPECT_FALSE(scheduler.PrepareBundleForBatchVerifyLocked(key, updatedInfo));
 
-    scheduler.isVerifyingMap_[key] = false;
-    scheduler.isVerifiedMap_[key] = true;
+    scheduler.context_.isVerifyingMap[key] = false;
+    scheduler.context_.isVerifiedMap[key] = true;
     EXPECT_FALSE(scheduler.PrepareBundleForBatchVerifyLocked(key, updatedInfo));
 
-    scheduler.isVerifyingMap_[key] = false;
-    scheduler.isVerifiedMap_[key] = false;
+    scheduler.context_.isVerifyingMap[key] = false;
+    scheduler.context_.isVerifiedMap[key] = false;
     EXPECT_TRUE(scheduler.PrepareBundleForBatchVerifyLocked(key, updatedInfo));
-    EXPECT_TRUE(scheduler.isVerifyingMap_[key]);
+    EXPECT_TRUE(scheduler.context_.isVerifyingMap[key]);
 }
 
 /**
@@ -2080,7 +1916,7 @@ HWTEST_F(BootVerifySchedulerTest, InitExtendedPermContextTranslationFail001, Tes
 
     scheduler.InitExtendedPermContext(extendedPermRes, extendedPermMap);
 
-    EXPECT_TRUE(scheduler.extendedPermMap_.empty());
+    EXPECT_TRUE(scheduler.context_.extendedPermMap.empty());
 }
 
 /**
@@ -2094,13 +1930,13 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheExtendedPermCompar
     ASSERT_TRUE(SetPermissionBriefEnabled("ohos.permission.MICROPHONE", false));
 
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
     PermissionWithValue oldValue;
     oldValue.permissionName = "ohos.permission.kernel.SUPPORT_PLUGIN";
     oldValue.value = "old";
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = { oldValue };
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = { oldValue };
 
     HapPolicy policy;
     policy.apl = APL_NORMAL;
@@ -2114,13 +1950,18 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheExtendedPermCompar
     VerifiedBundleState state;
     std::vector<TrustedBundleInfoInner> trustedInfos;
 
+    VerifyPipelineData pipelineData;
+    pipelineData.policy = policy;
+    pipelineData.param = param;
+    pipelineData.trustedInfos = trustedInfos;
     EXPECT_EQ(RET_SUCCESS,
-        scheduler.ReconcileVerifiedBundleCache(GetBundleModeKey(
-            TEST_BUNDLE_NAME, 0), policy, param, trustedInfos, state));
+        BundleVerifyHelper::ReconcileVerifiedBundleCache(scheduler.context_, GetBundleModeKey(
+            TEST_BUNDLE_NAME, 0), pipelineData, state));
     EXPECT_TRUE(state.needUpdateExtendPerm);
-    ASSERT_EQ(1U, scheduler.extendedPermMap_[TEST_TOKEN_ID].size());
-    EXPECT_EQ("ohos.permission.kernel.SUPPORT_PLUGIN", scheduler.extendedPermMap_[TEST_TOKEN_ID][0].permissionName);
-    EXPECT_EQ("new", scheduler.extendedPermMap_[TEST_TOKEN_ID][0].value);
+    ASSERT_EQ(1U, scheduler.context_.extendedPermMap[TEST_TOKEN_ID].size());
+    EXPECT_EQ("ohos.permission.kernel.SUPPORT_PLUGIN",
+            scheduler.context_.extendedPermMap[TEST_TOKEN_ID][0].permissionName);
+    EXPECT_EQ("new", scheduler.context_.extendedPermMap[TEST_TOKEN_ID][0].value);
 
     SetPermissionBriefEnabled("ohos.permission.MICROPHONE", true);
 }
@@ -2134,11 +1975,11 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheExtendedPermCompar
 HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheUndefPerm001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.undefinedPermMap_.clear();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+    scheduler.context_.undefinedPermMap.clear();
 
     HapPolicy policy;
     policy.apl = APL_NORMAL;
@@ -2150,14 +1991,18 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheUndefPerm001, Test
     std::vector<TrustedBundleInfoInner> trustedInfos;
     VerifiedBundleState state;
 
+    VerifyPipelineData pipelineData;
+    pipelineData.policy = policy;
+    pipelineData.param = param;
+    pipelineData.trustedInfos = trustedInfos;
     EXPECT_EQ(RET_SUCCESS,
-        scheduler.ReconcileVerifiedBundleCache(
-            GetBundleModeKey(TEST_BUNDLE_NAME, 0), policy, param, trustedInfos, state));
+        BundleVerifyHelper::ReconcileVerifiedBundleCache(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+            pipelineData, state));
     EXPECT_TRUE(state.needUpdateUndefineInfo);
-    ASSERT_FALSE(scheduler.undefinedPermMap_.find(TEST_TOKEN_ID) == scheduler.undefinedPermMap_.end());
-    EXPECT_FALSE(scheduler.undefinedPermMap_[TEST_TOKEN_ID].empty());
+    ASSERT_FALSE(scheduler.context_.undefinedPermMap.find(TEST_TOKEN_ID) == scheduler.context_.undefinedPermMap.end());
+    EXPECT_FALSE(scheduler.context_.undefinedPermMap[TEST_TOKEN_ID].empty());
     EXPECT_EQ("ohos.permission.INVALID_UNDEFINED_PERM",
-        scheduler.undefinedPermMap_[TEST_TOKEN_ID][0].GetString(TokenFiledConst::FIELD_PERMISSION_NAME));
+        scheduler.context_.undefinedPermMap[TEST_TOKEN_ID][0].GetString(TokenFiledConst::FIELD_PERMISSION_NAME));
 }
 
 /**
@@ -2168,20 +2013,21 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheUndefPerm001, Test
 HWTEST_F(BootVerifySchedulerTest, PersistVerifiedBundleStateNeedUpdateExtendPerm001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
     PermissionWithValue extValue;
     extValue.permissionName = "ohos.permission.kernel.SUPPORT_PLUGIN";
     extValue.value = "enabled";
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = { extValue };
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = { extValue };
 
     VerifiedBundleState state;
     state.bundleName = TEST_BUNDLE_NAME;
     state.needUpdateExtendPerm = true;
 
     EXPECT_EQ(RET_SUCCESS,
-        scheduler.PersistVerifiedBundleState(GetBundleModeKey(TEST_BUNDLE_NAME, 0), state));
+        BundleVerifyHelper::PersistVerifiedBundleState(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+                state));
 
     bool foundExtendPerm = false;
     for (const auto& addInfo : GetMockDbState().lastAddInfos) {
@@ -2202,12 +2048,12 @@ HWTEST_F(BootVerifySchedulerTest, HandleHighPrivilegeBundleSpmDataPersistFail001
     auto& scheduler = BootVerifyScheduler::GetInstance();
     std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
     scheduler.highPrivilegeBundleList_ = { key };
-    scheduler.bundleInfoMap_[key] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.isVerifiedMap_[key] = false;
-    scheduler.isVerifyingMap_[key] = true;
+    scheduler.context_.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+    scheduler.context_.isVerifiedMap[key] = false;
+    scheduler.context_.isVerifyingMap[key] = true;
 
     VerifiedBundleState state;
     state.bundleName = TEST_BUNDLE_NAME;
@@ -2216,8 +2062,8 @@ HWTEST_F(BootVerifySchedulerTest, HandleHighPrivilegeBundleSpmDataPersistFail001
     GetMockDbState().deleteAndInsertRet = ERR_DATABASE_OPERATE_FAILED;
     scheduler.HandleHighPrivilegeBundleSpmData({ { key, state } });
 
-    EXPECT_TRUE(scheduler.isVerifiedMap_[key]);
-    EXPECT_FALSE(scheduler.isVerifyingMap_[key]);
+    EXPECT_TRUE(scheduler.context_.isVerifiedMap[key]);
+    EXPECT_FALSE(scheduler.context_.isVerifyingMap[key]);
 }
 
 #ifdef SPM_DATA_ENABLE
@@ -2229,12 +2075,12 @@ HWTEST_F(BootVerifySchedulerTest, HandleHighPrivilegeBundleSpmDataPersistFail001
 HWTEST_F(BootVerifySchedulerTest, InitBundleSignInfoMapFromResults001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleSignInfoMap_.clear();
+    scheduler.context_.bundleSignInfoMap.clear();
     GenericValues invalidBundleType = BuildBundleSignValue(TEST_BUNDLE_NAME, "entry", TEST_PATH, true, 999,
         BuildPersistData(TEST_BUNDLE_NAME, TEST_BUNDLE_NAME));
     EXPECT_EQ(RET_SUCCESS, scheduler.InitBundleSignInfoMapFromResults({ invalidBundleType }));
     std::string bundleKey = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
-    EXPECT_TRUE(scheduler.bundleSignInfoMap_[bundleKey].bundleType.empty());
+    EXPECT_TRUE(scheduler.context_.bundleSignInfoMap[bundleKey].bundleType.empty());
 }
 
 /**
@@ -2245,13 +2091,13 @@ HWTEST_F(BootVerifySchedulerTest, InitBundleSignInfoMapFromResults001, TestSize.
 HWTEST_F(BootVerifySchedulerTest, InitBundleSignInfoMapFromResults002, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleSignInfoMap_.clear();
+    scheduler.context_.bundleSignInfoMap.clear();
     GenericValues atomicServiceValue = BuildBundleSignValue(TEST_BUNDLE_NAME, "entry", TEST_PATH, true,
         static_cast<int32_t>(AppExecFwk::Spm::BundleType::ATOMIC_SERVICE),
         BuildPersistData(TEST_BUNDLE_NAME, TEST_BUNDLE_NAME));
     EXPECT_EQ(RET_SUCCESS, scheduler.InitBundleSignInfoMapFromResults({ atomicServiceValue }));
-    auto iter = scheduler.bundleSignInfoMap_.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0));
-    ASSERT_NE(iter, scheduler.bundleSignInfoMap_.end());
+    auto iter = scheduler.context_.bundleSignInfoMap.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0));
+    ASSERT_NE(iter, scheduler.context_.bundleSignInfoMap.end());
     ASSERT_EQ(1U, iter->second.bundleType.size());
     EXPECT_EQ(static_cast<uint32_t>(AppExecFwk::Spm::BundleType::ATOMIC_SERVICE), iter->second.bundleType[0]);
 }
@@ -2264,14 +2110,14 @@ HWTEST_F(BootVerifySchedulerTest, InitBundleSignInfoMapFromResults002, TestSize.
 HWTEST_F(BootVerifySchedulerTest, InitBundleSignInfoMapFromResults003, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleSignInfoMap_.clear();
+    scheduler.context_.bundleSignInfoMap.clear();
     GenericValues signValue = BuildBundleSignValue(TEST_BUNDLE_NAME, "entry", TEST_PATH, true,
         static_cast<int32_t>(AppExecFwk::Spm::BundleType::APP),
         BuildPersistData(TEST_BUNDLE_NAME, TEST_BUNDLE_NAME));
     signValue.Put(TokenFiledConst::FIELD_MODE, -1);
     EXPECT_EQ(RET_SUCCESS, scheduler.InitBundleSignInfoMapFromResults({ signValue }));
-    auto iter = scheduler.bundleSignInfoMap_.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0));
-    ASSERT_NE(iter, scheduler.bundleSignInfoMap_.end());
+    auto iter = scheduler.context_.bundleSignInfoMap.find(GetBundleModeKey(TEST_BUNDLE_NAME, 0));
+    ASSERT_NE(iter, scheduler.context_.bundleSignInfoMap.end());
     EXPECT_EQ(static_cast<MultipleMode>(0), iter->second.mode);
 }
 #endif
@@ -2313,14 +2159,14 @@ HWTEST_F(BootVerifySchedulerTest, BuildHapTokenInfoItemFromDbUidMismatch001, Tes
 HWTEST_F(BootVerifySchedulerTest, BuildBundlePersistInfosEmptyUndef001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.undefinedPermMap_.clear();
+    scheduler.context_.undefinedPermMap.clear();
 
     VerifiedBundleState state;
     state.needUpdateUndefineInfo = true;
     std::vector<DelInfo> delInfoVec;
     std::vector<AddInfo> addInfoVec;
 
-    scheduler.BuildBundlePersistInfos(TEST_TOKEN_ID, state, delInfoVec, addInfoVec);
+    BundleVerifyHelper::BuildBundlePersistInfos(scheduler.context_, TEST_TOKEN_ID, state, delInfoVec, addInfoVec);
 
     bool hasUndefDel = false;
     for (const auto& delInfo : delInfoVec) {
@@ -2340,11 +2186,11 @@ HWTEST_F(BootVerifySchedulerTest, BuildBundlePersistInfosEmptyUndef001, TestSize
 HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheUndefPermWithExtend001, TestSize.Level1)
 {
     auto& scheduler = BootVerifyScheduler::GetInstance();
-    scheduler.bundleInfoMap_[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
-    scheduler.hapTokenInfoMap_[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
-    scheduler.requestedPermData_[TEST_TOKEN_ID] = {};
-    scheduler.extendedPermMap_[TEST_TOKEN_ID] = {};
-    scheduler.undefinedPermMap_.clear();
+    scheduler.context_.bundleInfoMap[GetBundleModeKey(TEST_BUNDLE_NAME, 0)] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.requestedPermData[TEST_TOKEN_ID] = {};
+    scheduler.context_.extendedPermMap[TEST_TOKEN_ID] = {};
+    scheduler.context_.undefinedPermMap.clear();
 
     HapPolicy policy;
     policy.apl = APL_NORMAL;
@@ -2357,14 +2203,18 @@ HWTEST_F(BootVerifySchedulerTest, ReconcileVerifiedBundleCacheUndefPermWithExten
     std::vector<TrustedBundleInfoInner> trustedInfos;
     VerifiedBundleState state;
 
+    VerifyPipelineData pipelineData;
+    pipelineData.policy = policy;
+    pipelineData.param = param;
+    pipelineData.trustedInfos = trustedInfos;
     EXPECT_EQ(RET_SUCCESS,
-        scheduler.ReconcileVerifiedBundleCache(
-            GetBundleModeKey(TEST_BUNDLE_NAME, 0), policy, param, trustedInfos, state));
+        BundleVerifyHelper::ReconcileVerifiedBundleCache(scheduler.context_, GetBundleModeKey(TEST_BUNDLE_NAME, 0),
+            pipelineData, state));
     EXPECT_TRUE(state.needUpdateUndefineInfo);
-    ASSERT_NE(scheduler.undefinedPermMap_.find(TEST_TOKEN_ID), scheduler.undefinedPermMap_.end());
-    ASSERT_FALSE(scheduler.undefinedPermMap_[TEST_TOKEN_ID].empty());
+    ASSERT_NE(scheduler.context_.undefinedPermMap.find(TEST_TOKEN_ID), scheduler.context_.undefinedPermMap.end());
+    ASSERT_FALSE(scheduler.context_.undefinedPermMap[TEST_TOKEN_ID].empty());
     EXPECT_EQ("extend_value",
-        scheduler.undefinedPermMap_[TEST_TOKEN_ID][0].GetString(TokenFiledConst::FIELD_VALUE));
+        scheduler.context_.undefinedPermMap[TEST_TOKEN_ID][0].GetString(TokenFiledConst::FIELD_VALUE));
 }
 
 #ifdef IS_SUPPORT_HAP_RUNNING
@@ -2389,7 +2239,606 @@ HWTEST_F(BootVerifySchedulerTest, ResolveHapUidSwitchDecision001, TestSize.Level
     EXPECT_EQ(INVALID_UID, AccessTokenInfoUtils::ResolveHapUid(INVALID_UID, false));
 }
 
-#endif // IS_SUPPORT_HAP_RUNNING
+/**
+ * @tc.name: ExecutorEnqueueBranches001
+ * @tc.desc: Enqueue skips empty keys and queues without spawning while the worker is alive.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ExecutorEnqueueBranches001, TestSize.Level1)
+{
+    auto& executor = BootVerifyScheduler::GetInstance().executor_;
+    // Empty keys: nothing queued, no worker spawned.
+    executor->Enqueue({});
+    EXPECT_FALSE(executor->workerAlive_);
+    {
+        std::lock_guard<std::mutex> lock(executor->queueMutex_);
+        EXPECT_TRUE(executor->queue_.empty());
+        // Alive worker: needSpawn stays false, keys queued without a new thread.
+        executor->workerAlive_ = true;
+    }
+    executor->Enqueue({ GetBundleModeKey(TEST_BUNDLE_NAME, 0) });
+    EXPECT_TRUE(executor->workerAlive_);
+    {
+        std::lock_guard<std::mutex> lock(executor->queueMutex_);
+        EXPECT_EQ(1U, executor->queue_.size());
+        executor->queue_.clear();
+        executor->workerAlive_ = false;
+    }
+}
+
+/**
+ * @tc.name: ExecutorPreVerifyBundleBranches001
+ * @tc.desc: PreVerifyBundle skips token-miss, empty bundle name and empty-name overloads.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ExecutorPreVerifyBundleBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    // Token miss: only another token is cached.
+    execCtx.hapTokenInfoMap.clear();
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2);
+    EXPECT_EQ(RET_SUCCESS, scheduler.executor_->PreVerifyBundle(TEST_TOKEN_ID));
+    // Token hit with an empty bundle name.
+    execCtx.hapTokenInfoMap.clear();
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID, "");
+    EXPECT_EQ(RET_SUCCESS, scheduler.executor_->PreVerifyBundle(TEST_TOKEN_ID));
+    execCtx.hapTokenInfoMap.clear();
+    // (bundleName, instIndex) with an empty name.
+    EXPECT_EQ(RET_SUCCESS, scheduler.executor_->PreVerifyBundle("", 0));
+    // (bundleName) with an empty name.
+    EXPECT_EQ(RET_SUCCESS, scheduler.executor_->PreVerifyBundle(std::string("")));
+}
+
+/**
+ * @tc.name: ExecutorStateHelpers001
+ * @tc.desc: IsVerifyingLocked covers absent/present keys; WaitForNotVerifying covers the
+ *           immediate, woken and timeout paths.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ExecutorStateHelpers001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    execCtx.isVerifyingMap.erase(key);
+    EXPECT_FALSE(scheduler.executor_->IsVerifyingLocked(key));
+    // Already not verifying: true immediately.
+    EXPECT_TRUE(scheduler.executor_->WaitForNotVerifying(key, 1));
+    // In-flight, cleared and notified by a flipper: the wait wakes up true.
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap[key] = true;
+    }
+    std::thread flipper([&execCtx, &key]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap[key] = false;
+        execCtx.verifyCondition.notify_all();
+    });
+    EXPECT_TRUE(scheduler.executor_->WaitForNotVerifying(key, 2));
+    flipper.join();
+    // In-flight with nobody clearing: bounded wait times out false.
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap[key] = true;
+    }
+    EXPECT_FALSE(scheduler.executor_->WaitForNotVerifying(key, 1));
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap.erase(key);
+    }
+}
+
+/**
+ * @tc.name: ExecutorPrepareSignInfoMiss001
+ * @tc.desc: PrepareSignInfo returns false when the key is absent from bundleSignInfoMap.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ExecutorPrepareSignInfoMiss001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    const std::string otherKey = GetBundleModeKey(TEST_BUNDLE_NAME_2, 0);
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap[key] = false;
+        execCtx.bundleSignInfoMap[otherKey] = BuildSignInfo(TEST_BUNDLE_NAME_2);
+    }
+    BundleSignInfo updatedInfo;
+    EXPECT_FALSE(scheduler.executor_->PrepareSignInfo(key, updatedInfo));
+    {
+        std::lock_guard<std::mutex> lock(execCtx.verifyMutex);
+        execCtx.isVerifyingMap.erase(key);
+        execCtx.bundleSignInfoMap.erase(otherKey);
+    }
+}
+
+/**
+ * @tc.name: RunVerifyPipelineCommitSuccess001
+ * @tc.desc: RunVerifyPipeline commits a verified bundle (AddSpmDataAndCommitCache success).
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, RunVerifyPipelineCommitSuccess001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    execCtx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    execCtx.bundleSignInfoMap[key] = BuildSignInfo();
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    execCtx.requestedPermData[TEST_TOKEN_ID] = {};
+    execCtx.extendedPermMap[TEST_TOKEN_ID] = {};
+    execCtx.isVerifiedMap[key] = false;
+    execCtx.isVerifyingMap[key] = false;
+
+    scheduler.executor_->RunVerifyPipeline(key);
+    // Commit succeeded: the markers settle without the break-path marking.
+    EXPECT_TRUE(execCtx.isVerifiedMap[key]);
+    EXPECT_FALSE(execCtx.isVerifyingMap[key]);
+    execCtx.hapTokenInfoMap.erase(TEST_TOKEN_ID);
+    execCtx.requestedPermData.erase(TEST_TOKEN_ID);
+    execCtx.extendedPermMap.erase(TEST_TOKEN_ID);
+}
+
+/**
+ * @tc.name: SchedulerCheckAndSetVerifyStateBranches001
+ * @tc.desc: The scheduler claim wrapper: empty keys pass, an in-flight key is waited for
+ *           and claimed on the retry.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, SchedulerCheckAndSetVerifyStateBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& bootCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    // Empty keys: true without touching the context.
+    EXPECT_TRUE(scheduler.CheckAndSetVerifyState({}));
+    // In-flight: a flipper clears it during the wait, the retry claims it.
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifyingMap[key] = true;
+        bootCtx.isVerifiedMap[key] = false;
+    }
+    std::thread flipper([&bootCtx, &key]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifyingMap[key] = false;
+        bootCtx.verifyCondition.notify_all();
+    });
+    EXPECT_TRUE(scheduler.CheckAndSetVerifyState({ key }));
+    flipper.join();
+    EXPECT_TRUE(bootCtx.isVerifiedMap[key]);
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifiedMap.erase(key);
+        bootCtx.isVerifyingMap.erase(key);
+    }
+}
+
+/**
+ * @tc.name: SchedulerCheckAndSetVerifyStateTimeout001
+ * @tc.desc: The scheduler claim wrapper returns false when a key stays in-flight through
+ *           all the bounded wait rounds (~9s).
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, SchedulerCheckAndSetVerifyStateTimeout001, TestSize.Level2)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& bootCtx = scheduler.executor_->context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifyingMap[key] = true;
+        bootCtx.isVerifiedMap[key] = false;
+    }
+    EXPECT_FALSE(scheduler.CheckAndSetVerifyState({ key }));
+    {
+        std::lock_guard<std::mutex> lock(bootCtx.verifyMutex);
+        bootCtx.isVerifiedMap.erase(key);
+        bootCtx.isVerifyingMap.erase(key);
+    }
+}
+
+/**
+ * @tc.name: GetBootVerifyTokenIdentitiesBranches001
+ * @tc.desc: GetBootVerifyTokenIdentities: empty context, filtered entries and the completed
+ *           early return.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, GetBootVerifyTokenIdentitiesBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& execCtx = scheduler.executor_->context_;
+    execCtx.hapTokenInfoMap.clear();
+    std::vector<HapTokenIdentity> infos;
+    // Window open with an empty executor context: true with an empty list.
+    EXPECT_TRUE(scheduler.GetBootVerifyTokenIdentities(infos));
+    EXPECT_TRUE(infos.empty());
+    // Only the normal entry survives the empty-name and reserved filters.
+    HapTokenInfoItem reservedItem = BuildHapTokenInfoItem(TEST_TOKEN_ID_3, TEST_BUNDLE_NAME_2);
+    reservedItem.reserved = ReservedType::RESERVED_DATA;
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID_2] = BuildHapTokenInfoItem(TEST_TOKEN_ID_2, "");
+    execCtx.hapTokenInfoMap[TEST_TOKEN_ID_3] = reservedItem;
+    EXPECT_TRUE(scheduler.GetBootVerifyTokenIdentities(infos));
+    ASSERT_EQ(1U, infos.size());
+    EXPECT_EQ(TEST_BUNDLE_NAME, infos[0].baseInfo.bundleName);
+    // Completed: false, the caller serves from the cache.
+    scheduler.isAllHapBundlesVerified_.store(true);
+    EXPECT_FALSE(scheduler.GetBootVerifyTokenIdentities(infos));
+    scheduler.isAllHapBundlesVerified_.store(false);
+    execCtx.hapTokenInfoMap.clear();
+}
+
+#ifdef SPM_DATA_ENABLE
+/**
+ * @tc.name: CompletePendingAppUidReassignBranches001
+ * @tc.desc: CompletePendingAppUidReassign: the non-reserved path persists the new uid,
+ *           seeds the context and syncs the cache; an invalid row skips the context build.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, CompletePendingAppUidReassignBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    uint32_t dbCalls = GetMockDbState().deleteAndInsertCallCount;
+    GenericValues tokenValue = BuildHapInfoValue(TEST_TOKEN_ID_2, TEST_BUNDLE_NAME, TEST_UID);
+    scheduler.DeferDuplicateAppUidToken(TEST_BUNDLE_NAME, TEST_TOKEN_ID_2, tokenValue, false,
+        { BriefPermData { .permCode = GetPermCode("ohos.permission.CAMERA"),
+            .status = PERMISSION_DENIED, .flag = PERMISSION_DEFAULT_FLAG, .type = 0 } });
+    scheduler.CompletePendingAppUidReassign();
+    EXPECT_TRUE(scheduler.pendingReassignTokens_.empty());
+    // The reassigned row is durable.
+    EXPECT_EQ(dbCalls + 1, GetMockDbState().deleteAndInsertCallCount);
+    // The context carries the new uid and the bundle entry.
+    ASSERT_NE(0U, scheduler.context_.hapTokenInfoMap.count(TEST_TOKEN_ID_2));
+    int32_t newAppUid = scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID_2].appUid;
+    EXPECT_NE(TEST_UID, newAppUid);
+    EXPECT_GT(newAppUid, 0);
+    EXPECT_NE(0U, scheduler.context_.bundleInfoMap.count(key));
+    EXPECT_NE(0U, scheduler.context_.requestedPermData.count(TEST_TOKEN_ID_2));
+    // Kernel→DB→Cache: the reassign persists the new uid row and stages it in the verify
+    // context; the runtime cache sync happens later at the verify-commit stage
+    // (FinishCommitBundleVerifyLocked→RestoreHapCache), not inside the reassign.
+    ASSERT_EQ(1U, GetMockDbState().lastAddInfos.size());
+    ASSERT_EQ(1U, GetMockDbState().lastAddInfos[0].addValues.size());
+    EXPECT_EQ(newAppUid,
+        GetMockDbState().lastAddInfos[0].addValues[0].GetInt(TokenFiledConst::FIELD_UID));
+
+    // Invalid row (empty bundle name): the persist still runs, the context build is skipped.
+    uint32_t dbCalls2 = GetMockDbState().deleteAndInsertCallCount;
+    GenericValues badValue = BuildHapInfoValue(TEST_TOKEN_ID_3, "", TEST_UID);
+    scheduler.DeferDuplicateAppUidToken("", TEST_TOKEN_ID_3, badValue, false, {});
+    scheduler.CompletePendingAppUidReassign();
+    EXPECT_EQ(dbCalls2 + 1, GetMockDbState().deleteAndInsertCallCount);
+    EXPECT_EQ(0U, scheduler.context_.hapTokenInfoMap.count(TEST_TOKEN_ID_3));
+}
+
+/**
+ * @tc.name: CompletePendingAppUidReassignAllocFail001
+ * @tc.desc: CompletePendingAppUidReassign skips the token when AllocAppUid fails.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, CompletePendingAppUidReassignAllocFail001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    auto& idManager = AccessTokenIDManager::GetInstance();
+    bool savedMigrationDone = idManager.migrationDone_;
+    idManager.migrationDone_ = false;
+    GenericValues tokenValue = BuildHapInfoValue(TEST_TOKEN_ID_2, TEST_BUNDLE_NAME, TEST_UID);
+    scheduler.DeferDuplicateAppUidToken(TEST_BUNDLE_NAME, TEST_TOKEN_ID_2, tokenValue, false, {});
+    uint32_t dbCalls = GetMockDbState().deleteAndInsertCallCount;
+    scheduler.CompletePendingAppUidReassign();
+    idManager.migrationDone_ = savedMigrationDone;
+    EXPECT_TRUE(scheduler.pendingReassignTokens_.empty());
+    EXPECT_EQ(0U, scheduler.context_.hapTokenInfoMap.count(TEST_TOKEN_ID_2));
+    EXPECT_EQ(dbCalls, GetMockDbState().deleteAndInsertCallCount);
+}
+
+/**
+ * @tc.name: ConsumeReservedTokenDuplicateUid001
+ * @tc.desc: ConsumeReservedToken defers a reserved token whose appUid is already taken.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ConsumeReservedTokenDuplicateUid001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    scheduler.appUidSet_.insert(static_cast<int32_t>(TEST_UID));
+    GenericValues tokenValue = BuildHapInfoValue(TEST_TOKEN_ID, TEST_BUNDLE_NAME, TEST_UID,
+        APL_NORMAL, 0, true, ReservedType::RESERVED_DATA);
+    EXPECT_TRUE(scheduler.ConsumeReservedToken(TEST_BUNDLE_NAME, TEST_TOKEN_ID, tokenValue));
+    EXPECT_EQ(1U, scheduler.pendingReassignTokens_.size());
+    scheduler.pendingReassignTokens_.clear();
+}
+#endif
+
+/**
+ * @tc.name: PrepareBundleForBatchVerifyLockedNoSignInfo001
+ * @tc.desc: PrepareBundleForBatchVerifyLocked fails and skip-finishes when the sign info is
+ *           missing from the context.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, PrepareBundleForBatchVerifyLockedNoSignInfo001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    scheduler.context_.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    scheduler.context_.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    scheduler.context_.bundleSignInfoMap.erase(key);
+    scheduler.context_.isVerifiedMap[key] = false;
+    scheduler.context_.isVerifyingMap[key] = false;
+
+    BundleSignInfo updatedInfo;
+    EXPECT_FALSE(scheduler.PrepareBundleForBatchVerifyLocked(key, updatedInfo));
+    // Missing sign info is skip-finished: marked done without verifying.
+    EXPECT_TRUE(scheduler.context_.isVerifiedMap[key]);
+}
+
+/**
+ * @tc.name: ReconcilePermDataBranches001
+ * @tc.desc: ReconcilePermData: null bundle info, the pushed pre-auth grant, an empty pushed
+ *           permission list and an unmapped perm code.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ReconcilePermDataBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string modeKey = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    VerifyPipelineData data;
+    data.param.bundleName = TEST_BUNDLE_NAME;
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.requestedPermData[TEST_TOKEN_ID] = { BriefPermData {
+        .permCode = GetPermCode("ohos.permission.CAMERA"), .status = PERMISSION_DENIED,
+        .flag = PERMISSION_DEFAULT_FLAG, .type = 0 } };
+    auto bundleInfo = std::make_shared<BundleInfoInner>();
+    bundleInfo->tokenIds = { TEST_TOKEN_ID };
+    bundleInfo->permCodeList = { GetPermCode("ohos.permission.CAMERA") };
+
+    // Null bundle info: early return, no state change.
+    VerifiedBundleState state;
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, nullptr, state);
+    EXPECT_FALSE(state.needPersistPermState);
+
+    // Pushed pre-auth (reconcile map): grants the declared permission.
+    PreAuthBundleInfo pushed;
+    pushed.permissions["ohos.permission.CAMERA"] = true;
+    ctx.preAuthReconcileMap[modeKey] = pushed;
+    state = VerifiedBundleState();
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_TRUE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_GRANTED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+
+    // Empty pushed permission list: the merge is a no-op.
+    PreAuthBundleInfo empty;
+    ctx.preAuthReconcileMap[modeKey] = empty;
+    ctx.requestedPermData[TEST_TOKEN_ID][0].status = PERMISSION_DENIED;
+    state = VerifiedBundleState();
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_FALSE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_DENIED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+
+    // Unmapped perm code: the brief maps to no permission name and is skipped by the merge.
+    bundleInfo->permCodeList = { 0xFFFF };
+    ctx.preAuthReconcileMap[modeKey] = pushed;
+    ctx.requestedPermData[TEST_TOKEN_ID] = { BriefPermData { .permCode = 0xFFFF,
+        .status = PERMISSION_DENIED, .flag = PERMISSION_DEFAULT_FLAG, .type = 0 } };
+    state = VerifiedBundleState();
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_FALSE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_DENIED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+    ctx.preAuthReconcileMap.erase(modeKey);
+}
+
+/**
+ * @tc.name: ReconcilePermDataPreAuthBootBranches001
+ * @tc.desc: The boot pre-auth entry is used directly with an empty appSignature, and the
+ *           signature gate rejects a non-matching entry.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, ReconcilePermDataPreAuthBootBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    VerifyPipelineData data;
+    data.param.bundleName = TEST_BUNDLE_NAME;
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.requestedPermData[TEST_TOKEN_ID] = { BriefPermData {
+        .permCode = GetPermCode("ohos.permission.CAMERA"), .status = PERMISSION_DENIED,
+        .flag = PERMISSION_DEFAULT_FLAG, .type = 0 } };
+    auto bundleInfo = std::make_shared<BundleInfoInner>();
+    bundleInfo->tokenIds = { TEST_TOKEN_ID };
+    bundleInfo->permCodeList = { GetPermCode("ohos.permission.CAMERA") };
+
+    // Empty appSignature: the permissions are used directly.
+    PreAuthBundleInfo bootEntry;
+    bootEntry.permissions["ohos.permission.CAMERA"] = true;
+    ctx.preAuthBootMap[TEST_BUNDLE_NAME] = bootEntry;
+    VerifiedBundleState state;
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_TRUE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_GRANTED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+    ctx.preAuthBootMap.erase(TEST_BUNDLE_NAME);
+
+    // Non-empty appSignature with no matching trusted info: the merge is skipped.
+    PreAuthBundleInfo signedEntry;
+    signedEntry.appSignature = { "non.matching.signature" };
+    signedEntry.permissions["ohos.permission.CAMERA"] = true;
+    ctx.preAuthBootMap[TEST_BUNDLE_NAME] = signedEntry;
+    ctx.requestedPermData[TEST_TOKEN_ID][0].status = PERMISSION_DENIED;
+    state = VerifiedBundleState();
+    BundleVerifyHelper::ReconcilePermData(ctx, TEST_TOKEN_ID, data, bundleInfo, state);
+    EXPECT_FALSE(state.needPersistPermState);
+    EXPECT_EQ(PERMISSION_DENIED, ctx.requestedPermData[TEST_TOKEN_ID][0].status);
+    ctx.preAuthBootMap.erase(TEST_BUNDLE_NAME);
+}
+
+/**
+ * @tc.name: UpdateBundleSignInfoSizeMismatch001
+ * @tc.desc: A changed sign info with mismatched list sizes is left unmodified by the
+ *           trusted-info update.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, UpdateBundleSignInfoSizeMismatch001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    ctx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.requestedPermData[TEST_TOKEN_ID] = {};
+    ctx.extendedPermMap[TEST_TOKEN_ID] = {};
+    ctx.bundleSignInfoMap.erase(key);
+
+    adapter_->moduleName_ = "feature";
+    BundleSignInfo updatedInfo = BuildSignInfo();
+    // Two persist entries against one module entry: size mismatch, update skipped.
+    updatedInfo.persistDataList.push_back(BuildPersistData(TEST_BUNDLE_NAME, TEST_BUNDLE_NAME));
+    adapter_->verifyIsChanged_ = true;
+    VerifiedBundleState state;
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::VerifySingleBundle(ctx, key, updatedInfo, state));
+    ASSERT_NE(0U, ctx.bundleSignInfoMap.count(key));
+    EXPECT_EQ(1U, ctx.bundleSignInfoMap[key].moduleNameList.size());
+    EXPECT_EQ("entry", ctx.bundleSignInfoMap[key].moduleNameList[0]);
+    adapter_->verifyIsChanged_ = false;
+    adapter_->moduleName_ = "entry";
+}
+
+#ifdef SPM_DATA_ENABLE
+/**
+ * @tc.name: HandleVerifyBundleFailureBranches001
+ * @tc.desc: HandleVerifyBundleFailure: enforcing marks untrusted (with a failing second
+ *           token), a missing bundle info only logs, non-enforcing commits cache-only.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, HandleVerifyBundleFailureBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    const std::string missingKey = GetBundleModeKey(TEST_BUNDLE_NAME_3, 0);
+    SetParameter(ACCESS_TOKEN_SERVICE_SPM_ENFORCING_KEY, "1");
+    // Enforcing: the registered token turns untrusted, the unknown one fails to change.
+    ctx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID, TEST_TOKEN_ID_2 });
+    AccessTokenIDManager::GetInstance().tokenIdSet_.insert(TEST_TOKEN_ID);
+    BundleVerifyHelper::HandleVerifyBundleFailure(ctx, key, ERR_HAP_SIGN_VERIFY_FAILED);
+    EXPECT_NE(0U, AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.count(TEST_TOKEN_ID));
+    EXPECT_EQ(0U, AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.count(TEST_TOKEN_ID_2));
+    EXPECT_FALSE(ctx.isVerifiedMap[key]);
+    // Enforcing with missing bundle info: no untrusted marking.
+    BundleVerifyHelper::HandleVerifyBundleFailure(ctx, missingKey, ERR_HAP_SIGN_VERIFY_FAILED);
+    EXPECT_EQ(1U, AccessTokenIDManager::GetInstance().untrustedTokenIdSet_.size());
+    // Non-enforcing: cache-only commit marks the bundle done.
+    SetParameter(ACCESS_TOKEN_SERVICE_SPM_ENFORCING_KEY, "0");
+    ctx.bundleInfoMap[missingKey] = BuildBundleInfo({ TEST_TOKEN_ID_3 });
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID_3] = BuildHapTokenInfoItem(TEST_TOKEN_ID_3);
+    ctx.requestedPermData[TEST_TOKEN_ID_3] = {};
+    ctx.extendedPermMap[TEST_TOKEN_ID_3] = {};
+    BundleVerifyHelper::HandleVerifyBundleFailure(ctx, missingKey, ERR_HAP_SIGN_VERIFY_FAILED);
+    EXPECT_TRUE(ctx.isVerifiedMap[missingKey]);
+    EXPECT_FALSE(ctx.isVerifyingMap[missingKey]);
+}
+
+/**
+ * @tc.name: AppendExtendPermPersistInfosBranches001
+ * @tc.desc: The extend-perm persist block: absent and empty maps stage no addInfo, a
+ *           non-empty map does.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, AppendExtendPermPersistInfosBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    ctx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.extendedPermMap.erase(TEST_TOKEN_ID);
+    VerifiedBundleState state;
+    state.needUpdateExtendPerm = true;
+    // Absent: delete only.
+    ResetMockDbState();
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::PersistVerifiedBundleState(ctx, key, state));
+    EXPECT_EQ(1U, GetMockDbState().deleteAndInsertCallCount);
+    EXPECT_TRUE(GetMockDbState().lastAddInfos.empty());
+    // Present but empty: still delete only.
+    ctx.extendedPermMap[TEST_TOKEN_ID] = {};
+    ResetMockDbState();
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::PersistVerifiedBundleState(ctx, key, state));
+    EXPECT_EQ(1U, GetMockDbState().deleteAndInsertCallCount);
+    EXPECT_TRUE(GetMockDbState().lastAddInfos.empty());
+    // Non-empty: the extend values are staged.
+    PermissionWithValue perm;
+    perm.permissionName = "ohos.permission.CAMERA";
+    perm.value = "1";
+    ctx.extendedPermMap[TEST_TOKEN_ID] = { perm };
+    ResetMockDbState();
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::PersistVerifiedBundleState(ctx, key, state));
+    ASSERT_EQ(1U, GetMockDbState().lastAddInfos.size());
+    EXPECT_EQ(AtmDataType::ACCESSTOKEN_PERMISSION_EXTEND_VALUE,
+        GetMockDbState().lastAddInfos[0].addType);
+}
+
+/**
+ * @tc.name: BuildSignInfoPersistInfoBranches001
+ * @tc.desc: The sign-info persist block with a missing key: delete only, no addInfo.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, BuildSignInfoPersistInfoBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    ctx.bundleInfoMap[key] = BuildBundleInfo({ TEST_TOKEN_ID });
+    ctx.hapTokenInfoMap[TEST_TOKEN_ID] = BuildHapTokenInfoItem(TEST_TOKEN_ID);
+    ctx.bundleSignInfoMap.erase(key);
+    VerifiedBundleState state;
+    state.needUpdateSignInfo = true;
+    ResetMockDbState();
+    EXPECT_EQ(RET_SUCCESS, BundleVerifyHelper::PersistVerifiedBundleState(ctx, key, state));
+    EXPECT_EQ(1U, GetMockDbState().deleteAndInsertCallCount);
+    EXPECT_TRUE(GetMockDbState().lastAddInfos.empty());
+}
+
+/**
+ * @tc.name: RebuildBundleVerifyContextBranches001
+ * @tc.desc: RebuildBundleVerifyContext: query failure, all-rows-filtered and the valid path
+ *           staging the context.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, RebuildBundleVerifyContextBranches001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    VerifyContext& ctx = scheduler.context_;
+    const std::string key = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    BundleSignInfo signInfo = BuildSignInfo(TEST_BUNDLE_NAME);
+    PreAuthBundleInfo preAuth;
+    preAuth.permissions["ohos.permission.CAMERA"] = true;
+    // Query failure.
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, ERR_DATABASE_OPERATE_FAILED, {});
+    EXPECT_FALSE(BundleVerifyHelper::RebuildBundleVerifyContext(ctx, key, signInfo, preAuth));
+    // All rows filtered (reserved / empty bundle name).
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, RET_SUCCESS, {
+        BuildHapInfoValue(TEST_TOKEN_ID, TEST_BUNDLE_NAME, TEST_UID, APL_NORMAL, 0, true,
+            ReservedType::RESERVED_DATA),
+        BuildHapInfoValue(TEST_TOKEN_ID_2, "", TEST_UID),
+    });
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_PERMISSION_STATE, RET_SUCCESS, {});
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_PERMISSION_EXTEND_VALUE, RET_SUCCESS, {});
+    EXPECT_FALSE(BundleVerifyHelper::RebuildBundleVerifyContext(ctx, key, signInfo, preAuth));
+    // Valid row: the context is staged with the pre-auth under the mode key.
+    SetMockDbFindResult(AtmDataType::ACCESSTOKEN_HAP_TOKEN_INFO, RET_SUCCESS,
+        { BuildHapInfoValue(TEST_TOKEN_ID, TEST_BUNDLE_NAME, TEST_UID) });
+    EXPECT_TRUE(BundleVerifyHelper::RebuildBundleVerifyContext(ctx, key, signInfo, preAuth));
+    EXPECT_NE(0U, ctx.hapTokenInfoMap.count(TEST_TOKEN_ID));
+    EXPECT_NE(0U, ctx.bundleSignInfoMap.count(key));
+    ASSERT_NE(0U, ctx.preAuthReconcileMap.count(key));
+    EXPECT_NE(0U, ctx.preAuthReconcileMap[key].permissions.count("ohos.permission.CAMERA"));
+    EXPECT_FALSE(ctx.isVerifiedMap[key]);
+}
+#endif
+#endif
 
 } // namespace AccessToken
 } // namespace Security

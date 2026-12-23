@@ -23,6 +23,7 @@
 #include <functional>
 #include <thread>
 
+#include "ipc_skeleton.h"
 #include "securec.h"
 
 using namespace testing::ext;
@@ -110,19 +111,20 @@ HWTEST_F(SecCompEnhanceAgentTest, ProcessFromForegroundList001, TestSize.Level1)
     data.callback = nullptr;
     data.challenge = 0;
     data.seqNum = 0;
+    const uint32_t tokenId = IPCSkeleton::GetCallingTokenID();
 
     SecCompEnhanceData data1;
 
     EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID,
-        SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), data1));
+        SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), tokenId, data1));
 
     EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().RegisterSecCompEnhance(data));
-    EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), data1));
+    EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), tokenId, data1));
     EXPECT_EQ(1, data1.count);
 
     SecCompEnhanceAgent::GetInstance().RemoveSecCompEnhance(data1.pid, data1.token);
     EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID,
-        SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), data1));
+        SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), tokenId, data1));
 }
 
 /**
@@ -138,11 +140,12 @@ HWTEST_F(SecCompEnhanceAgentTest, ProcessFromForegroundList002, TestSize.Level1)
     data.challenge = 1;
     data.sessionId = 10;
     data.seqNum = 0;
+    const uint32_t tokenId = IPCSkeleton::GetCallingTokenID();
 
     EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().RegisterSecCompEnhance(data));
 
     SecCompEnhanceData data1;
-    EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), data1));
+    EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), tokenId, data1));
     EXPECT_EQ(1, data1.count);
 
     data.challenge = 2;
@@ -152,7 +155,7 @@ HWTEST_F(SecCompEnhanceAgentTest, ProcessFromForegroundList002, TestSize.Level1)
         FAIL();
     }
     EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().RegisterSecCompEnhance(data));
-    EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), data1));
+    EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), tokenId, data1));
     EXPECT_EQ(2, data1.count);
     EXPECT_EQ(2u, data1.challenge);
     EXPECT_EQ(20u, data1.sessionId);
@@ -160,7 +163,7 @@ HWTEST_F(SecCompEnhanceAgentTest, ProcessFromForegroundList002, TestSize.Level1)
     EXPECT_EQ(0, memcmp(data.key, data1.key, AES_KEY_STORAGE_LEN));
 
     SecCompEnhanceAgent::GetInstance().RemoveSecCompEnhance(data1.pid, data1.token);
-    EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), data1));
+    EXPECT_EQ(RET_SUCCESS, SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), tokenId, data1));
     EXPECT_EQ(1, data1.count);
     EXPECT_EQ(2u, data1.challenge);
     EXPECT_EQ(20u, data1.sessionId);
@@ -168,7 +171,7 @@ HWTEST_F(SecCompEnhanceAgentTest, ProcessFromForegroundList002, TestSize.Level1)
 
     SecCompEnhanceAgent::GetInstance().RemoveSecCompEnhance(data1.pid, data1.token);
     EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID,
-        SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), data1));
+        SecCompEnhanceAgent::GetInstance().GetSecCompEnhance(getpid(), tokenId, data1));
 }
 
 /**
@@ -207,6 +210,71 @@ HWTEST_F(SecCompEnhanceAgentTest, ProcessFromForegroundList003, TestSize.Level1)
         EXPECT_EQ(0, memcmp(second.key, agent.secCompEnhanceData_[0].key, AES_KEY_STORAGE_LEN));
     }
     agent.RemoveSecCompEnhance(second.pid, second.token);
+
+    SecCompEnhanceData samePidDifferentToken = {};
+    samePidDifferentToken.pid = first.pid;
+    samePidDifferentToken.token = first.token + 1;
+    samePidDifferentToken.count = 1;
+    ASSERT_EQ(EOK, memset_s(samePidDifferentToken.key, AES_KEY_STORAGE_LEN, 0x33, AES_KEY_STORAGE_LEN));
+    {
+        std::lock_guard<std::mutex> lock(agent.secCompEnhanceMutex_);
+        agent.secCompEnhanceData_.emplace_back(samePidDifferentToken);
+        agent.secCompEnhanceData_.emplace_back(first);
+    }
+    agent.RemoveSecCompEnhance(first.pid, first.token);
+    {
+        std::lock_guard<std::mutex> lock(agent.secCompEnhanceMutex_);
+        ASSERT_EQ(1u, agent.secCompEnhanceData_.size());
+        EXPECT_EQ(samePidDifferentToken.token, agent.secCompEnhanceData_[0].token);
+        EXPECT_EQ(0, memcmp(samePidDifferentToken.key, agent.secCompEnhanceData_[0].key, AES_KEY_STORAGE_LEN));
+    }
+    agent.RemoveSecCompEnhance(samePidDifferentToken.pid, samePidDifferentToken.token);
+}
+
+/**
+ * @tc.name: ProcessFromForegroundList004
+ * @tc.desc: Test querying with a different token removes stale records with the same pid.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(SecCompEnhanceAgentTest, ProcessFromForegroundList004, TestSize.Level1)
+{
+    auto& agent = SecCompEnhanceAgent::GetInstance();
+    agent.OnAppMgrRemoteDiedHandle();
+
+    SecCompEnhanceData first = {};
+    first.pid = 1;
+    first.token = 1;
+    first.count = 1;
+    ASSERT_EQ(EOK, memset_s(first.key, AES_KEY_STORAGE_LEN, 0x11, AES_KEY_STORAGE_LEN));
+    SecCompEnhanceData second = {};
+    second.pid = first.pid;
+    second.token = 2;
+    second.count = 1;
+    second.challenge = 2;
+    ASSERT_EQ(EOK, memset_s(second.key, AES_KEY_STORAGE_LEN, 0x22, AES_KEY_STORAGE_LEN));
+    {
+        std::lock_guard<std::mutex> lock(agent.secCompEnhanceMutex_);
+        agent.secCompEnhanceData_.emplace_back(first);
+        agent.secCompEnhanceData_.emplace_back(second);
+    }
+
+    SecCompEnhanceData result = {};
+    EXPECT_EQ(RET_SUCCESS, agent.GetSecCompEnhance(second.pid, second.token, result));
+    EXPECT_EQ(second.challenge, result.challenge);
+    EXPECT_EQ(0, memcmp(second.key, result.key, AES_KEY_STORAGE_LEN));
+    {
+        std::lock_guard<std::mutex> lock(agent.secCompEnhanceMutex_);
+        ASSERT_EQ(1u, agent.secCompEnhanceData_.size());
+        EXPECT_EQ(second.token, agent.secCompEnhanceData_[0].token);
+    }
+
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID,
+        agent.GetSecCompEnhance(second.pid, second.token + 1, result));
+    {
+        std::lock_guard<std::mutex> lock(agent.secCompEnhanceMutex_);
+        EXPECT_TRUE(agent.secCompEnhanceData_.empty());
+    }
 }
 
 /**

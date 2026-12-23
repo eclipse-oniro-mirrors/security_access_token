@@ -210,6 +210,8 @@ const std::map<std::string, int32_t> Constant::PERMISSION_OPCODE_MAP = {
     std::map<std::string, int32_t>::value_type("ohos.permission.WINDOW_CAPTURE", Constant::OP_WINDOW_CAPTURE),
     std::map<std::string, int32_t>::value_type(
         "ohos.permission.AUTOMATION_CONTROL", Constant::OP_AUTOMATION_CONTROL),
+    std::map<std::string, int32_t>::value_type(
+        "ohos.permission.OPERATE_TEXT_ACROSS_APPLICATION", Constant::OP_OPERATE_TEXT_ACROSS_APPLICATION),
 };
 
 bool Constant::TransferPermissionToOpcode(const std::string& permissionName, int32_t& opCode)

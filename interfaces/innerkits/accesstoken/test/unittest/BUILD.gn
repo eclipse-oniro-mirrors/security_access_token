@@ -72,6 +72,7 @@ ohos_unittest("libaccesstoken_sdk_test") {
     "PermissionsTest/grant_permission_test.cpp",
     "PermissionsTest/revoke_permission_kill_test.cpp",
     "PermissionsTest/revoke_permission_test.cpp",
+    "PermissionsTest/update_pre_authorization_kit_test.cpp",
     "PermissionsTest/verify_access_token_monitor_test.cpp",
     "PermissionsTest/verify_access_token_test.cpp",
     "QueryPermissionTest/query_permission_infos_test.cpp",

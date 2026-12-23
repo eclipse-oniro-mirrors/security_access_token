@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-#include "setseccompenhancestatus_fuzzer.h"
+#include "restoreseccompenhance_fuzzer.h"
 
 #include "accesstoken_kit.h"
 #include "fuzzer/FuzzedDataProvider.h"
@@ -36,19 +36,22 @@ bool SetSecCompToken()
 }
 
 namespace OHOS {
-bool SetSecCompEnhanceStatusFuzzTest(const uint8_t* data, size_t size)
+bool RestoreSecCompEnhanceFuzzTest(const uint8_t* data, size_t size)
 {
     if ((data == nullptr) || (size == 0) || !SetSecCompToken()) {
         return false;
     }
 
     FuzzedDataProvider provider(data, size);
-    return AccessTokenKit::SetSecCompEnhanceStatus(provider.ConsumeBool()) == RET_SUCCESS;
+    if (provider.ConsumeBool()) {
+        return AccessTokenKit::RestoreSecCompEnhance() == RET_SUCCESS;
+    }
+    return true;
 }
 }
 
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, const size_t size)
 {
-    OHOS::SetSecCompEnhanceStatusFuzzTest(data, size);
+    OHOS::RestoreSecCompEnhanceFuzzTest(data, size);
     return 0;
 }

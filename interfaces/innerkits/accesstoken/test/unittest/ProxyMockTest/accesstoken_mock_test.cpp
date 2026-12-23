@@ -20,14 +20,17 @@
 #include <thread>
 #include "access_token_error.h"
 #include "access_token_manager_proxy.h"
+#include "hap_identity_list_rawdata_helper.h"
 #define private public
 #include "accesstoken_manager_client.h"
 #undef private
+#include "hap_token_info.h"
 #include "ipc_object_stub.h"
 #include "native_token_info_parcel.h"
 #include "permission_map.h"
 #include "permission_grant_info.h"
 #include "perm_state_change_scope_parcel.h"
+#include "pre_authorization_list_rawdata_helper.h"
 #include "system_ability_status_change_listener.h"
 #ifdef SECURITY_COMPONENT_ENHANCE_ENABLE
 #include "securec.h"
@@ -63,7 +66,6 @@ namespace {
 static AccessTokenID g_testTokenId = 123;  // 123: tokenId
 static constexpr int32_t TEST_AT_SA_ID = 3503;
 static constexpr int32_t DEFAULT_API_VERSION = 8;
-static const std::string DEFAULT_AGENT_ID = "1001";
 HapInfoParams g_infoManagerTestInfoParms = {
     .userID = 1,
     .bundleName = "accesstoken_test",
@@ -100,6 +102,56 @@ sptr<ResetDatabaseRecoveryStatusRemoteObject> InstallResetDatabaseRecoveryStatus
 {
     AccessTokenManagerClient::GetInstance().ReleaseProxy();
     sptr<ResetDatabaseRecoveryStatusRemoteObject> remote = new (std::nothrow) ResetDatabaseRecoveryStatusRemoteObject();
+    if (remote == nullptr) {
+        return nullptr;
+    }
+    sptr<AccessTokenManagerProxy> proxy = new (std::nothrow) AccessTokenManagerProxy(remote);
+    if (proxy == nullptr) {
+        return nullptr;
+    }
+    AccessTokenManagerClient::GetInstance().proxy_ = proxy;
+    return remote;
+}
+
+class UpdatePreAuthorizationListRemoteObject final : public IPCObjectStub {
+public:
+    UpdatePreAuthorizationListRemoteObject() : IPCObjectStub(u"UpdatePreAuthorizationListRemoteObject") {}
+
+    int OnRemoteRequest(uint32_t code, MessageParcel& data, MessageParcel& reply, MessageOption& option) override
+    {
+        (void)option;
+        (void)data.ReadInterfaceToken();
+        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_UPDATE_PRE_AUTHORIZATION_LIST)) {
+            return ERR_INVALID_DATA;
+        }
+        ++callCount_;
+        // mirror the generated stub-side rawdata unmarshalling (size + buffer), which
+        // also validates the generated proxy-side marshalling format at runtime
+        uint32_t rawdataSize = data.ReadUint32();
+        receivedSize_ = rawdataSize;
+        const void* rawdataBuffer = data.ReadRawData(rawdataSize);
+        if ((rawdataBuffer != nullptr) && (rawdataSize > 0)) {
+            PreAuthorizationListRawdata rawdata;
+            rawdata.size = rawdataSize;
+            if (rawdata.RawDataCpy(rawdataBuffer) == 0) {
+                (void)PreAuthorizationListRawdataHelper::ReadFromRawData(rawdata, receivedList_);
+            }
+        }
+        (void)reply.WriteInt32(result_);
+        return ERR_NONE;
+    }
+
+    int32_t result_ = RET_SUCCESS;
+    uint32_t callCount_ = 0;
+    uint32_t receivedSize_ = 0;
+    std::vector<BundlePreAuthorization> receivedList_;
+};
+
+sptr<UpdatePreAuthorizationListRemoteObject> InstallUpdatePreAuthorizationListRemoteObject()
+{
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    sptr<UpdatePreAuthorizationListRemoteObject> remote =
+        new (std::nothrow) UpdatePreAuthorizationListRemoteObject();
     if (remote == nullptr) {
         return nullptr;
     }
@@ -159,39 +211,43 @@ sptr<NativeTokenInfoRemoteObject> InstallNativeTokenInfoRemoteObject()
     return remote;
 }
 
-class IsSupportPermissionRemoteObject final : public IPCObjectStub {
+class PermissionDefinitionExtRemoteObject final : public IPCObjectStub {
 public:
-    IsSupportPermissionRemoteObject() : IPCObjectStub(u"IsSupportPermissionRemoteObject") {}
+    PermissionDefinitionExtRemoteObject() : IPCObjectStub(u"PermissionDefinitionExtRemoteObject") {}
 
     int OnRemoteRequest(uint32_t code, MessageParcel& data, MessageParcel& reply, MessageOption& option) override
     {
         (void)option;
         (void)data.ReadInterfaceToken();
-        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_IS_SUPPORT_PERMISSION)) {
+        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_GET_PERMISSION_DEFINITION_EXT)) {
             return ERR_INVALID_DATA;
         }
-        (void)data.ReadString16();
+        ++callCount_;
         if (!reply.WriteInt32(errCode_)) {
             return ERR_INVALID_DATA;
         }
         if (errCode_ == RET_SUCCESS) {
-            if (!reply.WriteInt32(isSupported_ ? 1 : 0)) {
+            if (!reply.WriteInt32(static_cast<int32_t>(permCodeList_.size()))) {
                 return ERR_INVALID_DATA;
             }
+            for (const auto& permCode : permCodeList_) {
+                if (!reply.WriteUint16(permCode)) {
+                    return ERR_INVALID_DATA;
+                }
+            }
         }
-        ++callCount_;
         return ERR_NONE;
     }
 
     int32_t errCode_ = RET_SUCCESS;
-    bool isSupported_ = true;
+    std::vector<uint16_t> permCodeList_;
     uint32_t callCount_ = 0;
 };
 
-sptr<IsSupportPermissionRemoteObject> InstallIsSupportPermissionRemoteObject()
+sptr<PermissionDefinitionExtRemoteObject> InstallPermissionDefinitionExtRemoteObject()
 {
     AccessTokenManagerClient::GetInstance().ReleaseProxy();
-    sptr<IsSupportPermissionRemoteObject> remote = new (std::nothrow) IsSupportPermissionRemoteObject();
+    sptr<PermissionDefinitionExtRemoteObject> remote = new (std::nothrow) PermissionDefinitionExtRemoteObject();
     if (remote == nullptr) {
         return nullptr;
     }
@@ -249,10 +305,14 @@ public:
             }
             return ERR_NONE;
         }
-        if (code == static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_SET_SEC_COMP_ENHANCE_STATUS)) {
-            ++setStatusCallCount_;
-            setStatusIsEnable_ = data.ReadInt32() == 1;
-            (void)reply.WriteInt32(setStatusResult_);
+        if (code == static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_PREPARE_SEC_COMP_ENHANCE)) {
+            ++prepareCallCount_;
+            (void)reply.WriteInt32(prepareResult_);
+            return ERR_NONE;
+        }
+        if (code == static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_RESTORE_SEC_COMP_ENHANCE)) {
+            ++restoreCallCount_;
+            (void)reply.WriteInt32(restoreResult_);
             return ERR_NONE;
         }
         (void)reply.WriteInt32(ERR_INVALID_DATA);
@@ -263,9 +323,10 @@ public:
     SecCompEnhanceKeyIdl outputKey_;
     int32_t storeResult_ = RET_SUCCESS;
     int32_t getResult_ = RET_SUCCESS;
-    int32_t setStatusResult_ = RET_SUCCESS;
-    bool setStatusIsEnable_ = false;
-    uint32_t setStatusCallCount_ = 0;
+    int32_t prepareResult_ = RET_SUCCESS;
+    int32_t restoreResult_ = RET_SUCCESS;
+    uint32_t prepareCallCount_ = 0;
+    uint32_t restoreCallCount_ = 0;
     uint32_t storeCallCount_ = 0;
     uint32_t getCallCount_ = 0;
 };
@@ -734,6 +795,109 @@ sptr<IsMigrationDoneRemoteObject> InstallIsMigrationDoneRemoteObject()
     AccessTokenManagerClient::GetInstance().proxy_ = proxy;
     return remote;
 }
+
+// Mocks for the reconcile kit chain: GetHapTokenIdentityList replies with the rawdata list
+// (or a deliberately unparseable blob), ReconcileHapPathInfoList decodes the IDL list so
+// tests can assert the kit -> IDL conversion carried over the wire.
+class GetHapTokenIdentityListRemoteObject final : public IPCObjectStub {
+public:
+    GetHapTokenIdentityListRemoteObject() : IPCObjectStub(u"GetHapTokenIdentityListRemoteObject") {}
+
+    int OnRemoteRequest(uint32_t code, MessageParcel& data, MessageParcel& reply, MessageOption& option) override
+    {
+        (void)option;
+        (void)data.ReadInterfaceToken();
+        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_GET_HAP_TOKEN_IDENTITY_LIST)) {
+            return ERR_INVALID_DATA;
+        }
+        ++callCount_;
+        (void)reply.WriteInt32(result_);
+        if (result_ != RET_SUCCESS) {
+            return ERR_NONE;
+        }
+        if (rawDataInvalid_) {
+            // count above the reader cap: the client rawdata parse must fail.
+            static const uint8_t invalidPayload[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+            (void)reply.WriteUint32(sizeof(invalidPayload));
+            (void)reply.WriteRawData(invalidPayload, sizeof(invalidPayload));
+            return ERR_NONE;
+        }
+        HapIdentityListRawdata rawData;
+        if (!HapIdentityListRawdataHelper::WriteToRawData(infos_, rawData)) {
+            return ERR_INVALID_DATA;
+        }
+        (void)reply.WriteUint32(rawData.size);
+        (void)reply.WriteRawData(rawData.data, rawData.size);
+        return ERR_NONE;
+    }
+
+    int32_t result_ = RET_SUCCESS;
+    bool rawDataInvalid_ = false;
+    uint32_t callCount_ = 0;
+    std::vector<HapTokenIdentity> infos_;
+};
+
+class ReconcileHapPathInfoListRemoteObject final : public IPCObjectStub {
+public:
+    ReconcileHapPathInfoListRemoteObject() : IPCObjectStub(u"ReconcileHapPathInfoListRemoteObject") {}
+
+    int OnRemoteRequest(uint32_t code, MessageParcel& data, MessageParcel& reply, MessageOption& option) override
+    {
+        (void)option;
+        (void)data.ReadInterfaceToken();
+        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_RECONCILE_HAP_PATH_INFO_LIST)) {
+            return ERR_INVALID_DATA;
+        }
+        ++callCount_;
+        int32_t count = 0;
+        if (!data.ReadInt32(count) || count < 0) {
+            return ERR_INVALID_DATA;
+        }
+        for (int32_t i = 0; i < count; ++i) {
+            HapReconcileInfoIdl info;
+            if (HapReconcileInfoIdlBlockUnmarshalling(data, info) != ERR_NONE) {
+                return ERR_INVALID_DATA;
+            }
+            received_.emplace_back(info);
+        }
+        (void)reply.WriteInt32(result_);
+        return ERR_NONE;
+    }
+
+    int32_t result_ = RET_SUCCESS;
+    uint32_t callCount_ = 0;
+    std::vector<HapReconcileInfoIdl> received_;
+};
+
+sptr<GetHapTokenIdentityListRemoteObject> InstallGetHapTokenIdentityListRemoteObject()
+{
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    sptr<GetHapTokenIdentityListRemoteObject> remote = new (std::nothrow) GetHapTokenIdentityListRemoteObject();
+    if (remote == nullptr) {
+        return nullptr;
+    }
+    sptr<AccessTokenManagerProxy> proxy = new (std::nothrow) AccessTokenManagerProxy(remote);
+    if (proxy == nullptr) {
+        return nullptr;
+    }
+    AccessTokenManagerClient::GetInstance().proxy_ = proxy;
+    return remote;
+}
+
+sptr<ReconcileHapPathInfoListRemoteObject> InstallReconcileHapPathInfoListRemoteObject()
+{
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    sptr<ReconcileHapPathInfoListRemoteObject> remote = new (std::nothrow) ReconcileHapPathInfoListRemoteObject();
+    if (remote == nullptr) {
+        return nullptr;
+    }
+    sptr<AccessTokenManagerProxy> proxy = new (std::nothrow) AccessTokenManagerProxy(remote);
+    if (proxy == nullptr) {
+        return nullptr;
+    }
+    AccessTokenManagerClient::GetInstance().proxy_ = proxy;
+    return remote;
+}
 #endif
 }
 void AccessTokenMockTest::SetUpTestCase()
@@ -782,6 +946,150 @@ HWTEST_F(AccessTokenMockTest, ResetDatabaseRecoveryStatus002, TestSize.Level4)
     remote->result_ = ERR_PERMISSION_DENIED;
 
     EXPECT_EQ(ERR_PERMISSION_DENIED, AccessTokenKit::ResetDatabaseRecoveryStatus());
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList001
+ * @tc.desc: UpdatePreAuthorizationList with proxy is null.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList001, TestSize.Level4)
+{
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "com.updatepreauth.clienttest",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+    EXPECT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
+        AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList002
+ * @tc.desc: an empty list is serialized, forwarded over ipc and rejected by the service.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList002, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = AccessTokenError::ERR_PARAM_INVALID; // the service rejects an empty list
+    std::vector<BundlePreAuthorization> preAuthList = {};
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(1U, remote->callCount_); // the empty list is serialized and forwarded
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList003
+ * @tc.desc: UpdatePreAuthorizationList rejects a list over 2048 entries before any ipc.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList003, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    std::vector<BundlePreAuthorization> preAuthList;
+    preAuthList.reserve(2049); // 2048: max list size pushed in one call
+    for (size_t i = 0; i <= 2048; ++i) {
+        preAuthList.push_back({.bundleName = "bundle_" + std::to_string(i),
+            .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}});
+    }
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(0U, remote->callCount_); // the kit count check short-circuits the ipc
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList004
+ * @tc.desc: UpdatePreAuthorizationList forwards the serialized payload and service result.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList004, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = RET_SUCCESS;
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "com.updatepreauth.clienttest",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true},
+                                  {.permissionName = "ohos.permission.MICROPHONE", .userCancelable = false}}}
+    };
+
+    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(1U, remote->callCount_);
+    // the whole serialization chain preserves the pushed list
+    ASSERT_EQ(1U, remote->receivedList_.size());
+    EXPECT_EQ(preAuthList[0].bundleName, remote->receivedList_[0].bundleName);
+    ASSERT_EQ(2U, remote->receivedList_[0].preAuthorizationInfo.size());
+    EXPECT_EQ(preAuthList[0].preAuthorizationInfo[0].permissionName,
+        remote->receivedList_[0].preAuthorizationInfo[0].permissionName);
+    EXPECT_EQ(preAuthList[0].preAuthorizationInfo[0].userCancelable,
+        remote->receivedList_[0].preAuthorizationInfo[0].userCancelable);
+    EXPECT_EQ(preAuthList[0].preAuthorizationInfo[1].userCancelable,
+        remote->receivedList_[0].preAuthorizationInfo[1].userCancelable);
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList005
+ * @tc.desc: UpdatePreAuthorizationList converts and returns the service error code.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList005, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = ERR_PERMISSION_DENIED;
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "com.updatepreauth.clienttest",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+
+    EXPECT_EQ(ERR_PERMISSION_DENIED, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList006
+ * @tc.desc: UpdatePreAuthorizationList keeps the service ERR_BUNDLE_NOT_EXIST contract.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList006, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = ERR_BUNDLE_NOT_EXIST;
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "bundle_not_installed",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+
+    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList007
+ * @tc.desc: UpdatePreAuthorizationList keeps the service ERR_PARAM_INVALID passthrough contract.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, UpdatePreAuthorizationList007, TestSize.Level4)
+{
+    auto remote = InstallUpdatePreAuthorizationListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = AccessTokenError::ERR_PARAM_INVALID;
+    std::vector<BundlePreAuthorization> preAuthList = {
+        {.bundleName = "com.updatepreauth.clienttest",
+         .preAuthorizationInfo = {{.permissionName = "ohos.permission.CAMERA", .userCancelable = true}}}
+    };
+
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::UpdatePreAuthorizationList(preAuthList));
     EXPECT_EQ(1U, remote->callCount_);
 }
 
@@ -891,92 +1199,136 @@ HWTEST_F(AccessTokenMockTest, TransferPermissionToOpcode001, TestSize.Level4)
 }
 
 /**
- * @tc.name: IsSupportedPermissionClient001
- * @tc.desc: IsSupportedPermission returns ERR_SERVICE_ABNORMAL when proxy is null
+ * @tc.name: GetPermissionDefinitionExtClient001
+ * @tc.desc: GetPermissionDefinitionExt returns ERR_SERVICE_ABNORMAL when proxy is null
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, IsSupportedPermissionClient001, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, GetPermissionDefinitionExtClient001, TestSize.Level4)
 {
     auto& client = AccessTokenManagerClient::GetInstance();
     client.ReleaseProxy();
     client.proxy_ = nullptr;
 
-    bool result = true;
-    int32_t ret = client.IsSupportedPermission("ohos.permission.CAMERA", result);
+    std::vector<uint16_t> permCodeList;
+    int32_t ret = client.GetPermissionDefinitionExt(permCodeList);
     EXPECT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, ret);
+    EXPECT_TRUE(permCodeList.empty());
 }
 
 /**
- * @tc.name: IsSupportedPermissionClient002
- * @tc.desc: IsSupportedPermission returns RET_SUCCESS with result=true when IPC succeeds and permission is supported
+ * @tc.name: GetPermissionDefinitionExtClient002
+ * @tc.desc: GetPermissionDefinitionExt returns permCodeList from service
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, IsSupportedPermissionClient002, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, GetPermissionDefinitionExtClient002, TestSize.Level4)
 {
-    auto remote = InstallIsSupportPermissionRemoteObject();
+    auto remote = InstallPermissionDefinitionExtRemoteObject();
     ASSERT_NE(nullptr, remote);
 
-    remote->errCode_ = RET_SUCCESS;
-    remote->isSupported_ = true;
+    uint32_t opCode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.CAMERA", opCode));
+    remote->permCodeList_ = {static_cast<uint16_t>(opCode)};
 
-    bool result = false;
-    int32_t ret = AccessTokenManagerClient::GetInstance().IsSupportedPermission(
-        "ohos.permission.CAMERA", result);
+    std::vector<uint16_t> permCodeList;
+    int32_t ret = AccessTokenManagerClient::GetInstance().GetPermissionDefinitionExt(permCodeList);
     EXPECT_EQ(RET_SUCCESS, ret);
-    EXPECT_TRUE(result);
+    ASSERT_EQ(1U, permCodeList.size());
+    EXPECT_EQ(static_cast<uint16_t>(opCode), permCodeList[0]);
     EXPECT_EQ(1U, remote->callCount_);
 
     AccessTokenManagerClient::GetInstance().ReleaseProxy();
 }
 
 /**
- * @tc.name: IsSupportedPermissionClient003
- * @tc.desc: IsSupportedPermission returns RET_SUCCESS with result=false
- *     when IPC succeeds and permission is not supported
+ * @tc.name: IsSupportedPermissionSync001
+ * @tc.desc: IsSupportedPermission syncs ext permission definition once, then reads local cache
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, IsSupportedPermissionClient003, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, IsSupportedPermissionSync001, TestSize.Level4)
 {
-    auto remote = InstallIsSupportPermissionRemoteObject();
+    auto remote = InstallPermissionDefinitionExtRemoteObject();
     ASSERT_NE(nullptr, remote);
 
-    remote->errCode_ = RET_SUCCESS;
-    remote->isSupported_ = false;
+    const std::string permissionName = "ohos.permission.GET_ALL_BUNDLE_INFO";
+    uint32_t opCode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode(permissionName, opCode));
+    ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, false));
+    remote->permCodeList_ = {static_cast<uint16_t>(opCode)};
+
+    bool result = false;
+    int32_t ret = AccessTokenKit::IsSupportedPermission(permissionName, result);
+    EXPECT_EQ(RET_SUCCESS, ret);
+    EXPECT_TRUE(result);
+    EXPECT_EQ(1U, remote->callCount_);
+
+    result = false;
+    ret = AccessTokenKit::IsSupportedPermission(permissionName, result);
+    EXPECT_EQ(RET_SUCCESS, ret);
+    EXPECT_TRUE(result);
+    EXPECT_EQ(1U, remote->callCount_);
+
+    SetPermissionBriefEnabled(permissionName, false);
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+}
+
+/**
+ * @tc.name: GetPermissionDefinitionExtClient003
+ * @tc.desc: GetPermissionDefinitionExt returns error code when IPC returns error
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetPermissionDefinitionExtClient003, TestSize.Level4)
+{
+    auto remote = InstallPermissionDefinitionExtRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->errCode_ = AccessTokenError::ERR_PERMISSION_NOT_EXIST;
+
+    std::vector<uint16_t> permCodeList = { 1 }; // 1: any value, should be cleared
+    int32_t ret = AccessTokenManagerClient::GetInstance().GetPermissionDefinitionExt(permCodeList);
+    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, ret);
+    EXPECT_TRUE(permCodeList.empty());
+    EXPECT_EQ(1U, remote->callCount_);
+
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+}
+
+/**
+ * @tc.name: IsSupportedPermissionSync002
+ * @tc.desc: IsSupportedPermission skips invalid opcode during sync, and does not re-sync once synced
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, IsSupportedPermissionSync002, TestSize.Level4)
+{
+    auto remote = InstallPermissionDefinitionExtRemoteObject();
+    ASSERT_NE(nullptr, remote);
+
+    auto& client = AccessTokenManagerClient::GetInstance();
+    client.extPermDefSynced_ = false; // reset sync state so this case syncs independently
+
+    const std::string permissionName = "ohos.permission.GET_ALL_BUNDLE_INFO";
+    uint32_t opCode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode(permissionName, opCode));
+    ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, false));
+    remote->permCodeList_ = { static_cast<uint16_t>(65535) }; // 65535: invalid opcode, skipped during sync
 
     bool result = true;
-    int32_t ret = AccessTokenManagerClient::GetInstance().IsSupportedPermission(
-        "ohos.permission.INVALID", result);
+    int32_t ret = AccessTokenKit::IsSupportedPermission(permissionName, result);
+    EXPECT_EQ(RET_SUCCESS, ret);
+    EXPECT_FALSE(result); // invalid opcode is not applied, permission stays unsupported
+    EXPECT_EQ(1U, remote->callCount_);
+
+    // already synced: the second query hits the early return without new IPC
+    ret = AccessTokenKit::IsSupportedPermission(permissionName, result);
     EXPECT_EQ(RET_SUCCESS, ret);
     EXPECT_FALSE(result);
     EXPECT_EQ(1U, remote->callCount_);
 
-    AccessTokenManagerClient::GetInstance().ReleaseProxy();
-}
-
-/**
- * @tc.name: IsSupportedPermissionClient004
- * @tc.desc: IsSupportedPermission returns error code when IPC returns error
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(AccessTokenMockTest, IsSupportedPermissionClient004, TestSize.Level4)
-{
-    auto remote = InstallIsSupportPermissionRemoteObject();
-    ASSERT_NE(nullptr, remote);
-
-    remote->errCode_ = AccessTokenError::ERR_PERMISSION_NOT_EXIST;
-
-    bool result = true;
-    int32_t ret = AccessTokenManagerClient::GetInstance().IsSupportedPermission(
-        "ohos.permission.CAMERA", result);
-    EXPECT_NE(RET_SUCCESS, ret);
-    EXPECT_TRUE(result);
-    EXPECT_EQ(1U, remote->callCount_);
-
-    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    SetPermissionBriefEnabled(permissionName, false);
+    client.ReleaseProxy();
 }
 
 /**
@@ -1520,7 +1872,7 @@ HWTEST_F(AccessTokenMockTest, RegisterSelfPermStateChangeCallback001, TestSize.L
     ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::UnRegisterPermStateChangeCallback(callbackPtr));
 }
 
-#ifdef ATM_BUILD_VARIANT_USER_ENABLE
+#ifndef ATM_BUILD_VARIANT_USER_ENABLE
 /**
  * @tc.name: ReloadNativeTokenInfo001
  * @tc.desc: ReloadNativeTokenInfo with proxy is null
@@ -1901,7 +2253,7 @@ HWTEST_F(AccessTokenMockTest, UpdateSecCompEnhance001, TestSize.Level4)
 HWTEST_F(AccessTokenMockTest, GetSecCompEnhance001, TestSize.Level4)
 {
     SecCompEnhanceData data;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetSecCompEnhance(getpid(), data));
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetSecCompEnhance(getpid(), 0, data));
 }
 
 /**
@@ -1992,40 +2344,48 @@ HWTEST_F(AccessTokenMockTest, GetSecCompEnhanceKey002, TestSize.Level4)
 }
 
 /**
- * @tc.name: SetSecCompEnhanceStatus001
- * @tc.desc: SetSecCompEnhanceStatus with proxy is null
+ * @tc.name: PrepareSecCompEnhance001
+ * @tc.desc: PrepareSecCompEnhance with proxy is null
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, SetSecCompEnhanceStatus001, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, PrepareSecCompEnhance001, TestSize.Level4)
 {
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::SetSecCompEnhanceStatus(true));
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::SetSecCompEnhanceStatus(false));
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::PrepareSecCompEnhance());
 }
 
 /**
- * @tc.name: SetSecCompEnhanceStatus002
- * @tc.desc: SetSecCompEnhanceStatus sends the enable flag and converts remote errors.
+ * @tc.name: RestoreSecCompEnhance001
+ * @tc.desc: RestoreSecCompEnhance with proxy is null
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, SetSecCompEnhanceStatus002, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, RestoreSecCompEnhance001, TestSize.Level4)
+{
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::RestoreSecCompEnhance());
+}
+
+/**
+ * @tc.name: PrepareAndRestoreSecCompEnhance002
+ * @tc.desc: Prepare/RestoreSecCompEnhance reach the remote stub and convert remote errors.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, PrepareAndRestoreSecCompEnhance002, TestSize.Level4)
 {
     auto remote = InstallSecCompEnhanceKeyRemoteObject();
     ASSERT_NE(nullptr, remote);
 
-    EXPECT_EQ(RET_SUCCESS, AccessTokenManagerClient::GetInstance().SetSecCompEnhanceStatus(true));
-    EXPECT_EQ(1u, remote->setStatusCallCount_);
-    EXPECT_TRUE(remote->setStatusIsEnable_);
+    EXPECT_EQ(RET_SUCCESS, AccessTokenManagerClient::GetInstance().PrepareSecCompEnhance());
+    EXPECT_EQ(1u, remote->prepareCallCount_);
 
-    EXPECT_EQ(RET_SUCCESS, AccessTokenManagerClient::GetInstance().SetSecCompEnhanceStatus(false));
-    EXPECT_EQ(2u, remote->setStatusCallCount_);
-    EXPECT_FALSE(remote->setStatusIsEnable_);
+    EXPECT_EQ(RET_SUCCESS, AccessTokenManagerClient::GetInstance().RestoreSecCompEnhance());
+    EXPECT_EQ(1u, remote->restoreCallCount_);
 
-    remote->setStatusResult_ = AccessTokenError::ERR_PERMISSION_DENIED;
+    remote->prepareResult_ = AccessTokenError::ERR_PERMISSION_DENIED;
     EXPECT_EQ(AccessTokenError::ERR_PERMISSION_DENIED,
-        AccessTokenManagerClient::GetInstance().SetSecCompEnhanceStatus(true));
-    EXPECT_EQ(3u, remote->setStatusCallCount_);
+        AccessTokenManagerClient::GetInstance().PrepareSecCompEnhance());
+    EXPECT_EQ(2u, remote->prepareCallCount_);
 }
 
 #ifdef ACCESSTOKEN_MANAGER_CLIENT_TEST_ENABLE
@@ -2836,6 +3196,242 @@ HWTEST_F(AccessTokenMockTest, GetHapBaseInfoByUidSuccess001, TestSize.Level4)
     EXPECT_EQ(remote->bundleName_, info.bundleName);
     EXPECT_EQ(remote->instIndex_, info.instIndex);
     EXPECT_EQ(1U, remote->baseInfoCallCount_);
+}
+
+/**
+ * @tc.name: GetHapTokenIdentityListProxyNull001
+ * @tc.desc: GetHapTokenIdentityList returns service abnormal when proxy is null.
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, GetHapTokenIdentityListProxyNull001, TestSize.Level4)
+{
+    std::vector<HapTokenIdentity> infos;
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetHapTokenIdentityList(infos));
+}
+
+/**
+ * @tc.name: GetHapTokenIdentityListProxyError001
+ * @tc.desc: GetHapTokenIdentityList passes the service error code through (AC-1.4).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, GetHapTokenIdentityListProxyError001, TestSize.Level4)
+{
+    auto remote = InstallGetHapTokenIdentityListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = AccessTokenError::ERR_PERMISSION_DENIED;
+
+    std::vector<HapTokenIdentity> infos;
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_DENIED, AccessTokenKit::GetHapTokenIdentityList(infos));
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: GetHapTokenIdentityListSuccess001
+ * @tc.desc: GetHapTokenIdentityList returns the paired base info and identity list
+ *           (the pre-filled stale entry is replaced on success).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, GetHapTokenIdentityListSuccess001, TestSize.Level4)
+{
+    auto remote = InstallGetHapTokenIdentityListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    HapTokenIdentity itemA;
+    itemA.baseInfo.userID = 100; // 100: user id
+    itemA.baseInfo.bundleName = "com.example.reconcile.a";
+    itemA.baseInfo.instIndex = 0;
+    itemA.identity.tokenId = 0x1234567800000001ULL; // full 64-bit token id
+    itemA.identity.uid = -1; // spec: uid is reserved, the list returns -1
+    itemA.identity.appUid = 99001;
+    HapTokenIdentity itemB;
+    itemB.baseInfo.userID = 101; // 101: user id
+    itemB.baseInfo.bundleName = "com.example.reconcile.b";
+    itemB.baseInfo.instIndex = 1;
+    itemB.identity.tokenId = 0x1234567800000002ULL;
+    itemB.identity.uid = -1; // spec: uid is reserved, the list returns -1
+    itemB.identity.appUid = 99002;
+    remote->infos_ = {itemA, itemB};
+
+    std::vector<HapTokenIdentity> infos;
+    HapTokenIdentity sentinel;
+    sentinel.baseInfo.bundleName = "stale.sentinel";
+    infos.emplace_back(sentinel);
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::GetHapTokenIdentityList(infos));
+    ASSERT_EQ(2U, infos.size());
+    EXPECT_EQ(itemA.baseInfo.bundleName, infos[0].baseInfo.bundleName);
+    EXPECT_EQ(itemA.baseInfo.userID, infos[0].baseInfo.userID);
+    EXPECT_EQ(itemA.baseInfo.instIndex, infos[0].baseInfo.instIndex);
+    EXPECT_EQ(itemA.identity.tokenId, infos[0].identity.tokenId);
+    EXPECT_EQ(itemA.identity.uid, infos[0].identity.uid);
+    EXPECT_EQ(itemA.identity.appUid, infos[0].identity.appUid);
+    EXPECT_EQ(itemB.baseInfo.bundleName, infos[1].baseInfo.bundleName);
+    EXPECT_EQ(itemB.identity.tokenId, infos[1].identity.tokenId);
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: GetHapTokenIdentityListRawDataInvalid001
+ * @tc.desc: GetHapTokenIdentityList reports read parcel failed and clears the output when
+ *           the rawdata cannot be parsed (stale entries never leak on failure).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, GetHapTokenIdentityListRawDataInvalid001, TestSize.Level4)
+{
+    auto remote = InstallGetHapTokenIdentityListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->rawDataInvalid_ = true;
+
+    std::vector<HapTokenIdentity> infos;
+    HapTokenIdentity sentinel;
+    sentinel.baseInfo.bundleName = "stale.sentinel";
+    infos.emplace_back(sentinel);
+    ASSERT_EQ(AccessTokenError::ERR_READ_PARCEL_FAILED, AccessTokenKit::GetHapTokenIdentityList(infos));
+    EXPECT_TRUE(infos.empty());
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListProxyNull001
+ * @tc.desc: ReconcileHapPathInfoList returns service abnormal when proxy is null
+ *           (a valid list passes the kit pre-validation before the proxy is acquired).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListProxyNull001, TestSize.Level4)
+{
+    std::vector<HapReconcileInfo> infoList;
+    HapReconcileInfo info;
+    info.bundleName = "com.example.reconcile.proxy.null";
+    info.hapPaths = {"/system/app/com.example.reconcile.proxy.null/entry.hap"};
+    infoList.emplace_back(info);
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListParamInvalid001
+ * @tc.desc: The kit pre-validation rejects an empty list, an empty bundle name and the
+ *           query-only CURRENT_MODE before any IPC is sent (AC-1.3).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListParamInvalid001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID,
+        AccessTokenKit::ReconcileHapPathInfoList(std::vector<HapReconcileInfo> {}));
+
+    HapReconcileInfo invalidName;
+    invalidName.bundleName = "";
+    std::vector<HapReconcileInfo> invalidNameList = {invalidName};
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::ReconcileHapPathInfoList(invalidNameList));
+
+    HapReconcileInfo invalidMode;
+    invalidMode.bundleName = "com.example.reconcile.invalid.mode";
+    invalidMode.mode = MultipleMode::CURRENT_MODE;
+    std::vector<HapReconcileInfo> invalidModeList = {invalidMode};
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::ReconcileHapPathInfoList(invalidModeList));
+
+    EXPECT_EQ(0U, remote->callCount_);
+    EXPECT_TRUE(remote->received_.empty());
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListExceedLimit001
+ * @tc.desc: The kit pre-validation rejects more than 50 apps per request and sends no IPC.
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListExceedLimit001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    HapReconcileInfo info;
+    info.bundleName = "com.example.reconcile.overflow";
+    info.hapPaths = {"/system/app/com.example.reconcile.overflow/entry.hap"};
+    std::vector<HapReconcileInfo> infoList(51, info); // 51: one above the 50-app contract bound
+
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+    EXPECT_EQ(0U, remote->callCount_);
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListSuccess001
+ * @tc.desc: A 50-app request passes validation; the wire carries the converted IDL list
+ *           (mode cast, paths and pre-authorization fields preserved).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListSuccess001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+
+    std::vector<HapReconcileInfo> infoList;
+    HapReconcileInfo first;
+    first.bundleName = "com.example.reconcile.first";
+    first.mode = MultipleMode::SUB_MODE;
+    first.hapPaths = {"/system/app/com.example.reconcile.first/entry.hap"};
+    first.isPreinstalled = true;
+    PreAuthorizationInfo preAuth;
+    preAuth.permissionName = "ohos.permission.RECONCILE_PRE_AUTH_TEST";
+    preAuth.userCancelable = true;
+    first.preAuthorizationInfo = {preAuth};
+    infoList.emplace_back(first);
+    while (infoList.size() < 50) { // 50: contract batch upper bound
+        HapReconcileInfo filler;
+        filler.bundleName = "com.example.reconcile.filler." + std::to_string(infoList.size());
+        filler.hapPaths = {"/system/app/filler.hap"};
+        infoList.emplace_back(filler);
+    }
+
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+    EXPECT_EQ(1U, remote->callCount_);
+    ASSERT_EQ(50U, remote->received_.size());
+    EXPECT_EQ(first.bundleName, remote->received_[0].bundleName);
+    EXPECT_EQ(MultipleModeEnumIdl::SUB_MODE, remote->received_[0].mode);
+    ASSERT_EQ(1U, remote->received_[0].hapPaths.size());
+    EXPECT_EQ(first.hapPaths[0], remote->received_[0].hapPaths[0]);
+    EXPECT_TRUE(remote->received_[0].isPreinstalled);
+    EXPECT_FALSE(remote->received_[1].isPreinstalled);
+    ASSERT_EQ(1U, remote->received_[0].preAuthorizationInfo.size());
+    EXPECT_EQ(preAuth.permissionName, remote->received_[0].preAuthorizationInfo[0].permissionName);
+    EXPECT_EQ(preAuth.userCancelable, remote->received_[0].preAuthorizationInfo[0].userCancelable);
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListProxyError001
+ * @tc.desc: ReconcileHapPathInfoList passes the service error code through (AC-1.4).
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListProxyError001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = AccessTokenError::ERR_PERMISSION_DENIED;
+
+    HapReconcileInfo info;
+    info.bundleName = "com.example.reconcile.error";
+    info.hapPaths = {"/system/app/com.example.reconcile.error/entry.hap"};
+    std::vector<HapReconcileInfo> infoList = {info};
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_DENIED, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+    EXPECT_EQ(1U, remote->callCount_);
+}
+
+/**
+ * @tc.name: ReconcileHapPathInfoListConvertResult001
+ * @tc.desc: ReconcileHapPathInfoList maps the low-level invalid-data code to the
+ *           write-parcel-failed error via ConvertResult.
+ * @tc.type: FUNC
+ */
+HWTEST_F(AccessTokenMockTest, ReconcileHapPathInfoListConvertResult001, TestSize.Level4)
+{
+    auto remote = InstallReconcileHapPathInfoListRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->result_ = ERR_INVALID_DATA;
+
+    HapReconcileInfo info;
+    info.bundleName = "com.example.reconcile.convert";
+    info.hapPaths = {"/system/app/com.example.reconcile.convert/entry.hap"};
+    std::vector<HapReconcileInfo> infoList = {info};
+    ASSERT_EQ(AccessTokenError::ERR_WRITE_PARCEL_FAILED, AccessTokenKit::ReconcileHapPathInfoList(infoList));
+    EXPECT_EQ(1U, remote->callCount_);
 }
 #endif
 }  // namespace AccessToken

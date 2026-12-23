@@ -34,6 +34,7 @@
 #include "install_session_proxy_death_param.h"
 #include "install_sysevent_reporter.h"
 #include "permission_kernel_utils.h"
+#include "permission_feature_manager.h"
 #include "tokenid_attributes.h"
 #undef private
 #include "access_token.h"
@@ -42,6 +43,7 @@
 #include "hap_token_info.h"
 #include "generic_values.h"
 #include "token_field_const.h"
+#include "permission_map.h"
 #include "perm_setproc.h"
 #include "time_util.h"
 #include "token_setproc.h"
@@ -8957,6 +8959,247 @@ HWTEST_F(InstallSessionManagerMockTest, ResolveModulePathsInvalidPath001, TestSi
     std::vector<std::string> modulePaths;
     EXPECT_EQ(ERR_VERIFY_CANT_OPEN, InstallDbRepository::ResolveModulePaths(cache, modulePathMap, modulePaths));
     EXPECT_TRUE(modulePaths.empty());
+}
+
+/**
+ * @tc.name: FilterPermByFeatureTest001
+ * @tc.desc: With empty supported features, system-app permissions carrying any
+ *           feature are filtered out during CheckHapPermissionInfo;
+ *           featureless permissions are retained.
+ * @tc.type: FUNC
+ */
+HWTEST_F(InstallSessionManagerMockTest, FilterPermByFeatureTest001, TestSize.Level1)
+{
+    // No features supported: any permission with a non-empty feature is filtered
+    PermissionFeatureManager::GetInstance().SetFeatures({});
+
+    std::string bundleName = "FilterPermFeatureBundle";
+    // SYSTEM → isSystem=true (feature filter active)
+    // cam: no feature → retained; syswin:unsupported_test_feature → filtered
+    std::string path =
+        "/SYSTEM/system_basic/state:[cam,syswin:unsupported_test_feature]/acl:[]/Module001/" + bundleName;
+
+    BundleHapList hapList{std::vector<std::string>{path}, false, TEST_USER_ID};
+    int32_t sessionId = 0;
+    std::vector<TrustedBundleInfo> bundleInfo;
+    HapVerifyResultInfo resultInfo;
+    ASSERT_EQ(ERR_OK, g_installSessionManager->CheckHapSignInfo(
+        hapList, nullptr, sessionId, bundleInfo, resultInfo, QUERY_ALL_SIGN_INFO));
+
+    HapInfoCheckResult result;
+    ASSERT_EQ(ERR_OK, g_installSessionManager->CheckHapPermissionInfo(
+        sessionId, TYPE_INSTALL, MultipleMode::DEFAULT_OR_MAIN_MODE, result));
+
+    HapBaseInfo baseInfo;
+    baseInfo.userID = TEST_USER_ID;
+    baseInfo.bundleName = bundleName;
+    baseInfo.instIndex = 0;
+    Identity identity = {0, -1};
+    ASSERT_EQ(ERR_OK, g_installSessionManager->PrepareHapIdentity(
+        sessionId, baseInfo, CommonBundlePolicy(), nullptr, identity));
+    ASSERT_NE(0, identity.tokenId);
+
+    std::map<std::string, std::string> modulePathMap;
+    modulePathMap[path] = path;
+    ASSERT_EQ(ERR_OK, g_installSessionManager->FinishInstall(sessionId, true, modulePathMap));
+
+    AccessTokenID tokenId = static_cast<AccessTokenID>(identity.tokenId);
+
+    // Verify via brief data: syswin filtered out, cam retained.
+    std::vector<BriefPermData> briefData;
+    ASSERT_EQ(RET_SUCCESS,
+        PermissionDataBrief::GetInstance().GetBriefPermDataByTokenId(tokenId, briefData));
+    uint32_t cameraOpcode = 0;
+    uint32_t syswinOpcode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.CAMERA", cameraOpcode));
+    ASSERT_TRUE(TransferPermissionToOpcode(
+        "ohos.permission.SYSTEM_FLOAT_WINDOW", syswinOpcode));
+    bool cameraFound = false;
+    bool syswinFound = false;
+    for (const auto& p : briefData) {
+        if (p.permCode == static_cast<uint16_t>(cameraOpcode)) {
+            cameraFound = true;
+        }
+        if (p.permCode == static_cast<uint16_t>(syswinOpcode)) {
+            syswinFound = true;
+        }
+    }
+    EXPECT_TRUE(cameraFound);   // no feature → not filtered → in brief data
+    EXPECT_FALSE(syswinFound);  // unsupported feature → filtered out
+
+    // Restore: reset features to empty (default state)
+    PermissionFeatureManager::GetInstance().SetFeatures({});
+}
+
+/**
+ * @tc.name: FilterPermByFeatureTest002
+ * @tc.desc: With non-empty supported features, permissions whose feature is
+ *           not in the supported set are filtered, while supported and
+ *           featureless permissions are retained.
+ * @tc.type: FUNC
+ */
+HWTEST_F(InstallSessionManagerMockTest, FilterPermByFeatureTest002, TestSize.Level1)
+{
+    // One feature supported: permissions with other features are filtered
+    PermissionFeatureManager::GetInstance().SetFeatures({"supported_feature"});
+
+    std::string bundleName = "FilterPermFeaturePartialBundle";
+    // syswin:supported_feature → retained; getwifi:unsupported_feature → filtered
+    std::string path = "/SYSTEM/system_basic/state:[cam,syswin:supported_feature,getwifi:unsupported_feature]"
+        "/acl:[getwifi]/Module001/" + bundleName;
+
+    BundleHapList hapList{std::vector<std::string>{path}, false, TEST_USER_ID};
+    int32_t sessionId = 0;
+    std::vector<TrustedBundleInfo> bundleInfo;
+    HapVerifyResultInfo resultInfo;
+    ASSERT_EQ(ERR_OK, g_installSessionManager->CheckHapSignInfo(
+        hapList, nullptr, sessionId, bundleInfo, resultInfo, QUERY_ALL_SIGN_INFO));
+
+    HapInfoCheckResult result;
+    ASSERT_EQ(ERR_OK, g_installSessionManager->CheckHapPermissionInfo(
+        sessionId, TYPE_INSTALL, MultipleMode::DEFAULT_OR_MAIN_MODE, result));
+
+    HapBaseInfo baseInfo;
+    baseInfo.userID = TEST_USER_ID;
+    baseInfo.bundleName = bundleName;
+    baseInfo.instIndex = 0;
+    Identity identity = {0, -1};
+    ASSERT_EQ(ERR_OK, g_installSessionManager->PrepareHapIdentity(
+        sessionId, baseInfo, CommonBundlePolicy(), nullptr, identity));
+    ASSERT_NE(0, identity.tokenId);
+
+    std::map<std::string, std::string> modulePathMap;
+    modulePathMap[path] = path;
+    ASSERT_EQ(ERR_OK, g_installSessionManager->FinishInstall(sessionId, true, modulePathMap));
+
+    AccessTokenID tokenId = static_cast<AccessTokenID>(identity.tokenId);
+    std::vector<BriefPermData> briefData;
+    ASSERT_EQ(RET_SUCCESS,
+        PermissionDataBrief::GetInstance().GetBriefPermDataByTokenId(tokenId, briefData));
+
+    uint32_t cameraOpcode = 0;
+    uint32_t syswinOpcode = 0;
+    uint32_t getwifiOpcode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.CAMERA", cameraOpcode));
+    ASSERT_TRUE(TransferPermissionToOpcode(
+        "ohos.permission.SYSTEM_FLOAT_WINDOW", syswinOpcode));
+    ASSERT_TRUE(TransferPermissionToOpcode(
+        "ohos.permission.GET_WIFI_INFO_INTERNAL", getwifiOpcode));
+    bool cameraFound = false;
+    bool syswinFound = false;
+    bool getwifiFound = false;
+    for (const auto& p : briefData) {
+        if (p.permCode == static_cast<uint16_t>(cameraOpcode)) {
+            cameraFound = true;
+        }
+        if (p.permCode == static_cast<uint16_t>(syswinOpcode)) {
+            syswinFound = true;
+        }
+        if (p.permCode == static_cast<uint16_t>(getwifiOpcode)) {
+            getwifiFound = true;
+        }
+    }
+    EXPECT_TRUE(cameraFound);    // no feature → retained
+    EXPECT_TRUE(syswinFound);    // supported_feature in SetFeatures → retained
+    EXPECT_FALSE(getwifiFound);  // unsupported_feature not in SetFeatures → filtered
+
+    // Restore: reset features to empty (default state)
+    PermissionFeatureManager::GetInstance().SetFeatures({});
+}
+
+/**
+ * @tc.name: FilterPermByFeatureTest003
+ * @tc.desc: Feature filtering applies to both permBriefDataLists and
+ *           extendPermLists: unsupported-feature perms are removed from both.
+ * @tc.type: FUNC
+ */
+HWTEST_F(InstallSessionManagerMockTest, FilterPermByFeatureTest003, TestSize.Level1)
+{
+    // One feature supported: permissions with other features are filtered
+    PermissionFeatureManager::GetInstance().SetFeatures({"supported_feature"});
+
+    std::string bundleName = "FilterPermExtendBundle";
+    // ext:[kernel,getwifi] puts both in aclExtendedMap (with value "extValue");
+    // state: puts all three in permStateList, so FillExtendedPerm includes
+    // kernel and getwifi in extendPermLists. kernel has hasValue=true so
+    // ReplaceExtendedValueByTokenIdLocked actually stores it.
+    std::string path = "/SYSTEM/system_basic/state:[cam,kernel:supported_feature,getwifi:unsupported_feature]"
+        "/acl:[getwifi]/ext:[kernel,getwifi]/Module001/" + bundleName;
+
+    BundleHapList hapList{std::vector<std::string>{path}, false, TEST_USER_ID};
+    int32_t sessionId = 0;
+    std::vector<TrustedBundleInfo> bundleInfo;
+    HapVerifyResultInfo resultInfo;
+    ASSERT_EQ(ERR_OK, g_installSessionManager->CheckHapSignInfo(
+        hapList, nullptr, sessionId, bundleInfo, resultInfo, QUERY_ALL_SIGN_INFO));
+
+    HapInfoCheckResult result;
+    ASSERT_EQ(ERR_OK, g_installSessionManager->CheckHapPermissionInfo(
+        sessionId, TYPE_INSTALL, MultipleMode::DEFAULT_OR_MAIN_MODE, result));
+
+    HapBaseInfo baseInfo;
+    baseInfo.userID = TEST_USER_ID;
+    baseInfo.bundleName = bundleName;
+    baseInfo.instIndex = 0;
+    Identity identity = {0, -1};
+    ASSERT_EQ(ERR_OK, g_installSessionManager->PrepareHapIdentity(
+        sessionId, baseInfo, CommonBundlePolicy(), nullptr, identity));
+    ASSERT_NE(0, identity.tokenId);
+
+    std::map<std::string, std::string> modulePathMap;
+    modulePathMap[path] = path;
+    ASSERT_EQ(ERR_OK, g_installSessionManager->FinishInstall(sessionId, true, modulePathMap));
+
+    AccessTokenID tokenId = static_cast<AccessTokenID>(identity.tokenId);
+
+    // 1. Verify permBriefDataLists: cam retained, kernel retained, getwifi filtered
+    std::vector<BriefPermData> briefData;
+    ASSERT_EQ(RET_SUCCESS,
+        PermissionDataBrief::GetInstance().GetBriefPermDataByTokenId(tokenId, briefData));
+    uint32_t cameraOpcode = 0;
+    uint32_t kernelOpcode = 0;
+    uint32_t getwifiOpcode = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.CAMERA", cameraOpcode));
+    ASSERT_TRUE(TransferPermissionToOpcode(
+        "ohos.permission.kernel.SUPPORT_PLUGIN", kernelOpcode));
+    ASSERT_TRUE(TransferPermissionToOpcode(
+        "ohos.permission.GET_WIFI_INFO_INTERNAL", getwifiOpcode));
+    bool cameraFound = false;
+    bool kernelFound = false;
+    bool getwifiFound = false;
+    for (const auto& p : briefData) {
+        if (p.permCode == static_cast<uint16_t>(cameraOpcode)) {
+            cameraFound = true;
+        }
+        if (p.permCode == static_cast<uint16_t>(kernelOpcode)) {
+            kernelFound = true;
+        }
+        if (p.permCode == static_cast<uint16_t>(getwifiOpcode)) {
+            getwifiFound = true;
+        }
+    }
+    EXPECT_TRUE(cameraFound);    // no feature → retained
+    EXPECT_TRUE(kernelFound);    // supported_feature → retained
+    EXPECT_FALSE(getwifiFound);  // unsupported_feature → filtered
+
+    // 2. Verify extendPermLists: kernel retained (hasValue=true), getwifi filtered
+    std::vector<PermissionWithValue> extPerms;
+    PermissionDataBrief::GetInstance().GetExtendedValueList(tokenId, extPerms);
+    bool extKernelFound = false;
+    bool extGetwifiFound = false;
+    for (const auto& e : extPerms) {
+        if (e.permissionName == "ohos.permission.kernel.SUPPORT_PLUGIN") {
+            extKernelFound = true;
+        }
+        if (e.permissionName == "ohos.permission.GET_WIFI_INFO_INTERNAL") {
+            extGetwifiFound = true;
+        }
+    }
+    EXPECT_TRUE(extKernelFound);   // supported_feature + hasValue → retained in extend
+    EXPECT_FALSE(extGetwifiFound); // unsupported_feature → filtered from extend
+
+    // Restore: reset features to empty (default state)
+    PermissionFeatureManager::GetInstance().SetFeatures({});
 }
 } // namespace AccessToken
 } // namespace Security

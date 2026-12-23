@@ -15,17 +15,23 @@
 
 #include "el5_filekey_manager_service_mock_unittest.h"
 
+#include <condition_variable>
+#include <mutex>
+
 #include "accesstoken_kit.h"
 #include "el5_filekey_callback_interface_stub.h"
 #include "el5_filekey_manager_error.h"
+#include "el5_filekey_user_access_result_interface_stub.h"
 #include "el5_test_common.h"
 #include "mock_ipc.h"
+#include "sys_binder.h"
 #include "token_setproc.h"
 
 using namespace testing::ext;
 using namespace OHOS::Security::AccessToken;
 namespace {
 constexpr uint32_t SCREEN_ON_DELAY_TIME = 30;
+constexpr uint32_t WAIT_RESULT_TIMEOUT_MS = 5000;
 } // namespace
 
 void El5FilekeyManagerServiceMockTest::SetUpTestCase()
@@ -104,6 +110,26 @@ public:
         return EFM_SUCCESS;
     }
 
+    int32_t LoadUserAppKey(int32_t userId, const LoadOption &option)
+    {
+        return EFM_SUCCESS;
+    }
+
+    int32_t AcquireUserAccess(int32_t userId)
+    {
+        return userAccessRet_;
+    }
+
+    int32_t ReleaseUserAccess(int32_t userId)
+    {
+        return userAccessRet_;
+    }
+
+    void SetUserAccessRet(int32_t ret)
+    {
+        userAccessRet_ = ret;
+    }
+
     int32_t HandleUserCommonEvent(const std::string &eventName, int32_t userId)
     {
         return EFM_SUCCESS;
@@ -133,6 +159,46 @@ public:
     {
         GTEST_LOG_(INFO) << "SetStartReason.";
     }
+
+private:
+    int32_t userAccessRet_ = EFM_SUCCESS;
+};
+
+class TestUserAccessCallback : public El5FilekeyUserAccessResultInterfaceStub {
+public:
+    OHOS::ErrCode OnResult(int32_t resultCode) override
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        invokeCount_++;
+        lastResult_ = resultCode;
+        cv_.notify_all();
+        return OHOS::ERR_OK;
+    }
+
+    int32_t GetInvokeCount()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return invokeCount_;
+    }
+
+    int32_t GetLastResult()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return lastResult_;
+    }
+
+    bool WaitResult(int32_t expectCount, uint32_t timeoutMs)
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        return cv_.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+            [this, expectCount]() { return invokeCount_ >= expectCount; });
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    int32_t invokeCount_ = 0;
+    int32_t lastResult_ = -1;
 };
 
 /**
@@ -628,3 +694,332 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, Unmarshalling001, TestSize.Level1)
     ASSERT_EQ(info != nullptr, true);
     ASSERT_EQ(info->bundleName, "ohos.permission.test");
 }
+
+/**
+ * @tc.name: LoadUserAppKey001
+ * @tc.desc: Load user app key, service_ is null.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey001, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = nullptr;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    LoadOptionIdl option;
+    option.isLoadAllKeys = true;
+    ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: LoadUserAppKey002
+ * @tc.desc: Load user app key, service_ is not null.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey002, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    LoadOptionIdl option;
+    option.isLoadAllKeys = true;
+    ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: LoadUserAppKey003
+ * @tc.desc: Load user app key without permission.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey003, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = 100;
+    LoadOptionIdl option;
+    option.isLoadAllKeys = true;
+    ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: LoadUserAppKey004
+ * @tc.desc: Load user app key with invalid userId.
+ * @tc.type: FUNC
+ * @tc.require: issueI9JGMV
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey004, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = -1;
+    LoadOptionIdl option;
+    option.isLoadAllKeys = false;
+    ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: AcquireUserAccess001
+ * @tc.desc: Acquire user access, service_ is null, result is delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess001, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = nullptr;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_SUCCESS);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: AcquireUserAccess002
+ * @tc.desc: Acquire user access, service_ is not null, result is delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess002, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_SUCCESS);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: AcquireUserAccess003
+ * @tc.desc: Acquire user access without permission, rejection delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess003, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_ERR_NO_PERMISSION);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: AcquireUserAccess004
+ * @tc.desc: Acquire user access with invalid userId, rejection delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess004, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = -1;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: AcquireUserAccess005
+ * @tc.desc: Acquire user access without permission and with invalid userId,
+ *           permission check takes precedence over parameter check.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess005, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = -1;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_ERR_NO_PERMISSION);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: AcquireUserAccess006
+ * @tc.desc: Acquire user access with null callback, rejected synchronously.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess006, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = nullptr;
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: AcquireUserAccess007
+ * @tc.desc: Acquire user access, ext policy fails, failure code is delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, AcquireUserAccess007, TestSize.Level0)
+{
+    TestEl5FilekeyServiceExt *ext = new TestEl5FilekeyServiceExt();
+    ext->SetUserAccessRet(EFM_ERR_CALL_POLICY_FAILED);
+    el5FilekeyManagerService_->service_ = ext;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->AcquireUserAccess(userId, callback), EFM_SUCCESS);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_CALL_POLICY_FAILED);
+}
+
+/**
+ * @tc.name: ReleaseUserAccess001
+ * @tc.desc: Release user access, service_ is null, result is delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess001, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = nullptr;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_SUCCESS);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_SUCCESS);
+}
+/**
+ * @tc.name: ReleaseUserAccess002
+ * @tc.desc: Release user access, ext policy succeeds, result is delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess002, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_SUCCESS);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_SUCCESS);
+}
+/**
+ * @tc.name: ReleaseUserAccess003
+ * @tc.desc: Release user access without permission, rejection delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess003, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_ERR_NO_PERMISSION);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_NO_PERMISSION);
+}
+/**
+ * @tc.name: ReleaseUserAccess004
+ * @tc.desc: Release user access, ext policy fails, failure code is delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess004, TestSize.Level0)
+{
+    TestEl5FilekeyServiceExt *ext = new TestEl5FilekeyServiceExt();
+    ext->SetUserAccessRet(EFM_ERR_CALL_POLICY_FAILED);
+    el5FilekeyManagerService_->service_ = ext;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_SUCCESS);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_CALL_POLICY_FAILED);
+}
+/**
+ * @tc.name: ReleaseUserAccess005
+ * @tc.desc: Release user access with invalid userId, rejection delivered by callback.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess005, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = -1;
+    OHOS::sptr<TestUserAccessCallback> callback = new TestUserAccessCallback();
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
+    ASSERT_TRUE(callback->WaitResult(1, WAIT_RESULT_TIMEOUT_MS));
+    ASSERT_EQ(callback->GetLastResult(), EFM_ERR_INVALID_PARAMETER);
+}
+/**
+ * @tc.name: ReleaseUserAccess006
+ * @tc.desc: Release user access with null callback, rejected synchronously.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, ReleaseUserAccess006, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("foundation");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    OHOS::sptr<TestUserAccessCallback> callback = nullptr;
+    ASSERT_EQ(el5FilekeyManagerService_->ReleaseUserAccess(userId, callback), EFM_ERR_INVALID_PARAMETER);
+}
+

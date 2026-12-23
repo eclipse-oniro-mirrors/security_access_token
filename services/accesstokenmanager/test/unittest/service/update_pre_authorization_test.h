@@ -13,9 +13,28 @@
  * limitations under the License.
  */
 
-#ifndef SET_SEC_COMP_ENHANCE_STATUS_STUB_FUZZER_H
-#define SET_SEC_COMP_ENHANCE_STATUS_STUB_FUZZER_H
+#ifndef UPDATE_PRE_AUTHORIZATION_TEST_H
+#define UPDATE_PRE_AUTHORIZATION_TEST_H
 
-#define FUZZ_PROJECT_NAME "setseccompenhancestatusstub_fuzzer"
+#include <gtest/gtest.h>
 
-#endif // SET_SEC_COMP_ENHANCE_STATUS_STUB_FUZZER_H
+#define private public
+#include "accesstoken_manager_service.h"
+#undef private
+
+namespace OHOS {
+namespace Security {
+namespace AccessToken {
+class UpdatePreAuthorizationTest : public testing::Test {
+public:
+    static void SetUpTestCase();
+    static void TearDownTestCase();
+    void SetUp();
+    void TearDown();
+
+    std::shared_ptr<AccessTokenManagerService> atManagerService_;
+};
+} // namespace AccessToken
+} // namespace Security
+} // namespace OHOS
+#endif // UPDATE_PRE_AUTHORIZATION_TEST_H

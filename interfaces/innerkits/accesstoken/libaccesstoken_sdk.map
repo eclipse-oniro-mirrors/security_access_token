@@ -1,4 +1,4 @@
-# Copyright (c) 2023-2024 Huawei Device Co., Ltd.
+# Copyright (c) 2023-2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -42,6 +42,8 @@
         "OHOS::Security::AccessToken::AccessTokenKit::GetHapSignInfo(std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, unsigned int, std::__h::vector<OHOS::Security::AccessToken::TrustedBundleInfo, std::__h::allocator<OHOS::Security::AccessToken::TrustedBundleInfo>>&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetHapSignInfo(std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, unsigned int, OHOS::Security::AccessToken::MultipleMode, std::__h::vector<OHOS::Security::AccessToken::TrustedBundleInfo, std::__h::allocator<OHOS::Security::AccessToken::TrustedBundleInfo>>&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetCachePolicyBySessionId(int, std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, OHOS::Security::AccessToken::BundlePolicyInfo&)";
+        "OHOS::Security::AccessToken::AccessTokenKit::GetHapTokenIdentityList(std::__h::vector<OHOS::Security::AccessToken::HapTokenIdentity, std::__h::allocator<OHOS::Security::AccessToken::HapTokenIdentity>>&)";
+        "OHOS::Security::AccessToken::AccessTokenKit::ReconcileHapPathInfoList(std::__h::vector<OHOS::Security::AccessToken::HapReconcileInfo, std::__h::allocator<OHOS::Security::AccessToken::HapReconcileInfo>> const&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetHapTokenInfo(unsigned int, OHOS::Security::AccessToken::HapTokenInfo&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetTokenIDByUserID(int, std::__h::unordered_set<unsigned int, std::__h::hash<unsigned int>, std::__h::equal_to<unsigned int>, std::__h::allocator<unsigned int>>&, int)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetNativeTokenInfo(unsigned int, OHOS::Security::AccessToken::NativeTokenInfo&)";
@@ -112,10 +114,11 @@
         "OHOS::Security::AccessToken::AccessTokenKit::GetReqPermissionByName(unsigned int, std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>>&)";
         "OHOS::Security::AccessToken::AccessTokenKit::RegisterSecCompEnhance(OHOS::Security::AccessToken::SecCompEnhanceData const&)";
         "OHOS::Security::AccessToken::AccessTokenKit::UpdateSecCompEnhance(int, unsigned int)";
-        "OHOS::Security::AccessToken::AccessTokenKit::GetSecCompEnhance(int, OHOS::Security::AccessToken::SecCompEnhanceData&)";
+        "OHOS::Security::AccessToken::AccessTokenKit::GetSecCompEnhance(int, unsigned int, OHOS::Security::AccessToken::SecCompEnhanceData&)";
         "OHOS::Security::AccessToken::AccessTokenKit::StoreSecCompEnhanceKey(OHOS::Security::AccessToken::SecCompEnhanceKey const&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetSecCompEnhanceKey(OHOS::Security::AccessToken::SecCompEnhanceKey&)";
-        "OHOS::Security::AccessToken::AccessTokenKit::SetSecCompEnhanceStatus(bool)";
+        "OHOS::Security::AccessToken::AccessTokenKit::PrepareSecCompEnhance()";
+        "OHOS::Security::AccessToken::AccessTokenKit::RestoreSecCompEnhance()";
         "OHOS::Security::AccessToken::AccessTokenKit::GetKernelPermissions(unsigned int, std::__h::vector<OHOS::Security::AccessToken::PermissionWithValue, std::__h::allocator<OHOS::Security::AccessToken::PermissionWithValue>>&)";
         "OHOS::Security::AccessToken::AccessTokenKit::InitCliToken(OHOS::Security::AccessToken::CliInitInfo const&, OHOS::Security::AccessToken::AccessTokenIDEx&, std::__h::vector<OHOS::Security::AccessToken::PermissionWithValue, std::__h::allocator<OHOS::Security::AccessToken::PermissionWithValue>>&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetHostTokenId(unsigned int, unsigned int&)";
@@ -125,9 +128,6 @@
         "OHOS::Security::AccessToken::AccessTokenKit::GetAutomationControlTargets(unsigned int, std::__h::vector<OHOS::Security::AccessToken::AutomationControlTargetResult, std::__h::allocator<OHOS::Security::AccessToken::AutomationControlTargetResult>>&)";
         "OHOS::Security::AccessToken::AccessTokenKit::GetAutomationControlControllers(unsigned int, std::__h::vector<OHOS::Security::AccessToken::AutomationControlControllerInfo, std::__h::allocator<OHOS::Security::AccessToken::AutomationControlControllerInfo>>&)";
         "OHOS::Security::AccessToken::AccessTokenKit::CheckAutomationControlAccess(unsigned int, std::__h::vector<unsigned int, std::__h::allocator<unsigned int>> const&, std::__h::vector<OHOS::Security::AccessToken::AutomationControlAccessDecision, std::__h::allocator<OHOS::Security::AccessToken::AutomationControlAccessDecision>>&)";
-        "OHOS::Security::AccessToken::AccessTokenKit::GetCliPermissionRequestInfo(std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, std::__h::vector<OHOS::Security::AccessToken::CliInfo, std::__h::allocator<OHOS::Security::AccessToken::CliInfo>> const&, OHOS::Security::AccessToken::PermissionDialogResult&)";
-        "OHOS::Security::AccessToken::AccessTokenKit::GetCliPermissions(unsigned int, std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, std::__h::vector<OHOS::Security::AccessToken::CliInfo, std::__h::allocator<OHOS::Security::AccessToken::CliInfo>> const&, OHOS::Security::AccessToken::CliPermissionsResult&)";
-        "OHOS::Security::AccessToken::AccessTokenKit::GenerateCliAuthResult(unsigned int, std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, std::__h::vector<OHOS::Security::AccessToken::CliAuthInfo, std::__h::allocator<OHOS::Security::AccessToken::CliAuthInfo>> const&, OHOS::Security::AccessToken::ToolAuthResult&)";
         OHOS::Security::AccessToken::AccessTokenKit::IsSystemAppByFullTokenID*;
         OHOS::Security::AccessToken::AccessTokenKit::GetRenderTokenID*;
         OHOS::Security::AccessToken::AccessTokenKit::IsBinTokenId*;
@@ -138,6 +138,7 @@
         "OHOS::Security::AccessToken::AccessTokenKit::IsSupportedPermission(std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, bool&)";
         "OHOS::Security::AccessToken::AccessTokenKit::TransferPermissionToOpcode(std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>> const&, unsigned int&)";
         "OHOS::Security::AccessToken::AccessTokenKit::TransferOpcodeToPermission(unsigned int, std::__h::basic_string<char, std::__h::char_traits<char>, std::__h::allocator<char>>&)";
+        "OHOS::Security::AccessToken::AccessTokenKit::UpdatePreAuthorizationList(std::__h::vector<OHOS::Security::AccessToken::BundlePreAuthorization, std::__h::allocator<OHOS::Security::AccessToken::BundlePreAuthorization>> const&)";
     };
   local:
     *;

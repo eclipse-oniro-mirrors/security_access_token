@@ -31,6 +31,8 @@ namespace OHOS {
 namespace Security {
 namespace AccessToken {
 namespace {
+static constexpr int32_t SLEEP_TIME_SECONDS = 3;
+static std::shared_ptr<AccessTokenManagerService> atManagerService_ = nullptr;
 std::set<std::string> GetTableColumnNames(NativeRdb::RdbStore& rdbStore, const std::string& tableName)
 {
     std::set<std::string> names;
@@ -70,24 +72,25 @@ std::string GetColumnDefaultValue(NativeRdb::RdbStore& rdbStore, const std::stri
 
 void AccessTokenOpenCallbackTest::SetUpTestCase()
 {
-}
-
-void AccessTokenOpenCallbackTest::TearDownTestCase()
-{
-}
-
-void AccessTokenOpenCallbackTest::SetUp()
-{
     atManagerService_ = DelayedSingleton<AccessTokenManagerService>::GetInstance();
     ASSERT_NE(nullptr, atManagerService_);
     atManagerService_->Initialize();
     ASSERT_NE(nullptr, AccessTokenDb::GetInstance());
 }
 
-void AccessTokenOpenCallbackTest::TearDown()
+void AccessTokenOpenCallbackTest::TearDownTestCase()
 {
+    sleep(SLEEP_TIME_SECONDS); // wait for async thread finished
     DelayedSingleton<AccessTokenManagerService>::DestroyInstance();
     atManagerService_ = nullptr;
+}
+
+void AccessTokenOpenCallbackTest::SetUp()
+{
+}
+
+void AccessTokenOpenCallbackTest::TearDown()
+{
 }
 
 /**

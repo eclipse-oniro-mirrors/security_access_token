@@ -26,6 +26,7 @@
 #include "permission_record.h"
 #define private public
 #include "active_status_callback_manager.h"
+#include "disable_policy_cbk_manager.h"
 #include "permission_record_manager.h"
 #include "permission_used_record_db.h"
 #ifdef REMOTE_PRIVACY_ENABLE
@@ -133,6 +134,8 @@ void PermissionRecordManagerTest::SetUpTestCase()
 void PermissionRecordManagerTest::TearDownTestCase()
 {
     PrivacyTestCommon::ResetTestEvironment();
+    // To avoid calling pure virtual function during ffrt destruction
+    DelayedSingleton<DisablePolicyCbkManager>::DestroyInstance();
 }
 
 void PermissionRecordManagerTest::SetUp()

@@ -133,7 +133,15 @@ public:
     char ver;
     int userID = 0;
     std::string bundleName;
-    /** which version of the SDK is used to develop this hap */
+    /**
+     * Major version of the target API version of the hap.
+     * Only the major version is kept by ATM (for example, 26 for "26.0.0");
+     * minor and patch versions are neither stored nor distinguished.
+     * Do NOT use this field to derive the full API version. When the full
+     * version info is needed (minor/patch version, compileSdkVersion, etc.),
+     * query the bundle manager (BundleManagerKit for apps, IBundleMgr for
+     * native system callers) instead.
+     */
     int32_t apiVersion;
     /** instance index */
     int instIndex = 0;
@@ -368,6 +376,38 @@ struct BundleMigrateResult final {
     std::vector<AccessTokenIDEx> tokenIdList;
     std::vector<ReservedType> reservedTypeList;
     int32_t errcode = 0;
+};
+
+/**
+ * @brief Declares hap token identity pair for reconcile: the base info and
+ * the identity of one hap token.
+ */
+struct HapTokenIdentity final {
+    /** hap base info: bundleName / userID / instIndex */
+    HapBaseInfo baseInfo;
+    /** hap identity: full tokenId (64 bits) / uid / appUid */
+    Identity identity;
+};
+
+/**
+ * @brief Declares reconcile info for one app, used by the caller to reconcile
+ * hap path and pre-authorization info with ATM on boot recovery.
+ */
+struct HapReconcileInfo final {
+    std::string bundleName;
+    MultipleMode mode = MultipleMode::DEFAULT_OR_MAIN_MODE;
+    std::vector<std::string> hapPaths;
+    std::vector<PreAuthorizationInfo> preAuthorizationInfo;
+    bool isPreinstalled = false;
+};
+
+/**
+ * @brief Bundle pre-authorization info pushed by config system (CCM):
+ * grants the listed user_grant permissions of the bundle without user consent.
+ */
+struct BundlePreAuthorization final {
+    std::string bundleName;
+    std::vector<PreAuthorizationInfo> preAuthorizationInfo;
 };
 } // namespace AccessToken
 } // namespace Security

@@ -30,6 +30,7 @@
 #include "iaccess_token_manager.h"
 #include "mock_permission.h"
 #include "permission_data_brief.h"
+#include "pre_authorization_list_rawdata_helper.h"
 #include "string_ex.h"
 #include "token_field_const.h"
 #include "token_setproc.h"
@@ -57,6 +58,10 @@ static const vector<PermissionFlag> FLAG_LIST = {
 static const uint32_t FLAG_LIST_SIZE = 8;
 static const std::string VALID_USER_POLICY_PERMISSION = "ohos.permission.INTERNET";
 static constexpr int32_t VALID_USER_POLICY_USER_ID = 0;
+static const std::string MANAGE_HAP_TOKENID_PERMISSION = "ohos.permission.MANAGE_HAP_TOKENID";
+static const std::string PRE_AUTH_FUZZ_BUNDLE = "preauthstub.fuzzer";
+static const std::string PRE_AUTH_FUZZ_PERMISSION = "ohos.permission.CAMERA";
+static AccessTokenID g_preAuthFuzzTokenId = INVALID_TOKENID;
 #ifdef SPM_DATA_ENABLE
 static constexpr int32_t MAX_MIGRATED_BUNDLE_LIST_SIZE = 5; // 5: max bundle list / uid set size for fuzzing
 static constexpr int32_t MAX_MIGRATED_SUB_LIST_SIZE = 2; // 2: max path/baseInfo/uid/reserved count for fuzzing
@@ -207,6 +212,35 @@ AccessTokenID EnsureManageUserPolicyTestToken()
     AccessTokenIDEx fullTokenId = { .tokenIDEx = fullTokenIdValue };
     g_manageUserPolicyTokenId = fullTokenId.tokenIdExStruct.tokenID;
     return g_manageUserPolicyTokenId;
+}
+
+AccessTokenID EnsurePreAuthFuzzTestToken()
+{
+    if (g_preAuthFuzzTokenId != INVALID_TOKENID) {
+        return g_preAuthFuzzTokenId;
+    }
+
+    HapInfoParcel hapInfoParcel;
+    InitValidHapInfoParams(hapInfoParcel.hapInfoParameter);
+    hapInfoParcel.hapInfoParameter.bundleName = PRE_AUTH_FUZZ_BUNDLE;
+    HapPolicyParcel hapPolicyParcel;
+    InitValidHapPolicy(hapPolicyParcel.hapPolicy);
+    PermissionStatus state;
+    state.permissionName = PRE_AUTH_FUZZ_PERMISSION;
+    state.grantStatus = PERMISSION_DENIED;
+    state.grantFlag = PERMISSION_DEFAULT_FLAG;
+    hapPolicyParcel.hapPolicy.permStateList = { state };
+
+    uint64_t fullTokenIdValue = 0;
+    int32_t ret = DelayedSingleton<AccessTokenManagerService>::GetInstance()->AllocHapToken(
+        hapInfoParcel, hapPolicyParcel, fullTokenIdValue);
+    if (ret != RET_SUCCESS) {
+        return INVALID_TOKENID;
+    }
+
+    AccessTokenIDEx fullTokenId = { .tokenIDEx = fullTokenIdValue };
+    g_preAuthFuzzTokenId = fullTokenId.tokenIdExStruct.tokenID;
+    return g_preAuthFuzzTokenId;
 }
 
 void InitHapPolicy(const std::string& permissionName, const std::string& bundleName, FuzzedDataProvider& provider,
@@ -670,6 +704,61 @@ bool VerifyAccessTokenStubFuzzTest(FuzzedDataProvider &provider)
     return true;
 }
 
+bool UpdatePreAuthorizationListStubFuzzTest(FuzzedDataProvider &provider)
+{
+    bool useValidStructure = provider.ConsumeBool();
+    bool useNativeCaller = provider.ConsumeBool();
+
+    PreAuthorizationListRawdata rawdata;
+    if (useValidStructure) {
+        BundlePreAuthorization bundlePreAuth;
+        bundlePreAuth.bundleName = provider.ConsumeBool() ? PRE_AUTH_FUZZ_BUNDLE
+            : provider.ConsumeRandomLengthString();
+        PreAuthorizationInfo info;
+        info.permissionName = provider.ConsumeBool() ? PRE_AUTH_FUZZ_PERMISSION
+            : provider.ConsumeRandomLengthString();
+        info.userCancelable = provider.ConsumeBool();
+        bundlePreAuth.preAuthorizationInfo.emplace_back(info);
+        std::vector<BundlePreAuthorization> preAuthorizationList = { bundlePreAuth };
+        if (!PreAuthorizationListRawdataHelper::WriteToRawData(preAuthorizationList, rawdata)) {
+            return false;
+        }
+        (void)EnsurePreAuthFuzzTestToken();
+    } else {
+        std::vector<uint8_t> bytes = provider.ConsumeRemainingBytes<uint8_t>();
+        if (bytes.empty()) {
+            return false;
+        }
+        rawdata.size = static_cast<uint32_t>(bytes.size());
+        if (rawdata.RawDataCpy(bytes.data()) != 0) {
+            return false;
+        }
+    }
+
+    MessageParcel datas;
+    if (!datas.WriteInterfaceToken(IAccessTokenManager::GetDescriptor())) {
+        return false;
+    }
+    if (!datas.WriteUint32(rawdata.size) || !datas.WriteRawData(rawdata.data, rawdata.size)) {
+        return false;
+    }
+    uint32_t code = static_cast<uint32_t>(
+        IAccessTokenManagerIpcCode::COMMAND_UPDATE_PRE_AUTHORIZATION_LIST);
+
+    MessageParcel reply;
+    MessageOption option;
+    if (useNativeCaller) {
+        MockToken mock({ MANAGE_HAP_TOKENID_PERMISSION }, false);
+        (void)DelayedSingleton<AccessTokenManagerService>::GetInstance()->OnRemoteRequest(
+            code, datas, reply, option);
+    } else {
+        MockToken mock({}, false);
+        (void)DelayedSingleton<AccessTokenManagerService>::GetInstance()->OnRemoteRequest(
+            code, datas, reply, option);
+    }
+    return true;
+}
+
 bool ResetDatabaseRecoveryStatusStubFuzzTest()
 {
     MessageParcel sendData;
@@ -825,6 +914,57 @@ bool IsMigrationDoneStubFuzzTest()
     datas.WriteInterfaceToken(IAccessTokenManager::GetDescriptor());
 
     uint32_t code = static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_IS_MIGRATION_DONE);
+    MessageParcel reply;
+    MessageOption option;
+    MockToken mock({ "ohos.permission.MANAGE_HAP_TOKENID" });
+    (void)DelayedSingleton<AccessTokenManagerService>::GetInstance()->OnRemoteRequest(code, datas, reply, option);
+    return true;
+}
+
+bool GetHapTokenIdentityListStubFuzzTest()
+{
+    MessageParcel datas;
+    datas.WriteInterfaceToken(IAccessTokenManager::GetDescriptor());
+
+    uint32_t code = static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_GET_HAP_TOKEN_IDENTITY_LIST);
+    MessageParcel reply;
+    MessageOption option;
+    MockToken mock({ "ohos.permission.MANAGE_HAP_TOKENID" });
+    (void)DelayedSingleton<AccessTokenManagerService>::GetInstance()->OnRemoteRequest(code, datas, reply, option);
+    return true;
+}
+
+bool ReconcileHapPathInfoListStubFuzzTest(FuzzedDataProvider &provider)
+{
+    int32_t listSize = provider.ConsumeIntegralInRange<int32_t>(0, MAX_MIGRATED_BUNDLE_LIST_SIZE);
+    MessageParcel datas;
+    datas.WriteInterfaceToken(IAccessTokenManager::GetDescriptor());
+    if (!datas.WriteInt32(listSize)) {
+        return false;
+    }
+    for (int32_t i = 0; i < listSize; ++i) {
+        HapReconcileInfoIdl info;
+        info.bundleName = provider.ConsumeRandomLengthString();
+        info.mode = static_cast<MultipleModeEnumIdl>(provider.ConsumeIntegralInRange<int32_t>(-1,
+            static_cast<int32_t>(MultipleModeEnumIdl::SUB_MODE) + 1)); // +1: cover the invalid mode rejection
+        int32_t pathCount = provider.ConsumeIntegralInRange<int32_t>(0, MAX_MIGRATED_SUB_LIST_SIZE);
+        for (int32_t j = 0; j < pathCount; ++j) {
+            info.hapPaths.emplace_back(provider.ConsumeRandomLengthString());
+        }
+        int32_t preAuthCount = provider.ConsumeIntegralInRange<int32_t>(0, MAX_MIGRATED_SUB_LIST_SIZE);
+        for (int32_t j = 0; j < preAuthCount; ++j) {
+            PreAuthorizationInfoIdl preAuth;
+            preAuth.permissionName = provider.ConsumeRandomLengthString();
+            preAuth.userCancelable = provider.ConsumeBool();
+            info.preAuthorizationInfo.emplace_back(preAuth);
+        }
+        info.isPreinstalled = provider.ConsumeBool();
+        if (HapReconcileInfoIdlBlockMarshalling(datas, info) != ERR_NONE) {
+            return false;
+        }
+    }
+
+    uint32_t code = static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_RECONCILE_HAP_PATH_INFO_LIST);
     MessageParcel reply;
     MessageOption option;
     MockToken mock({ "ohos.permission.MANAGE_HAP_TOKENID" });
@@ -1074,6 +1214,7 @@ void AccessTokenStubFuzzTest(FuzzedDataProvider &provider)
     (void)SetUserPolicyStubFuzzTest(provider);
 #endif
     (void)VerifyAccessTokenStubFuzzTest(provider);
+    (void)UpdatePreAuthorizationListStubFuzzTest(provider);
 #ifdef SPM_DATA_ENABLE
     (void)GetHapIdentityStubFuzzTest(provider);
     (void)GetHapBaseInfoByUidStubFuzzTest(provider);
@@ -1081,6 +1222,8 @@ void AccessTokenStubFuzzTest(FuzzedDataProvider &provider)
     (void)FinishMigrationStubFuzzTest();
     (void)CheckMigratedUidSetStubFuzzTest(provider);
     (void)IsMigrationDoneStubFuzzTest();
+    (void)GetHapTokenIdentityListStubFuzzTest();
+    (void)ReconcileHapPathInfoListStubFuzzTest(provider);
     (void)CheckHapSignInfoStubFuzzTest(provider);
     (void)CheckHapPermissionInfoStubFuzzTest(provider);
     (void)PrepareHapIdentityStubFuzzTest(provider);

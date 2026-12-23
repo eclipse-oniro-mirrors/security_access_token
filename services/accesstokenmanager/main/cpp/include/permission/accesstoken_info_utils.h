@@ -52,6 +52,9 @@ public:
     static void AccessTokenServiceAppVerifyParamSet();
     static bool IsSystemAppVerified();
     static bool IsSystemSpmEnforcing();
+    // Whether the bms bundle manager database files exist: feeds the empty-device migration
+    // completion decision and the boot rebuild entry.
+    static bool IsBmsDbExisted();
     static ReservedType GetReservedTokenTypeDBValue(const GenericValues& values);
     static bool IsPlaceholderModuleName(const std::string& moduleName);
     static int32_t CheckAndResolveHapPath(const std::string& filePath, std::string& resolvedPath);

@@ -135,6 +135,10 @@ const PreAuthBundleInfo* PreAuthorizationParser::GetPreAuthBundleInfo(const std:
     return &iter->second;
 }
 
+const std::map<std::string, PreAuthBundleInfo>& PreAuthorizationParser::GetAllPreAuthBundleInfo() const
+{
+    return preAuthMap_;
+}
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

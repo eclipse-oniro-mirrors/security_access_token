@@ -46,6 +46,7 @@
 #include "hisysevent_adapter.h"
 #include "ipc_skeleton.h"
 #include "json_parse_loader.h"
+#include "kernel_and_db_transaction.h"
 #include "libraryloader.h"
 #include "permission_change_notifier.h"
 #include "permission_constraint_check.h"
@@ -89,6 +90,8 @@ static const int MAX_PTHREAD_NAME_LEN = 15; // pthread name max length
 static const char* ACCESS_TOKEN_PACKAGE_NAME = "ohos.security.distributed_token_sync";
 #endif
 static constexpr uint32_t TOKEN_ID_LOWMASK = 0xffffffff;
+// The upper 32 bits of the full token id are tokenAttr; the low 32 bits are the token id.
+static constexpr int32_t TOKEN_ATTR_SHIFT_BITS = 32;
 static constexpr int32_t DEFAULT_MAX_QUERY_RESULT_SIZE = ACCESS_TOKEN_DEFAULT_MAX_QUERY_RESULT_SIZE;
 static constexpr int32_t DEFAULT_SUBPROFILE_INDEX = -1;
 
@@ -502,12 +505,26 @@ void AccessTokenInfoManager::LoadPermissionDefinitionExt(ConfigPolicyLoaderInter
             "Failed to get permission definition extension");
         return;
     }
+    std::vector<uint16_t> extPermCodeList;
     for (const auto& permissionName : permissions) {
         if (!SetPermissionBriefEnabled(permissionName, true)) {
             LOGW(ATM_DOMAIN, ATM_TAG,
                 "Permission in ext file is invalid %{public}s.", permissionName.c_str());
+            continue;
+        }
+        uint32_t permCode = 0;
+        if (TransferPermissionToOpcode(permissionName, permCode)) {
+            extPermCodeList.emplace_back(static_cast<uint16_t>(permCode));
         }
     }
+    std::unique_lock<std::shared_mutex> lock(extPermCodeListLock_);
+    extPermCodeList_ = std::move(extPermCodeList);
+}
+
+void AccessTokenInfoManager::GetExtPermCodeList(std::vector<uint16_t>& permCodeList)
+{
+    std::shared_lock<std::shared_mutex> lock(extPermCodeListLock_);
+    permCodeList = extPermCodeList_;
 }
 
 void AccessTokenInfoManager::AddReservedHapInfoFromDbValues(const GenericValues& tokenValue, bool& isReservedToken)
@@ -831,6 +848,30 @@ void AccessTokenInfoManager::GetAllHapTokenId(std::unordered_set<AccessTokenID>&
         if (tokenInfoPtr != nullptr) {
             tokenIdList.emplace(tokenInfoPtr->GetTokenID());
         }
+    }
+}
+
+void AccessTokenInfoManager::GetHapTokenIdentityFromCache(std::vector<HapTokenIdentity>& infos)
+{
+    infos.clear();
+    std::shared_lock<std::shared_mutex> infoGuard(hapTokenInfoLock_);
+    infos.reserve(hapTokenInfoMap_.size());
+    for (const auto& [key, tokenInfoPtr] : hapTokenInfoMap_) {
+        // Remote tokens are out of reconcile scope; reserved (uninstalled-kept) tokens never
+        // enter the active cache, so uninstalled-kept entries are excluded here by design.
+        if (tokenInfoPtr == nullptr || tokenInfoPtr->IsRemote()) {
+            continue;
+        }
+        HapTokenIdentity info;
+        info.baseInfo.userID = tokenInfoPtr->GetUserID();
+        info.baseInfo.bundleName = tokenInfoPtr->GetBundleName();
+        info.baseInfo.instIndex = tokenInfoPtr->GetInstIndex();
+        // fullTokenId = high 32 bits tokenAttr | low 32 bits tokenId, same composition as rebuild.
+        info.identity.tokenId = (static_cast<uint64_t>(tokenInfoPtr->GetAttr()) << TOKEN_ATTR_SHIFT_BITS) |
+            tokenInfoPtr->GetTokenID();
+        info.identity.uid = -1; // spec: uid is reserved for the identity list, appUid carries the identity
+        info.identity.appUid = tokenInfoPtr->GetAppUid();
+        infos.emplace_back(info);
     }
 }
 
@@ -1321,7 +1362,6 @@ int32_t AccessTokenInfoManager::GetHapBaseInfoByUid(int32_t appUid, HapBaseInfo&
         info.instIndex = hapInfo.instIndex;
         return RET_SUCCESS;
     }
-    LOGE(ATM_DOMAIN, ATM_TAG, "AppUid %{public}d does not exist.", appUid);
     return AccessTokenError::ERR_UID_NOT_EXIST;
 }
 
@@ -1374,7 +1414,7 @@ void AccessTokenInfoManager::InitNativeTokenInfos(const std::vector<NativeTokenI
         }
 
         nativeTokenInfoMap_[tokenId] = cache;
-        LOGI(ATM_DOMAIN, ATM_TAG,
+        LOGD(ATM_DOMAIN, ATM_TAG,
             "Init native token %{public}u process name %{public}s, permSize %{public}zu ok!",
             tokenId, process.c_str(), info.permStateList.size());
     }
@@ -2450,6 +2490,195 @@ void AccessTokenInfoManager::SetMaxQueryResultSize(size_t maxSize)
     maxQueryResultSize_ = maxSize;
 }
 #endif
+
+namespace {
+struct PreAuthStage {
+    AccessTokenID tokenId = 0;
+    std::vector<BriefPermData> oldPermList;
+    std::vector<BriefPermData> newPermList;
+    bool changed = false;
+};
+
+void ApplyPreAuthToStage(AccessTokenID tokenId,
+    const std::vector<PreAuthorizationInfo>& preAuthorizationInfo,
+    std::map<AccessTokenID, PreAuthStage>& stageMap)
+{
+    auto stageIter = stageMap.find(tokenId);
+    if (stageIter == stageMap.end()) {
+        std::vector<BriefPermData> oldPermList;
+        if (PermissionDataBrief::GetInstance().GetBriefPermDataByTokenId(tokenId, oldPermList)
+            != RET_SUCCESS) {
+            LOGW(ATM_DOMAIN, ATM_TAG, "Token %{public}u has no brief entry, skipped.", tokenId);
+            return;
+        }
+        PreAuthStage stage;
+        stage.tokenId = tokenId;
+        stage.oldPermList = oldPermList;
+        stage.newPermList = std::move(oldPermList);
+        stageIter = stageMap.emplace(tokenId, std::move(stage)).first;
+    }
+    if (PermissionDataBrief::MergePreAuthorizationIntoBriefData(preAuthorizationInfo,
+        stageIter->second.newPermList)) {
+        stageIter->second.changed = true;
+    }
+}
+
+int32_t BuildPreAuthDbPayload(const std::vector<PreAuthStage>& stages,
+    std::vector<DelInfo>& delInfoVec, std::vector<AddInfo>& addInfoVec)
+{
+    for (const auto& stage : stages) {
+        GenericValues conditionValue;
+        conditionValue.Put(TokenFiledConst::FIELD_TOKEN_ID, static_cast<int32_t>(stage.tokenId));
+        std::vector<GenericValues> oldPermStateValues;
+        int32_t ret = AccessTokenDbOperator::Find(AtmDataType::ACCESSTOKEN_PERMISSION_STATE,
+            conditionValue, oldPermStateValues);
+        if (ret != RET_SUCCESS) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Find old permission states failed, tokenId=%{public}u, "
+                "ret=%{public}d.", stage.tokenId, ret);
+            return ret;
+        }
+        std::vector<GenericValues> permStateValues;
+        ret = PermissionDataBrief::GetInstance().BuildPermissionStateValuesFromBriefData(stage.tokenId,
+            stage.newPermList, oldPermStateValues, permStateValues);
+        if (ret != RET_SUCCESS) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Build permission state values failed, tokenId=%{public}u, "
+                "ret=%{public}d.", stage.tokenId, ret);
+            return ret;
+        }
+        AccessTokenInfoUtils::GenerateAddInfoToVec(AtmDataType::ACCESSTOKEN_PERMISSION_STATE,
+            permStateValues, addInfoVec);
+        AccessTokenInfoUtils::GenerateDelInfoToVec(AtmDataType::ACCESSTOKEN_PERMISSION_STATE,
+            conditionValue, delInfoVec);
+    }
+    return RET_SUCCESS;
+}
+
+std::vector<uint32_t> GetEffectiveGrantedOpCodes(const std::vector<BriefPermData>& permList)
+{
+    std::vector<uint32_t> opCodeList;
+    for (const auto& data : permList) {
+        if ((data.flag & PERMISSION_RESTRICTED_BY_ADMIN) != 0) {
+            continue;
+        }
+        if (ConstantCommon::IsPermGrantedBySecComp(data.flag) || data.status == PERMISSION_GRANTED) {
+            opCodeList.emplace_back(data.permCode);
+        }
+    }
+    return opCodeList;
+}
+
+void RestorePreAuthKernelState(const std::vector<PreAuthStage>& stages, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        (void)PermissionKernelUtils::AddHapPermToKernel(stages[i].tokenId,
+            GetEffectiveGrantedOpCodes(stages[i].oldPermList));
+    }
+}
+
+int32_t CommitPreAuthStages(const std::vector<PreAuthStage>& stages, KernelAndDBWriteTransaction& txn)
+{
+    std::vector<DelInfo> delInfoVec;
+    std::vector<AddInfo> addInfoVec;
+    int32_t ret = BuildPreAuthDbPayload(stages, delInfoVec, addInfoVec);
+    if (ret != RET_SUCCESS) {
+        return ret; // nothing mutated yet; the transaction rollback is a no-op
+    }
+    // kernel: refresh each token's granted set from the staged post-merge list
+    for (size_t i = 0; i < stages.size(); ++i) {
+        int32_t permRet = PermissionKernelUtils::AddHapPermToKernel(stages[i].tokenId,
+            GetEffectiveGrantedOpCodes(stages[i].newPermList));
+        if (permRet != RET_SUCCESS) {
+            LOGE(ATM_DOMAIN, ATM_TAG, "Write pre-auth to kernel failed, tokenId=%{public}u, ret=%{public}d.",
+                stages[i].tokenId, permRet);
+            RestorePreAuthKernelState(stages, i);
+            return permRet;
+        }
+    }
+    // database: one batched write — one CommitDb call is one db transaction
+    ret = txn.CommitDb(delInfoVec, addInfoVec);
+    if (ret != RET_SUCCESS) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Commit pre-auth permission states failed, ret=%{public}d.", ret);
+        RestorePreAuthKernelState(stages, stages.size());
+        return ret;
+    }
+    // cache: replace each token's whole list, the same list the db rows came from
+    for (const auto& stage : stages) {
+        PermissionDataBrief::GetInstance().ReplaceBriefPermDataByTokenId(stage.tokenId,
+            stage.newPermList);
+    }
+    txn.Commit();
+    return RET_SUCCESS;
+}
+
+std::vector<std::string> GetGrantedPermListFromStage(const std::vector<BriefPermData>& permList)
+{
+    std::vector<std::string> permissionList;
+    for (const auto& data : permList) {
+        if ((data.flag & PERMISSION_RESTRICTED_BY_ADMIN) != 0) {
+            continue;
+        }
+        if (ConstantCommon::IsPermGrantedBySecComp(data.flag) || data.status == PERMISSION_GRANTED) {
+            permissionList.emplace_back(TransferOpcodeToPermission(data.permCode));
+        }
+    }
+    return permissionList;
+}
+
+void NotifyPreAuthObservers(const std::vector<PreAuthStage>& stages)
+{
+    for (const auto& stage : stages) {
+        PermissionManager::GetInstance().NotifyUpdatedPermList(GetGrantedPermListFromStage(stage.oldPermList),
+            GetGrantedPermListFromStage(stage.newPermList), stage.tokenId);
+    }
+}
+} // namespace
+
+int32_t AccessTokenInfoManager::UpdatePreAuthorizationList(
+    const std::vector<BundlePreAuthorization>& preAuthorizationList)
+{
+    std::vector<PreAuthStage> stages;
+    int32_t ret = RET_SUCCESS;
+    {
+        KernelAndDBWriteTransaction txn;
+        // Step 0: resolve the target tokens and stage each post-merge state.
+        std::map<AccessTokenID, PreAuthStage> stageMap;
+        for (const auto& bundlePreAuth : preAuthorizationList) {
+            std::vector<AccessTokenID> tokenIdList;
+            ret = GetHapTokenIdListByBundleName(bundlePreAuth.bundleName, tokenIdList);
+            if (ret != RET_SUCCESS) {
+                return ret;
+            }
+            for (const auto tokenId : tokenIdList) {
+                std::shared_ptr<HapTokenInfoInner> infoPtr = GetHapTokenInfoInner(tokenId);
+                if (infoPtr == nullptr || infoPtr->IsRemote()) {
+                    LOGW(ATM_DOMAIN, ATM_TAG, "Token %{public}u is invalid.", tokenId);
+                    continue;
+                }
+                if (infoPtr->GetDlpType() != DLP_COMMON) {
+                    continue; // DLP tokens inherit from the main app and are not refreshed individually
+                }
+                ApplyPreAuthToStage(tokenId, bundlePreAuth.preAuthorizationInfo, stageMap);
+            }
+        }
+        // Keep only the changed tokens, ordered by ascending token id.
+        for (auto& entry : stageMap) {
+            if (entry.second.changed) {
+                stages.emplace_back(std::move(entry.second));
+            }
+        }
+        // Steps 1-3 (kernel, db, cache) commit inside the same transaction.
+        if (!stages.empty()) {
+            ret = CommitPreAuthStages(stages, txn);
+        }
+    }
+    if (ret != RET_SUCCESS) {
+        return ret;
+    }
+    if (!stages.empty()) {
+        NotifyPreAuthObservers(stages);
+    }
+    return RET_SUCCESS;
+}
 
 } // namespace AccessToken
 } // namespace Security

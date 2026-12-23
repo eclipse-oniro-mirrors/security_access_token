@@ -107,6 +107,7 @@ ohos_unittest("libaccesstoken_manager_service_standard_test") {
     "permission/token_info_manager_test.cpp",
     "service/accesstoken_manager_service_test.cpp",
     "service/multi_thread_test.cpp",
+    "service/update_pre_authorization_test.cpp",
     "tooltoken/claw_ticket_manager_test.cpp",
     "tooltoken/permission_map_fence.cpp",
     "tooltoken/saf_agent_fence.cpp",
@@ -117,6 +118,7 @@ ohos_unittest("libaccesstoken_manager_service_standard_test") {
     sources += [
       "permission/accesstoken_info_utils_test.cpp",
       "permission/permission_constraint_check_test.cpp",
+      "service/accesstoken_manager_service_reconcile_test.cpp",
     ]
   }
 
@@ -128,7 +130,10 @@ ohos_unittest("libaccesstoken_manager_service_standard_test") {
 
   cflags_cc = accesstoken_manager_base_config.cflags_cc
   cflags_cc += account_mock_cflags_cc
-  cflags_cc += [ "-DATM_TEST_ENABLE" ]
+  cflags_cc += [
+    "-DATM_TEST_ENABLE",
+    "-DATM_SKIP_ASYNC_VERIFY_TEST",
+  ]
 
   configs = accesstoken_manager_base_config.configs
 
@@ -291,6 +296,7 @@ if (access_token_manager_hapverify_enable) {
       "boot/boot_verify_scheduler_test.cpp",
       "boot/rebuild_database_scheduler_test.cpp",
       "boot/pre_authorization_parser_test.cpp",
+      "boot/reconcile_verify_worker_test.cpp",
       # Directly compile nativetoken sources instead of linking libnativetoken_shared
       # to avoid pulling in libpermsetproc_shared which contains real perm_setproc.cpp
       "${access_token_path}/interfaces/innerkits/nativetoken/src/nativetoken.c",
@@ -323,6 +329,62 @@ if (access_token_manager_hapverify_enable) {
     ]
     external_deps += account_mock_base_external_deps
   }
+}
+
+# Test suite for the batch pre-authorization refresh (UpdatePreAuthorizationList),
+# using a mocked AccessTokenDbOperator so the DB failure rollback path is testable
+ohos_unittest("libpre_authorization_update_test") {
+  subsystem_name = "accesscontrol"
+  module_out_path = module_output_path_unittest_accesstoken
+  sanitize = {
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+    blocklist = "${access_token_path}/cfi_blocklist.txt"
+  }
+  branch_protector_ret = "pac_ret"
+
+  include_dirs = account_mock_include_dirs
+  include_dirs += accesstoken_manager_base_config.include_dirs
+  include_dirs += [
+    "${access_token_path}/services/accesstokenmanager/test/unittest/service",
+    "${access_token_path}/services/accesstokenmanager/test/unittest/permission",
+    "${access_token_path}/services/accesstokenmanager/test/unittest/database",
+    "${access_token_path}/services/accesstokenmanager/test/unittest/common",
+  ]
+
+  sources = [
+    "common/fake_token_setproc.cpp",
+    "common/mock_access_token_db_operator.cpp",
+    "common/parameter.cpp",
+    "common/parameters.cpp",
+    "permission/pre_authorization_update_test.cpp",
+  ]
+  sources += account_mock_sources
+
+  sources += accesstoken_manager_base_config.sources
+  sources -= [
+    # replaced by common/mock_access_token_db_operator.cpp
+    "${access_token_path}/services/accesstokenmanager/main/cpp/src/database/access_token_db_operator.cpp",
+  ]
+
+  cflags_cc = accesstoken_manager_base_config.cflags_cc
+  cflags_cc += account_mock_cflags_cc
+  cflags_cc += [ "-DATM_TEST_ENABLE" ]
+
+  configs = accesstoken_manager_base_config.configs
+
+  deps = [
+    "${access_token_path}/frameworks/common:accesstoken_common_cxx",
+    "${access_token_path}/frameworks/common:accesstoken_permission_map_static",
+  ]
+  deps += accesstoken_manager_base_config.deps
+
+  external_deps = [
+    "googletest:gmock",
+    "googletest:gtest_main",
+  ]
+  external_deps += account_mock_base_external_deps
 }
 
 # Test suite for spm data tasks that use fake_token_setproc
@@ -597,6 +659,7 @@ group("functional_tests") {
     ":libaccesstoken_manager_bin_mock_test",
     ":libaccesstoken_manager_service_standard_test",
     ":libpermission_monitor_test",
+    ":libpre_authorization_update_test",
   ]
   if (access_token_manager_hapverify_enable) {
     deps += [

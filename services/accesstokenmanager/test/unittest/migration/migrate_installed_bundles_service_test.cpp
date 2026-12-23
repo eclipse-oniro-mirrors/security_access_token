@@ -2067,7 +2067,7 @@ HWTEST_F(MigrateInstalledBundlesServiceTest, Initialize_AfterMigrationCompleted,
     ASSERT_EQ(RET_SUCCESS, service->FinishMigration());
 
     // Initialize should detect migration completed and set the flag (line 397)
-    AccessTokenMigrationManager::GetInstance().Initialize();
+    AccessTokenMigrationManager::GetInstance().Initialize(false);
 
     {
         std::unique_lock<std::shared_mutex> lock(AccessTokenIDManager::GetInstance().migrationLock_);

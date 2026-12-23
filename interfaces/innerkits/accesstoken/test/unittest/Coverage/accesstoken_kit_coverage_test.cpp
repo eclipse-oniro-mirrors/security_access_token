@@ -52,6 +52,8 @@ static const std::string TEST_BUNDLE_NAME = "ohos";
 static const std::string TEST_PERMISSION_NAME_ALPHA = "ohos.permission.ALPHA";
 static const std::string TEST_PERMISSION_NAME_BETA = "ohos.permission.BETA";
 static const int TEST_USER_ID = 0;
+// limit in AccessTokenKit::UpdatePreAuthorizationList
+static constexpr size_t KIT_MAX_PRE_AUTH_BUNDLE_COUNT = 2048;
 uint64_t g_selfShellTokenId;
 
 uint64_t BuildFullTokenId(ATokenTypeEnum type)
@@ -829,6 +831,104 @@ HWTEST_F(AccessTokenCoverageTest, ResetDatabaseRecoveryStatus001, TestSize.Level
     MockNativeToken mock("foundation");
     EXPECT_EQ(RET_SUCCESS, AccessTokenKit::ResetDatabaseRecoveryStatus());
 }
+
+/**
+ * @tc.name: UpdatePreAuthorizationList001
+ * @tc.desc: UpdatePreAuthorizationList rejects a bundle count over the kit limit before IPC.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenCoverageTest, UpdatePreAuthorizationList001, TestSize.Level2)
+{
+    std::vector<BundlePreAuthorization> list(KIT_MAX_PRE_AUTH_BUNDLE_COUNT + 1);
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::UpdatePreAuthorizationList(list));
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList002
+ * @tc.desc: UpdatePreAuthorizationList rejects an entry with an empty bundle name.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenCoverageTest, UpdatePreAuthorizationList002, TestSize.Level2)
+{
+    BundlePreAuthorization bundle; // empty bundle name
+    PreAuthorizationInfo info;
+    info.permissionName = "ohos.permission.CAMERA";
+    info.userCancelable = true;
+    bundle.preAuthorizationInfo.emplace_back(info);
+
+    std::vector<BundlePreAuthorization> list = {bundle};
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::UpdatePreAuthorizationList(list));
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList003
+ * @tc.desc: UpdatePreAuthorizationList rejects an entry with an empty permission list.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenCoverageTest, UpdatePreAuthorizationList003, TestSize.Level2)
+{
+    BundlePreAuthorization bundle;
+    bundle.bundleName = "com.example.preauth";
+    // preAuthorizationInfo stays empty
+
+    std::vector<BundlePreAuthorization> list = {bundle};
+    EXPECT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::UpdatePreAuthorizationList(list));
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList004
+ * @tc.desc: A valid entry passes kit validation and IPC, then fails on the service side.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenCoverageTest, UpdatePreAuthorizationList004, TestSize.Level1)
+{
+    MockNativeToken mock("foundation");
+    BundlePreAuthorization bundle;
+    bundle.bundleName = "com.example.preauth.nolocaltoken";
+    PreAuthorizationInfo info;
+    info.permissionName = "ohos.permission.CAMERA";
+    info.userCancelable = true;
+    bundle.preAuthorizationInfo.emplace_back(info);
+
+    std::vector<BundlePreAuthorization> list = {bundle};
+    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, AccessTokenKit::UpdatePreAuthorizationList(list));
+}
+
+/**
+ * @tc.name: UpdatePreAuthorizationList005
+ * @tc.desc: A payload over the 1MB binder inline limit reaches the service through the
+ *           rawdata channel; the uninstalled bundles fail with ERR_BUNDLE_NOT_EXIST.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenCoverageTest, UpdatePreAuthorizationList005, TestSize.Level1)
+{
+    MockNativeToken mock("foundation");
+    // 100 bundles * 500 permissions ≈ 2.1MB: over the ~1040KB binder inline limit,
+    // under the 128MB rawdata limit and the 1024 per-bundle permission limit
+    constexpr int32_t e2EBundleCount = 100;
+    constexpr int32_t e2EPermCount = 500;
+    std::vector<BundlePreAuthorization> list;
+    for (int32_t i = 0; i < e2EBundleCount; ++i) {
+        BundlePreAuthorization bundle;
+        bundle.bundleName = "com.example.preauth.e2e." + std::to_string(i);
+        for (int32_t j = 0; j < e2EPermCount; ++j) {
+            PreAuthorizationInfo info;
+            info.permissionName = "ohos.permission.PRE_AUTH_E2E_" +
+                std::to_string(i * e2EPermCount + j);
+            info.userCancelable = true;
+            bundle.preAuthorizationInfo.emplace_back(info);
+        }
+        list.emplace_back(bundle);
+    }
+
+    EXPECT_EQ(ERR_BUNDLE_NOT_EXIST, AccessTokenKit::UpdatePreAuthorizationList(list));
+}
+
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

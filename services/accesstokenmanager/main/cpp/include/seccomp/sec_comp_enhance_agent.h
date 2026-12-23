@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Huawei Device Co., Ltd.
+ * Copyright (c) 2023-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -51,7 +51,7 @@ public:
 
     int32_t RegisterSecCompEnhance(const SecCompEnhanceData& enhanceData);
     int32_t UpdateSecCompEnhance(int32_t pid, uint32_t seqNum);
-    int32_t GetSecCompEnhance(int32_t pid, SecCompEnhanceData& enhanceData);
+    int32_t GetSecCompEnhance(int32_t pid, uint32_t tokenId, SecCompEnhanceData& enhanceData);
     int32_t StoreSecCompEnhanceKey(const SecCompEnhanceKey& enhanceKey);
     int32_t GetSecCompEnhanceKey(SecCompEnhanceKey& enhanceKey);
     int32_t SetSecCompEnhanceStatus(bool isEnable);

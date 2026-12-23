@@ -881,15 +881,9 @@ static uint32_t DedupFilterKernPerms(const KernelPermissionList *src,
     return ATRET_SUCCESS;
 }
 
-static uint32_t CreatePermsWithKernPerms(const NativeTokenInfoParams *tokenInfo, NativeTokenList *tokenNode,
-    NativeTokenInfoParams *filteredInfo)
+static uint32_t CreatePermsWithKernPerms(const NativeTokenInfoParams *tokenInfo, NativeTokenList *tokenNode)
 {
-    uint32_t ret = DedupFilterKernPerms(&tokenInfo->kernPerms,
-        &filteredInfo->kernPerms.perms, &filteredInfo->kernPerms.permsNum);
-    if (ret != ATRET_SUCCESS) {
-        return ret;
-    }
-    int32_t totalNum = tokenInfo->permsNum + filteredInfo->kernPerms.permsNum;
+    int32_t totalNum = tokenInfo->permsNum + tokenInfo->kernPerms.permsNum;
     if (totalNum == 0) {
         tokenNode->perms = NULL;
         tokenNode->permsNum = 0;
@@ -912,10 +906,10 @@ static uint32_t CreatePermsWithKernPerms(const NativeTokenInfoParams *tokenInfo,
         }
         tokenNode->perms[idx++] = name;
     }
-    for (int32_t i = 0; i < filteredInfo->kernPerms.permsNum; ++i) {
-        size_t len = strlen(filteredInfo->kernPerms.perms[i].permissionName);
+    for (int32_t i = 0; i < tokenInfo->kernPerms.permsNum; ++i) {
+        size_t len = strlen(tokenInfo->kernPerms.perms[i].permissionName);
         char *name = (char *)malloc(len + 1);
-        if (name == NULL || strcpy_s(name, len + 1, filteredInfo->kernPerms.perms[i].permissionName) != EOK) {
+        if (name == NULL || strcpy_s(name, len + 1, tokenInfo->kernPerms.perms[i].permissionName) != EOK) {
             LOGE("Failed to copy kernPerm[%d].", i);
             free(name);
             FreeStrArray(&tokenNode->perms, idx - 1);
@@ -958,7 +952,7 @@ static uint32_t CreateTokenNode(const NativeTokenInfoParams *tokenInfo,
 }
 
 static uint32_t AddNewTokenToListAndFile(const NativeTokenInfoParams *tokenInfo,
-    int32_t aplIn, NativeAtId *tokenId, NativeTokenInfoParams *filteredInfo)
+    int32_t aplIn, NativeAtId *tokenId)
 {
     NativeTokenList *tokenNode = NULL;
     uint32_t ret = CreateTokenNode(tokenInfo, aplIn, &tokenNode);
@@ -971,7 +965,7 @@ static uint32_t AddNewTokenToListAndFile(const NativeTokenInfoParams *tokenInfo,
         free(tokenNode);
         return CREATE_ARRAY_FAILED;
     }
-    if (CreatePermsWithKernPerms(tokenInfo, tokenNode, filteredInfo) != ATRET_SUCCESS) {
+    if (CreatePermsWithKernPerms(tokenInfo, tokenNode) != ATRET_SUCCESS) {
         LOGC("Failed to CreatePermsWithKernPerms.");
         FreeStrArray(&tokenNode->dcaps, tokenInfo->dcapsNum - 1);
         free(tokenNode);
@@ -1025,6 +1019,12 @@ static bool IsPermsInfoSame(const NativeTokenList *tokenNode,
         if (strcmp(tokenNode->perms[permsNumIn + i], kernPerms->perms[i].permissionName) != 0) {
             return false;
         }
+        if (kernPerms->perms[i].type == KERN_PERM_TYPE_BOOL && kernPerms->perms[i].valueNum == KERN_PERM_DENIED) {
+            return false;
+        }
+        if (!IsPermissionKernelEffect(kernPerms->perms[i].permissionName)) {
+            return false;
+        }
     }
     return true;
 }
@@ -1065,7 +1065,7 @@ static uint32_t UpdateStrArrayInList(char **strArr[], int32_t *strNum,
 }
 
 static uint32_t UpdateTokenInfoInList(NativeTokenList *tokenNode,
-    const NativeTokenInfoParams *tokenInfo, NativeTokenInfoParams *filteredInfo)
+    const NativeTokenInfoParams *tokenInfo)
 {
     tokenNode->apl = GetAplLevel(tokenInfo->aplStr);
     tokenNode->uid = tokenInfo->uid;
@@ -1078,7 +1078,7 @@ static uint32_t UpdateTokenInfoInList(NativeTokenList *tokenNode,
     }
     FreeStrArray(&tokenNode->perms, tokenNode->permsNum - 1);
     tokenNode->permsNum = 0;
-    if (CreatePermsWithKernPerms(tokenInfo, tokenNode, filteredInfo) != ATRET_SUCCESS) {
+    if (CreatePermsWithKernPerms(tokenInfo, tokenNode) != ATRET_SUCCESS) {
         LOGC("Failed to CreatePermsWithKernPerms.");
         return CREATE_ARRAY_FAILED;
     }
@@ -1177,15 +1177,15 @@ static void UnlockNativeTokenFile(int32_t lockFileFd)
     (void)fdsan_close_with_tag(lockFileFd, g_nativeFdTag);
 }
 
-static uint32_t UpdateNewTokenToListAndFile(NativeTokenInfoParams *tokenInfo, NativeTokenList *tokenNode,
-    int32_t apl, NativeTokenInfoParams *filteredInfo)
+static uint32_t UpdateNewTokenToListAndFile(const NativeTokenInfoParams *tokenInfo,
+    NativeTokenList *tokenNode, int32_t apl)
 {
     uint32_t ret = ATRET_SUCCESS;
     if (!IsTokenInfoSame(tokenNode, tokenInfo->dcaps, tokenInfo->dcapsNum, apl) ||
         !IsPermsInfoSame(tokenNode, tokenInfo->perms, tokenInfo->permsNum, &tokenInfo->kernPerms) ||
         !IsAclsInfoSame(tokenNode, tokenInfo->acls, tokenInfo->aclsNum) ||
         (tokenNode->uid != tokenInfo->uid)) {
-        ret = UpdateTokenInfoInList(tokenNode, tokenInfo, filteredInfo);
+        ret = UpdateTokenInfoInList(tokenNode, tokenInfo);
         if (ret != ATRET_SUCCESS) {
             LOGC("Failed to UpdateTokenInfoInList, ret=%u.", ret);
             RemoveNodeFromList(&tokenNode);
@@ -1331,12 +1331,17 @@ static uint32_t PrepareAccessTokenId(NativeTokenInfoParams *tokenInfo, NativeAtI
             tokenNode = tokenNode->next;
         }
 
+        ret = DedupFilterKernPerms(&tokenInfo->kernPerms,
+            &filteredInfo->kernPerms.perms, &filteredInfo->kernPerms.permsNum);
+        *sceneCode = CHECK_PROCESS_INFO;
+        BREAK_IF_TRUE(ret != ATRET_SUCCESS);
+
         if (tokenNode == NULL) {
-            ret = AddNewTokenToListAndFile(tokenInfo, *apl, tokenId, filteredInfo);
+            ret = AddNewTokenToListAndFile(filteredInfo, *apl, tokenId);
             *sceneCode = ADD_NODE;
             BREAK_IF_TRUE(ret != ATRET_SUCCESS);
         } else {
-            ret = UpdateNewTokenToListAndFile(tokenInfo, tokenNode, *apl, filteredInfo);
+            ret = UpdateNewTokenToListAndFile(filteredInfo, tokenNode, *apl);
             *sceneCode = UPDATE_NODE;
             BREAK_IF_TRUE(ret != ATRET_SUCCESS);
         }
