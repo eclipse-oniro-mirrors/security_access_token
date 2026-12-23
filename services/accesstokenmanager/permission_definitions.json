@@ -5864,16 +5864,6 @@
             "distributedSceneEnable": false
         },
         {
-            "name": "ohos.permission.CONNECT_APP_ACCOUNT_AUTHORIZATION_EXTENSION",
-            "grantMode": "system_grant",
-            "availableLevel": "system_basic",
-            "availableType": "SERVICE",
-            "since": 12,
-            "deprecated": "",
-            "provisionEnable": false,
-            "distributedSceneEnable": false
-        },
-        {
             "name": "ohos.permission.CONNECT_REMOTE_NOTIFICATION_EXTENSION",
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
