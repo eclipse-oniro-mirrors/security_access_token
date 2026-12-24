@@ -35,6 +35,8 @@
 #include "data_translator.h"
 #include "data_validator.h"
 #include "hisysevent_adapter.h"
+#include "json_parse_loader.h"
+#include "libraryloader.h"
 #if defined(IS_SUPPORT_HAP_RUNNING)
 #include "rebuild_database_scheduler.h"
 #include "hap_sign_verify_helper.h"
@@ -269,6 +271,7 @@ void BootVerifyScheduler::ClearBundleVerifyContext()
     context_.ReleaseData();
     highPrivilegeBundleList_.clear();
     normalBundleList_.clear();
+    verifyPriorityBundles_.clear();
     appUidSet_.clear();
 #ifdef SPM_DATA_ENABLE
     pendingReassignTokens_.clear();
@@ -531,6 +534,33 @@ void BootVerifyScheduler::UpdateBundleVerifyContext(const std::string& bundleNam
     }
 }
 
+void BootVerifyScheduler::LoadVerifyPriorityBundles()
+{
+    AccessTokenConfigValue value;
+    LibraryLoader loader(CONFIG_PARSE_LIBPATH, CONFIG_PARSE_CREATE_SYMBOL, CONFIG_PARSE_DESTROY_SYMBOL);
+    ConfigPolicyLoaderInterface* policy = loader.GetObject<ConfigPolicyLoaderInterface>();
+    if (policy == nullptr) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Dlopen libaccesstoken_json_parse failed.");
+        return;
+    }
+    if (!policy->GetConfigValue(ConfigType::ACCESSTOKEN_SERVICE, value) ||
+        value.atConfig.verifyPriorityBundles.empty()) {
+        return;
+    }
+    std::string bundleNames;
+    for (const auto& bundle : value.atConfig.verifyPriorityBundles) {
+        verifyPriorityBundles_.insert(MultipleModeUtils::GetBundleModeKey(bundle,
+            static_cast<int32_t>(MultipleMode::DEFAULT_OR_MAIN_MODE)));
+        verifyPriorityBundles_.insert(MultipleModeUtils::GetBundleModeKey(bundle,
+            static_cast<int32_t>(MultipleMode::SUB_MODE)));
+        if (!bundleNames.empty()) {
+            bundleNames += ',';
+        }
+        bundleNames += bundle;
+    }
+    LOGI(ATM_DOMAIN, ATM_TAG, "Verify priority bundles: %{public}s.", bundleNames.c_str());
+}
+
 void BootVerifyScheduler::BuildPriorityBundleList()
 {
     std::set<std::string> bundleKeySet;
@@ -591,8 +621,14 @@ void BootVerifyScheduler::ClassifyBundle(const std::string& key)
 
 void BootVerifyScheduler::SortPriorityBundleList()
 {
-    // sort the bundle list by the number of paths in descending order, and then by bundle key in ascending order
+    // Configured priority bundles always rank before non-priority ones; the rest keep
+    // the path-count descending / key ascending order.
     auto bundleComparator = [this](const std::string& left, const std::string& right) {
+        bool leftPriority = verifyPriorityBundles_.count(left) > 0;
+        bool rightPriority = verifyPriorityBundles_.count(right) > 0;
+        if (leftPriority != rightPriority) {
+            return leftPriority;
+        }
         size_t leftCount = 0;
         auto leftIter = context_.bundleSignInfoMap.find(left);
         if (leftIter != context_.bundleSignInfoMap.end()) {
@@ -763,6 +799,7 @@ int32_t BootVerifyScheduler::VerifyBundleSignInfoWhenStart(uint32_t& hapSize)
     CompletePendingAppUidReassign();
 #endif
 
+    LoadVerifyPriorityBundles();
     BuildPriorityBundleList();
     hapSize = static_cast<uint32_t>(highPrivilegeBundleList_.size());
     std::map<std::string, VerifiedBundleState> stateList;

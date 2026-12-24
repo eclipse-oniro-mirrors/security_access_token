@@ -52,6 +52,7 @@ accesstoken_manager_base_config = {
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/permission_constraint_check.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/permission_data_brief.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/utils/multiple_mode_utils.cpp",
+    "${access_token_path}/services/accesstokenmanager/main/cpp/src/utils/rd_device_checker.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/permission_feature_manager.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/kernel/permission_kernel_utils.cpp",
     "${access_token_path}/services/accesstokenmanager/main/cpp/src/permission/permission_manager.cpp",

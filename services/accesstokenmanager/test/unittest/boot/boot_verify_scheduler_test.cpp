@@ -23,9 +23,15 @@
 #include <filesystem>
 #include <memory>
 #include <thread>
+#include <cstdio>
+#include <dirent.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 #include "access_token_error.h"
+#include "accesstoken_common_log.h"
 #include "accesstoken_info_utils.h"
 #include "generic_values.h"
 #ifdef IS_SUPPORT_HAP_RUNNING
@@ -80,6 +86,105 @@ const std::string TEST_PATH2 = "/data/test_temp/music.hap";
 const std::string TEST_PATH3 = "/data/test_temp/camera3.hap";
 std::string g_appVerifyParamBackup;
 std::string g_spmEnforcingParamBackup;
+
+// Stages the /system/etc/access_token directory on the data partition and bind-mounts the staging
+// copy over the test process's own mount namespace, so config file edits written by WriteStagingFile
+// become visible to the in-process config readers. RAII: unmounts and cleans up on destruction.
+class AtmConfigDirGuard {
+public:
+    AtmConfigDirGuard()
+    {
+        stagingDir_ = stagingDirPath;
+        if (remove(stagingDir_.c_str()) != 0 && errno != ENOENT) {
+            LOGW(ATM_DOMAIN, ATM_TAG, "remove staging dir failed: %{public}s, errno=%{public}d.",
+                stagingDir_.c_str(), errno);
+        }
+        if (mkdir(stagingDir_.c_str(), stagingDirMode) != 0 && errno != EEXIST) {
+            LOGW(ATM_DOMAIN, ATM_TAG, "mkdir staging dir failed: %{public}s, errno=%{public}d.",
+                stagingDir_.c_str(), errno);
+        }
+        mounted_ = (::mount(stagingDir_.c_str(), accessTokenConfigDir, nullptr, MS_BIND, nullptr) == 0);
+        if (!mounted_) {
+            LOGW(ATM_DOMAIN, ATM_TAG, "Bind mount %{public}s to %{public}s failed, errno=%{public}d.",
+                stagingDir_.c_str(), accessTokenConfigDir, errno);
+        }
+    }
+
+    ~AtmConfigDirGuard()
+    {
+        Restore();
+    }
+
+    bool IsMounted() const
+    {
+        return mounted_;
+    }
+
+    bool WriteStagingFile(const std::string& relativeName, const std::string& content)
+    {
+        return WriteFileContent(stagingDir_ + "/" + relativeName, content);
+    }
+
+    bool Restore()
+    {
+        if (restored_) {
+            return true;
+        }
+        if (mounted_) {
+            mounted_ = (umount(accessTokenConfigDir) != 0);
+        }
+        if (!mounted_) {
+            CleanDirFlat(stagingDir_);
+            rmdir(stagingDir_.c_str());
+        }
+        restored_ = !mounted_;
+        return restored_;
+    }
+
+    AtmConfigDirGuard(const AtmConfigDirGuard&) = delete;
+    AtmConfigDirGuard& operator=(const AtmConfigDirGuard&) = delete;
+
+private:
+    static bool WriteFileContent(const std::string& path, const std::string& content)
+    {
+        std::ofstream file(path, std::ios::out | std::ios::trunc);
+        if (!file.is_open()) {
+            return false;
+        }
+        file << content;
+        bool success = file.good();
+        file.close();
+        return success;
+    }
+
+    static void CleanDirFlat(const std::string& dirPath)
+    {
+        DIR* dir = opendir(dirPath.c_str());
+        if (dir == nullptr) {
+            return;
+        }
+        struct dirent* entry;
+        while ((entry = readdir(dir)) != nullptr) {
+            if (entry->d_type != DT_REG) {
+                continue;
+            }
+            std::string filePath = dirPath + "/" + entry->d_name;
+            if (remove(filePath.c_str()) != 0 && errno != ENOENT) {
+                LOGW(ATM_DOMAIN, ATM_TAG, "CleanDirFlat remove failed: %{public}s, errno=%{public}d.",
+                    filePath.c_str(), errno);
+            }
+        }
+        closedir(dir);
+    }
+
+    static constexpr const char* accessTokenConfigDir = "/system/etc/access_token";
+    static constexpr const char* stagingDirPath = "/data/service/el1/public/access_token/at_test_cfg";
+    static constexpr mode_t stagingDirMode = S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH;
+
+    std::string stagingDir_;
+    bool mounted_ = false;
+    bool restored_ = false;
+};
 }
 
 class BootVerifySchedulerTest : public testing::Test {
@@ -554,6 +659,81 @@ HWTEST_F(BootVerifySchedulerTest, BuildPriorityBundleList001, TestSize.Level1)
     EXPECT_EQ(GetBundleModeKey(TEST_BUNDLE_NAME, 0), scheduler.highPrivilegeBundleList_[0]);
     EXPECT_EQ(GetBundleModeKey(TEST_BUNDLE_NAME_2, 0), scheduler.normalBundleList_[0]);
     EXPECT_EQ(GetBundleModeKey(TEST_BUNDLE_NAME_3, 0), scheduler.normalBundleList_[1]);
+}
+
+/**
+ * @tc.name: BuildPriorityBundleList002
+ * @tc.desc: Verify priority bundles rank at the head of the high privilege list via the
+ *           sort comparator, including sub mode keys, while the tail keeps the path-count
+ *           order and non-priority bundles stay in the normal list.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, BuildPriorityBundleList002, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    const std::string desktopAKey = GetBundleModeKey("com.example.desktopa", 0);
+    const std::string desktopBMainKey = GetBundleModeKey("com.example.desktopb", 0);
+    const std::string desktopBSubKey = GetBundleModeKey("com.example.desktopb", 1);
+    const std::string notesKey = GetBundleModeKey(TEST_BUNDLE_NAME_3, 0);
+    const std::string cameraKey = GetBundleModeKey(TEST_BUNDLE_NAME, 0);
+    const std::string musicKey = GetBundleModeKey(TEST_BUNDLE_NAME_2, 0);
+    auto seedSignInfo = [&scheduler](const std::string& key, size_t pathCount, bool isPreInstalled) {
+        BundleSignInfo& signInfo = scheduler.context_.bundleSignInfoMap[key];
+        signInfo.pathList.assign(pathCount, TEST_PATH);
+        signInfo.isPreInstalled = isPreInstalled;
+    };
+    seedSignInfo(desktopAKey, 1, true);
+    seedSignInfo(desktopBMainKey, 1, true);
+    seedSignInfo(desktopBSubKey, 1, true);
+    seedSignInfo(notesKey, 3, true);
+    seedSignInfo(cameraKey, 2, true);
+    seedSignInfo(musicKey, 2, false);
+    // head order is decided by the sort comparator (priority, path count, key), not config order
+    scheduler.verifyPriorityBundles_ = { desktopAKey, desktopBMainKey, desktopBSubKey };
+
+    scheduler.BuildPriorityBundleList();
+
+    ASSERT_EQ(5U, scheduler.highPrivilegeBundleList_.size());
+    EXPECT_EQ(desktopAKey, scheduler.highPrivilegeBundleList_[0]);
+    EXPECT_EQ(desktopBMainKey, scheduler.highPrivilegeBundleList_[1]);
+    EXPECT_EQ(desktopBSubKey, scheduler.highPrivilegeBundleList_[2]);
+    EXPECT_EQ(notesKey, scheduler.highPrivilegeBundleList_[3]);
+    EXPECT_EQ(cameraKey, scheduler.highPrivilegeBundleList_[4]);
+    ASSERT_EQ(1U, scheduler.normalBundleList_.size());
+    EXPECT_EQ(musicKey, scheduler.normalBundleList_[0]);
+    scheduler.verifyPriorityBundles_ = {};
+}
+
+/**
+ * @tc.name: LoadVerifyPriorityBundles001
+ * @tc.desc: Verify priority bundles are loaded from the staged accesstoken_config.json through
+ *           the CCM config chain and expanded to mode keys.
+ * @tc.type: FUNC
+ */
+HWTEST_F(BootVerifySchedulerTest, LoadVerifyPriorityBundles001, TestSize.Level1)
+{
+    auto& scheduler = BootVerifyScheduler::GetInstance();
+    scheduler.verifyPriorityBundles_ = {};
+
+    AtmConfigDirGuard guard;
+    ASSERT_TRUE(guard.IsMounted()) << "bind mount failed, test process cannot see staging file edits";
+    const std::string configContent = "{\"accesstoken\":{\"permission_manager_bundle_name\":"
+        "\"test_bundle_name\",\"grant_ability_name\":\"test_ability_name\",\"grant_service_ability_name\":"
+        "\"test_ability_name\",\"permission_state_sheet_ability_name\":\"test_ability_name\","
+        "\"global_switch_sheet_ability_name\":\"test_ability_name\",\"temp_perm_cencle_time\":12345,"
+        "\"verify_priority_bundles\":[\"bundle.second\",\"bundle.first\"]}}";
+    ASSERT_TRUE(guard.WriteStagingFile("accesstoken_config.json", configContent));
+
+    scheduler.LoadVerifyPriorityBundles();
+
+    ASSERT_EQ(4U, scheduler.verifyPriorityBundles_.size());
+    EXPECT_EQ(1U, scheduler.verifyPriorityBundles_.count(GetBundleModeKey("bundle.second", 0)));
+    EXPECT_EQ(1U, scheduler.verifyPriorityBundles_.count(GetBundleModeKey("bundle.second", 1)));
+    EXPECT_EQ(1U, scheduler.verifyPriorityBundles_.count(GetBundleModeKey("bundle.first", 0)));
+    EXPECT_EQ(1U, scheduler.verifyPriorityBundles_.count(GetBundleModeKey("bundle.first", 1)));
+
+    ASSERT_TRUE(guard.Restore());
+    scheduler.verifyPriorityBundles_ = {};
 }
 
 /**

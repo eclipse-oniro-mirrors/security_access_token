@@ -52,6 +52,7 @@ static constexpr const char* TEMP_PERM_CANCLE_TIME_KEY = "temp_perm_cencle_time"
 static constexpr const char* APPLICATION_SETTING_ABILITY_NAME_KEY = "application_setting_ability_name";
 static constexpr const char* OPEN_SETTING_ABILITY_NAME_KEY = "open_setting_ability_name";
 static constexpr const char* AUTOMATION_CONTROL_ABILITY_NAME_KEY = "automation_control_ability_name";
+static constexpr const char* VERIFY_PRIORITY_BUNDLES_KEY = "verify_priority_bundles";
 
 static constexpr const char* RECORD_SIZE_MAXIMUM_KEY = "permission_used_record_size_maximum";
 static constexpr const char* RECORD_AGING_TIME_KEY = "permission_used_record_aging_time";
@@ -247,6 +248,7 @@ bool GetAtCfgFromJson(const CJson* j, AccessTokenServiceConfig& a)
     GetStringFromJson(j, APPLICATION_SETTING_ABILITY_NAME_KEY, a.applicationSettingAbilityName);
     GetStringFromJson(j, OPEN_SETTING_ABILITY_NAME_KEY, a.openSettingAbilityName);
     GetStringFromJson(j, AUTOMATION_CONTROL_ABILITY_NAME_KEY, a.automationControlAbilityName);
+    GetArrayFromJson(j, VERIFY_PRIORITY_BUNDLES_KEY, a.verifyPriorityBundles);
     return true;
 }
 

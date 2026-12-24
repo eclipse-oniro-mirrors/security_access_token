@@ -496,6 +496,50 @@ HWTEST_F(JsonParseLoaderTest, GetAtCfgFromJsonTest010, TestSize.Level4)
     EXPECT_TRUE(loader.GetConfigValueFromFile(ConfigType::ACCESSTOKEN_SERVICE, testJson, config));
     EXPECT_TRUE(config.atConfig.automationControlAbilityName.empty());
 }
+
+/*
+ * @tc.name: GetAtCfgFromJson
+ * @tc.desc: GetAtCfgFromJson with verify_priority_bundles present, array order preserved
+ * @tc.type: FUNC
+ * @tc.require: TDD coverage
+ */
+HWTEST_F(JsonParseLoaderTest, GetAtCfgFromJsonTest011, TestSize.Level4)
+{
+    ConfigPolicLoader loader;
+    AccessTokenConfigValue config;
+    std::string testJson = "{\"accesstoken\":{\"permission_manager_bundle_name\":"
+        "\"test_bundle_name\",\"grant_ability_name\":\"test_ability_name\",\"grant_service_ability_name\":"
+        "\"test_ability_name\",\"permission_state_sheet_ability_name\":\"test_ability_name\","
+        "\"global_switch_sheet_ability_name\":\"test_ability_name\",\"temp_perm_cencle_time\":12345,"
+        "\"application_setting_ability_name\":\"test_ability_name\",\"open_setting_ability_name\":"
+        "\"test_ability_name\",\"verify_priority_bundles\":"
+        "[\"bundle.second\",\"bundle.first\",\"bundle.third\"]}}";
+    EXPECT_TRUE(loader.GetConfigValueFromFile(ConfigType::ACCESSTOKEN_SERVICE, testJson, config));
+    ASSERT_EQ(3U, config.atConfig.verifyPriorityBundles.size());
+    EXPECT_EQ("bundle.second", config.atConfig.verifyPriorityBundles[0]);
+    EXPECT_EQ("bundle.first", config.atConfig.verifyPriorityBundles[1]);
+    EXPECT_EQ("bundle.third", config.atConfig.verifyPriorityBundles[2]);
+}
+
+/*
+ * @tc.name: GetAtCfgFromJson
+ * @tc.desc: GetAtCfgFromJson without verify_priority_bundles, vector stays empty
+ * @tc.type: FUNC
+ * @tc.require: TDD coverage
+ */
+HWTEST_F(JsonParseLoaderTest, GetAtCfgFromJsonTest012, TestSize.Level4)
+{
+    ConfigPolicLoader loader;
+    AccessTokenConfigValue config;
+    std::string testJson = "{\"accesstoken\":{\"permission_manager_bundle_name\":"
+        "\"test_bundle_name\",\"grant_ability_name\":\"test_ability_name\",\"grant_service_ability_name\":"
+        "\"test_ability_name\",\"permission_state_sheet_ability_name\":\"test_ability_name\","
+        "\"global_switch_sheet_ability_name\":\"test_ability_name\",\"temp_perm_cencle_time\":12345,"
+        "\"application_setting_ability_name\":\"test_ability_name\",\"open_setting_ability_name\":"
+        "\"test_ability_name\"}}";
+    EXPECT_TRUE(loader.GetConfigValueFromFile(ConfigType::ACCESSTOKEN_SERVICE, testJson, config));
+    EXPECT_TRUE(config.atConfig.verifyPriorityBundles.empty());
+}
 #endif // CUSTOMIZATION_CONFIG_POLICY_ENABLE
 /*
  * @tc.name: ParserDlpPermsRawData

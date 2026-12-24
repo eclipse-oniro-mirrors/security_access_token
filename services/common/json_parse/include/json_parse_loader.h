@@ -43,6 +43,7 @@ struct AccessTokenServiceConfig final {
     std::string openSettingAbilityName;
     std::string automationControlAbilityName;
     std::vector<std::string> enterpriseNormalPermissiveBundles;
+    std::vector<std::string> verifyPriorityBundles;
 };
 
 struct PrivacyServiceConfig final {
