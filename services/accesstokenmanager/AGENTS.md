@@ -23,6 +23,13 @@
 
 ## 项目约束
 
+### IPC 入口鉴权顺序
+
+- **先鉴权后业务**：所有 Stub 分发的 service 入口方法第一步完成对端权限/身份校验（`IsSystemAppCalling`、`VerifyAccessToken` 权限判断、native/shell/指定 SA token 判定、自绑定语义），通过后才执行参数校验、`PreVerify*`、锁获取、DB/缓存访问与状态写入
+- **调用方 token 类型判断用属性位解析**：`TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID)`
+- **调用方指定的目标 tokenid/bundleName/appUid 等参数**：鉴权通过后需通过 `PreVerify*` 触发对应应用的缓存加载完成，再执行后续查询或状态操作
+- 纯查询、无权限语义的接口不强制加校验，但放宽既有校验需显式评审（见根 AGENTS.md「需显式审查/升级」）
+
 ### 高风险路径
 - **VerifyAccessToken**：高频调用，禁止增加 DB 查询或阻塞操作
 - **四阶段安装流程**：必须检查全部四个阶段，不能孤立修改某一阶段

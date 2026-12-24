@@ -103,7 +103,6 @@ public:
     int32_t CheckMigratedUidSet(const std::set<int32_t>& totalAppUids, std::set<int32_t>& unreceivedAppUids) override;
     int32_t IsMigrationDone(bool& isDone) override;
 #endif
-    int GetTokenType(AccessTokenID tokenID);
     int GetTokenType(AccessTokenID tokenID, int32_t& tokenType) override;
     int32_t GetHapTokenID(
         int32_t userID, const std::string& bundleName, int32_t instIndex, uint64_t& fullTokenId) override;

@@ -153,6 +153,7 @@ run -t FUZZ -tp access_token
 ### 安全约束
 
 - 禁止绕过权限检查、信任检查、设备信任假设、跨用户隔离规则
+- **IPC 入口先鉴权后业务**：Stub 分发的 `*Service` 入口方法必须先完成对端权限/身份校验（权限验证、systemapp/调用方 token 类型/指定进程身份/自绑定语义判定），通过后才执行业务逻辑（参数校验、锁获取、DB/缓存访问与状态写入）
 
 ### 需显式审查/升级（Ask before）
 
@@ -212,6 +213,7 @@ run -t FUZZ -tp access_token
 - 只改 `.idl` 或 Parcel 而不检查对应的代理、stub、服务、客户端、测试
 - 只改数据库持久化而不检查缓存初始化、刷新、回滚、启动恢复路径
 - 优化高频路径时跳过验证、权限检查或状态同步
+- IPC 入口在鉴权判断前执行参数校验、加锁或缓存查询
 - 持有锁时调用可能重入当前模块的同步回调、IPC 请求或跨模块通知
 
 ## 历史记录
@@ -225,3 +227,4 @@ run -t FUZZ -tp access_token
 | v2.1 | 2026-07-28 | clarify that existing external query interfaces must preserve compatible return-code semantics | linshuqing, AI |
 | v2.2 | 2026-08-10 | add explicit ohos-* skill invocation recommendations mapped to repo scenarios, annotate high-risk paths in code map, add ask-before escalation list | hehehe-li, AI |
 | v2.3 | 2026-08-12 | promote skill invocation from advisory to mandatory: add skill declaration to pre-edit checklist, add skill receipt to final response, widen C++ skill trigger to cover .c files | hehehe-li, AI |
+| v2.4 | 2026-12-24 | add IPC-entry authorization-first constraint: permission/identity checks must precede business logic in all Stub-dispatched service methods | hehehe-li, AI |
