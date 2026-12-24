@@ -18,6 +18,7 @@
 #include "access_token_error.h"
 #include "accesstoken_common_log.h"
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_utils.h"
 #include "generic_values.h"
 #include "install_db_repository.h"
@@ -66,7 +67,7 @@ AccessTokenID ResolveTokenId(const InstallCache& cache, bool isDlpApp, bool isCl
 // caller-provided. Any failure falls back to the caller's fresh allocation.
 bool AdoptReusableAppUid(int32_t desiredAppUid, int32_t targetUserId, int32_t& appUid, bool& fromCaller)
 {
-    if (AccessTokenIDManager::ExtractUserId(desiredAppUid) != targetUserId) {
+    if (ExtractUserId(desiredAppUid) != targetUserId) {
         LOGW(ATM_DOMAIN, ATM_TAG, "Desired appUid %{public}d doesn't belong to user %{public}d, skip adoption.",
             desiredAppUid, targetUserId);
         return false;
@@ -140,7 +141,7 @@ int32_t InstallIdentityManager::CreateTokenIdAndUid(
         }
         return ERR_UID_CREATE_FAILED;
     }
-    cache.identity.uid = AccessTokenInfoUtils::ResolveHapUid(
+    cache.identity.uid = ResolveHapUid(
         cache.identity.appUid, cache.bundleParam.isSharedUid);
     LOGI(ATM_DOMAIN, ATM_TAG, "Install identity resolved, tokenId=%{public}llu, appUid=%{public}d, uid=%{public}d.",
         static_cast<unsigned long long>(cache.identity.tokenId), cache.identity.appUid, cache.identity.uid);
@@ -153,7 +154,7 @@ void InstallIdentityManager::RestoreIdentityFromReservedData(
     LOGI(ATM_DOMAIN, ATM_TAG, "Reserved data token, tokenId=%{public}u, appUid=%{public}d", tokenId, appUid);
     cache.identity.tokenId = AccessTokenIDManager::BuildFullTokenId(tokenId, BuildTokenAttr(cache.bundleParam));
     cache.identity.appUid = appUid;
-    cache.identity.uid = AccessTokenInfoUtils::ResolveHapUid(appUid, cache.bundleParam.isSharedUid);
+    cache.identity.uid = ResolveHapUid(appUid, cache.bundleParam.isSharedUid);
     cache.isNewBundleId = false;
     cache.reserved = ReservedType::RESERVED_DATA;
     cache.oldTokenId = tokenId;

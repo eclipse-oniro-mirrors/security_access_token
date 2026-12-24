@@ -43,6 +43,7 @@
 #include "fake_token_setproc.h"
 #define private public
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_manager.h"
 #include "boot_verify_scheduler.h"
 #include "bundle_verify_helper.h"
@@ -2413,10 +2414,10 @@ HWTEST_F(BootVerifySchedulerTest, ResolveHapUidSwitchDecision001, TestSize.Level
 {
     GetFakeSpmKernelState().versionValue = SPM_MIN_VERSION_SUPPORT_APPUID;
     int32_t appUid = static_cast<int32_t>(TEST_UID);
-    EXPECT_EQ(TEST_USER_ID, AccessTokenInfoUtils::ResolveHapUid(appUid, true));
-    EXPECT_EQ(appUid, AccessTokenInfoUtils::ResolveHapUid(appUid, false));
-    EXPECT_EQ(INVALID_UID, AccessTokenInfoUtils::ResolveHapUid(INVALID_UID, true));
-    EXPECT_EQ(INVALID_UID, AccessTokenInfoUtils::ResolveHapUid(INVALID_UID, false));
+    EXPECT_EQ(TEST_USER_ID, ResolveHapUid(appUid, true));
+    EXPECT_EQ(appUid, ResolveHapUid(appUid, false));
+    EXPECT_EQ(INVALID_UID, ResolveHapUid(INVALID_UID, true));
+    EXPECT_EQ(INVALID_UID, ResolveHapUid(INVALID_UID, false));
 }
 
 /**

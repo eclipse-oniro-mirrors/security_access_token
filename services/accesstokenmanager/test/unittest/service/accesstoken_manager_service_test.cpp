@@ -27,6 +27,7 @@
 #include "access_token_db.h"
 #include "access_token_error.h"
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_utils.h"
 #include "accesstoken_migration_manager.h"
 #include "atm_tools_param_info_parcel.h"
@@ -4396,7 +4397,7 @@ HWTEST_F(AccessTokenManagerServiceTest, PrepareHapIdentityServiceTest001, TestSi
     EXPECT_NE(0U, identity.tokenId);
     EXPECT_EQ(PREPARE_APP_UID, identity.appUid);
     EXPECT_EQ(PREPARE_APP_UID, identity.uid); // no uid-switch condition: uid stays the appUid
-    EXPECT_EQ(USER_ID, AccessTokenIDManager::ExtractUserId(identity.appUid));
+    EXPECT_EQ(USER_ID, ExtractUserId(identity.appUid));
 
     sessionManager.sessionToInstallCache.erase(PREPARE_SESSION_ID);
     AccessTokenIDManager::GetInstance().ReleaseTokenId(static_cast<AccessTokenID>(identity.tokenId));

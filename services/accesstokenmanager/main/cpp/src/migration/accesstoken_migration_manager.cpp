@@ -26,6 +26,7 @@
 #include "accesstoken_common_log.h"
 #include "accesstoken_dfx_define.h"
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_manager.h"
 #include "accesstoken_info_utils.h"
 #include "bundle_sign_info.h"
@@ -105,8 +106,8 @@ int32_t AccessTokenMigrationManager::ValidateMigratedInfo(const MigratedInfoIdl&
         }
         int32_t uid = migratedInfo.uidList[i];
         int32_t bundleId = 0;
-        if (!AccessTokenIDManager::GetInstance().ExtractBundleId(uid, bundleId) ||
-            AccessTokenIDManager::ExtractUserId(uid) != hap.userID) {
+        if (!ExtractBundleId(uid, bundleId) ||
+            ExtractUserId(uid) != hap.userID) {
             LOGE(ATM_DOMAIN, ATM_TAG, "Migrate installed bundles failed, uid %{public}d is invalid for userId "
                 "%{public}d.", uid, hap.userID);
             return AccessTokenError::ERR_PARAM_INVALID;
@@ -229,7 +230,7 @@ int32_t AccessTokenMigrationManager::CheckBundleIdConflict(const MigratedInfoIdl
     const HapBaseInfoIdl& hapBaseInfo, int32_t appUid, std::unordered_map<int32_t, int32_t>& bundleIdByInstIndex) const
 {
     int32_t bundleId = 0;
-    if (!AccessTokenIDManager::GetInstance().ExtractBundleId(appUid, bundleId)) {
+    if (!ExtractBundleId(appUid, bundleId)) {
         LOGC(ATM_DOMAIN, ATM_TAG, "Migrate installed bundles failed, invalid appUid %{public}d in bundle "
             "%{public}s.", appUid, migratedInfo.bundleName.c_str());
         return AccessTokenError::ERR_INVALID_UID;
@@ -438,7 +439,7 @@ int32_t AccessTokenMigrationManager::PersistMigratedBundles(const PreparedMigrat
     std::set<int32_t> reservedBundleIdsToRemove;
     for (int32_t appUid : preparedBundle.migratedInfo.uidList) {
         int32_t bundleId = 0;
-        if (AccessTokenIDManager::GetInstance().ExtractBundleId(appUid, bundleId) &&
+        if (ExtractBundleId(appUid, bundleId) &&
             AccessTokenIDManager::GetInstance().IsReservedBundleId(appUid)) {
             reservedBundleIdsToRemove.insert(bundleId);
         }
@@ -665,7 +666,7 @@ int32_t AccessTokenMigrationManager::BuildUidBundleCaches()
             continue;
         }
         int32_t bundleId = 0;
-        if (!AccessTokenIDManager::GetInstance().ExtractBundleId(existingAppUid, bundleId)) {
+        if (!ExtractBundleId(existingAppUid, bundleId)) {
             LOGC(ATM_DOMAIN, ATM_TAG, "Failed to extract bundleId from appUid %{public}d "
                 "for bundle %{public}s.", existingAppUid, bundleName.c_str());
             ReportSysCommonEventError(
@@ -733,7 +734,7 @@ BundleMigrateResultIdl AccessTokenMigrationManager::ProcessBundleMigration(
             AccessTokenIDManager::GetInstance().InitSingleBundleIdCache(appUid);
             appUidOwnerBundles_[appUid] = ownerKey;
             int32_t bundleId = 0;
-            if (AccessTokenIDManager::GetInstance().ExtractBundleId(appUid, bundleId)) {
+            if (ExtractBundleId(appUid, bundleId)) {
                 bundleIdOwnerBundles_[bundleId] = ownerKey;
             }
         }
@@ -821,7 +822,7 @@ int32_t AccessTokenMigrationManager::CheckMigratedUidSet(
     std::set<int32_t> reservedBundleIds;
     for (int32_t appUid : unreceivedAppUids) {
         int32_t bundleId = 0;
-        if (!AccessTokenIDManager::GetInstance().ExtractBundleId(appUid, bundleId)) {
+        if (!ExtractBundleId(appUid, bundleId)) {
             LOGW(ATM_DOMAIN, ATM_TAG, "Invalid appUid=%{public}d in CheckMigratedUidSet.", appUid);
             continue;
         }

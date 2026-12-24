@@ -23,6 +23,7 @@
 
 #define private public
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_manager.h"
 #include "accesstoken_info_utils.h"
 #include "accesstoken_manager_service.h"
@@ -5473,7 +5474,7 @@ HWTEST_F(InstallSessionManagerMockTest, FinishHapTest007, TestSize.Level1)
 
     // simulate the bundleId being in the reserved set (populated by migration)
     int32_t bundleId = 0;
-    ASSERT_TRUE(AccessTokenIDManager::GetInstance().ExtractBundleId(identity.uid, bundleId));
+    ASSERT_TRUE(ExtractBundleId(identity.uid, bundleId));
     AccessTokenIDManager::GetInstance().reservedBundleIdSet_.insert(bundleId);
     EXPECT_TRUE(AccessTokenIDManager::GetInstance().IsReservedBundleId(identity.uid));
 
@@ -6525,7 +6526,7 @@ HWTEST_F(InstallSessionManagerMockTest, RepairPrepareTest003, TestSize.Level1)
     Identity seed;
     InstallHap({path}, baseInfo, bundlePolicy, seed);
     int32_t seedBundleId = 0;
-    ASSERT_TRUE(AccessTokenIDManager::GetInstance().ExtractBundleId(seed.uid, seedBundleId));
+    ASSERT_TRUE(ExtractBundleId(seed.uid, seedBundleId));
 
     // priority 1: a same-bundle sibling uid wins; a mismatched desired uid is
     // downgraded (uid=-1) and also loses to the sibling
@@ -6554,7 +6555,7 @@ HWTEST_F(InstallSessionManagerMockTest, RepairPrepareTest003, TestSize.Level1)
     ASSERT_NE(0, sessionId);
     EXPECT_NE(-1, noExpectation.uid);
     int32_t freshBundleId = 0;
-    EXPECT_TRUE(AccessTokenIDManager::GetInstance().ExtractBundleId(noExpectation.uid, freshBundleId));
+    EXPECT_TRUE(ExtractBundleId(noExpectation.uid, freshBundleId));
     ASSERT_EQ(ERR_OK, g_installSessionManager->FinishInstall(sessionId, true, modulePathMap));
 
     // uid=0 (the struct default) with a non-zero tokenId: its user segment (0)
@@ -6573,7 +6574,7 @@ HWTEST_F(InstallSessionManagerMockTest, RepairPrepareTest003, TestSize.Level1)
         zeroSessionId, zeroInfo, bundlePolicy, nullptr, zeroExpectation);
     EXPECT_EQ(ERR_OK, zeroRet);
     ASSERT_NE(0, zeroSessionId);
-    EXPECT_EQ(TEST_USER_ID_REPAIR, AccessTokenIDManager::ExtractUserId(zeroExpectation.uid));
+    EXPECT_EQ(TEST_USER_ID_REPAIR, ExtractUserId(zeroExpectation.uid));
     ASSERT_EQ(ERR_OK, g_installSessionManager->FinishInstall(zeroSessionId, true, modulePathMap));
 
     int32_t sceneCode = 0;
@@ -8934,7 +8935,7 @@ HWTEST_F(InstallSessionManagerMockTest, CloneNoValidSiblingUidTest001, TestSize.
     ASSERT_NE(nullptr, cloneInfo);
     EXPECT_NE(-1, cloneInfo->GetAppUid()); // fresh allocation, not inherited -1
     int32_t cloneBundleId = 0;
-    EXPECT_TRUE(AccessTokenIDManager::GetInstance().ExtractBundleId(cloneInfo->GetAppUid(), cloneBundleId));
+    EXPECT_TRUE(ExtractBundleId(cloneInfo->GetAppUid(), cloneBundleId));
 
     int32_t sceneCode = 0;
     EXPECT_EQ(ERR_OK, DeleteIdentityCore(INVALID_TOKENID, bundleName, ReservedType::NONE, sceneCode));

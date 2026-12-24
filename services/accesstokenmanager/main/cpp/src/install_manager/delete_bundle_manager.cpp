@@ -22,6 +22,7 @@
 #include "accesstoken_common_log.h"
 #include "accesstoken_dfx_define.h"
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_manager.h"
 #include "accesstoken_info_utils.h"
 #include "callback_manager.h"
@@ -133,7 +134,7 @@ void DeleteBundleManager::JudgeBundleCleanFromRows(const std::vector<GenericValu
     bool needCleanBundleId =
         (param.delType != ReservedType::RESERVED_DATA) && (param.appUid != UNAVAILABLE_UID);
     int32_t bundleId = UNAVAILABLE_UID;
-    (void)AccessTokenIDManager::GetInstance().ExtractBundleId(param.appUid, bundleId);
+    (void)ExtractBundleId(param.appUid, bundleId);
 
     for (const auto& result : tokenResults) {
         if (static_cast<AccessTokenID>(result.GetInt(TokenFiledConst::FIELD_TOKEN_ID)) == param.tokenId) {
@@ -149,7 +150,7 @@ void DeleteBundleManager::JudgeBundleCleanFromRows(const std::vector<GenericValu
             continue;
         }
         int32_t curBundleId = 0;
-        if (AccessTokenIDManager::GetInstance().ExtractBundleId(
+        if (ExtractBundleId(
             result.GetInt(TokenFiledConst::FIELD_UID), curBundleId) && (bundleId == curBundleId)) {
             needCleanBundleId = false;
         }

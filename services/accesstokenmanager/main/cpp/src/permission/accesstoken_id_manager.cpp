@@ -32,15 +32,13 @@
 #include "spm_setproc.h"
 #include "token_field_const.h"
 #include "tokenid_attributes.h"
+#include "uid_utils.h"
 
 namespace OHOS {
 namespace Security {
 namespace AccessToken {
 namespace {
 std::recursive_mutex g_instanceMutex;
-constexpr int32_t BUNDLE_ID_MIN = 10000;
-constexpr int32_t BUNDLE_ID_MAX = 65535;
-constexpr int32_t UID_TRANSFORM_DIVISOR = 200000;
 const std::string RESERVED_BUNDLE_ID_LIST_KEY = "reserved_bundle_id_list";
 static std::atomic<int32_t> g_bundleIdMin = -1;
 const std::string NEXT_BUNDLE_ID_KEY = "next_bundle_id";
@@ -295,27 +293,6 @@ AccessTokenIDManager& AccessTokenIDManager::GetInstance()
         }
     }
     return *instance;
-}
-
-bool AccessTokenIDManager::ExtractBundleId(int32_t appUid, int32_t& bundleId) const
-{
-    if (appUid < 0) {
-        return false;
-    }
-    int32_t extracted = appUid % UID_TRANSFORM_DIVISOR;
-
-    // Don't use GetBundleIdMin() here because GetBundleIdMin() value may be changed by system parameter,
-    // which is invalid for exsisted bundleId.
-    if (extracted < BUNDLE_ID_MIN || extracted > BUNDLE_ID_MAX) {
-        return false;
-    }
-    bundleId = extracted;
-    return true;
-}
-
-int32_t AccessTokenIDManager::ExtractUserId(int32_t appUid)
-{
-    return appUid / UID_TRANSFORM_DIVISOR;
 }
 
 int32_t AccessTokenIDManager::IsAppUidReusable(int32_t appUid, bool& reusable)

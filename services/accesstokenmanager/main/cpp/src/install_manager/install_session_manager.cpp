@@ -22,6 +22,7 @@
 #include "access_token_error.h"
 #include "accesstoken_dfx_define.h"
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_utils.h"
 #include "accesstoken_info_manager.h"
 #include "accesstoken_common_log.h"
@@ -993,7 +994,7 @@ int32_t InstallSessionManager::UpdateHapPolicy(int32_t sessionId,
     }
 
     it->second.updatedBundlePolicyMap[tokenId] = policy;
-    uid = AccessTokenInfoUtils::ResolveHapUid(appUid, it->second.bundleParam.isSharedUid);
+    uid = ResolveHapUid(appUid, it->second.bundleParam.isSharedUid);
     it->second.updatedUidStateMap[tokenId] = {.appUid = appUid,
         .isNewBundleId = isNewBundleId, .fromCaller = fromCaller};
     // refresh the high 32 bits (token attr) with the value this upgrade applies
