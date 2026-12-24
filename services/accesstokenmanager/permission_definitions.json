@@ -3818,7 +3818,7 @@
             "grantMode": "system_grant",
             "availableLevel": "system_basic",
             "availableType": "NORMAL",
-            "since": 11,
+            "since": 10,
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
