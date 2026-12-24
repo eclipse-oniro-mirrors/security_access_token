@@ -23,6 +23,7 @@
 #include "on_permission_used_record_callback_stub.h"
 #define private public
 #include "proxy_death_handler.h"
+#include "disable_policy_cbk_manager.h"
 #include "permission_record_manager.h"
 #include "privacy_manager_service.h"
 #undef private
@@ -126,6 +127,8 @@ void PrivacyManagerServiceTest::SetUpTestCase()
 void PrivacyManagerServiceTest::TearDownTestCase()
 {
     PrivacyTestCommon::ResetTestEvironment();
+    // To avoid calling pure virtual function during ffrt destruction
+    DelayedSingleton<DisablePolicyCbkManager>::DestroyInstance();
 }
 
 void PrivacyManagerServiceTest::SetUp()
