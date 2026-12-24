@@ -360,7 +360,7 @@ int32_t AccessTokenManagerService::PreCheckPermissionStatusDetails(
             tokenID, permissionList.size());
         return ERR_PARAM_INVALID;
     }
-    int32_t tokenType = GetTokenType(tokenID);
+    int32_t tokenType = AccessTokenIDManager::GetInstance().GetTokenIdType(tokenID);
     if (tokenType == TOKEN_INVALID) {
         LOGE(ATM_DOMAIN, ATM_TAG, "GetPermissionStatusDetails token does not exist, tokenId=%{public}u.", tokenID);
         return ERR_TOKENID_NOT_EXIST;
@@ -556,12 +556,12 @@ int AccessTokenManagerService::VerifyAccessToken(AccessTokenID tokenID, const st
 int32_t AccessTokenManagerService::InitCliToken(const CliInitInfoIdl& initInfoIdl, uint64_t& fullTokenId,
     std::vector<PermissionWithValueIdl>& kernelPermIdlList)
 {
-    std::lock_guard<std::mutex> userPolicyUpdateGuard(g_userPolicyUpdateMutex);
-    kernelPermIdlList.clear();
     if (IPCSkeleton::GetCallingAppUid() != ROOT_UID) {
         LOGD(ATM_DOMAIN, ATM_TAG, "CallingAppUid() %{public}d.", IPCSkeleton::GetCallingAppUid());
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
+    std::lock_guard<std::mutex> userPolicyUpdateGuard(g_userPolicyUpdateMutex);
+    kernelPermIdlList.clear();
     AccessTokenIDEx tokenIdEx = {0};
     std::vector<std::string> kernelPermList;
     int32_t ret = ToolTokenInfoManager::GetInstance().InitCliToken(
@@ -661,7 +661,7 @@ int AccessTokenManagerService::GetReqPermissions(
     AccessTokenID tokenID, std::vector<PermissionStatusParcel>& reqPermList, PermissionGrantTypeIdl filterIdl)
 {
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
     if (!IsPrivilegedCalling() &&
@@ -748,7 +748,7 @@ int32_t AccessTokenManagerService::GetPermissionsStatus(AccessTokenID tokenID,
     std::vector<PermissionListStateParcel>& reqPermList)
 {
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
     if (!IsPrivilegedCalling() &&
@@ -890,7 +890,8 @@ PermissionOper AccessTokenManagerService::GetPermissionsState(AccessTokenID toke
             reqPermList[i].permsState.permissionName.c_str(), reqPermList[i].permsState.state,
             reqPermList[i].permsState.errorReason);
     }
-    if (GetTokenType(tokenID) == TOKEN_HAP && AccessTokenInfoManager::GetInstance().GetPermDialogCap(tokenID)) {
+    if (AccessTokenIDManager::GetInstance().GetTokenIdType(tokenID) == TOKEN_HAP &&
+        AccessTokenInfoManager::GetInstance().GetPermDialogCap(tokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Id %{public}d is under control.", tokenID);
         uint32_t size = reqPermList.size();
         for (uint32_t i = 0; i < size; i++) {
@@ -914,7 +915,7 @@ int AccessTokenManagerService::GetPermissionFlag(
     AccessTokenID tokenID, const std::string& permissionName, uint32_t& flag)
 {
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
     if (!IsPrivilegedCalling() &&
@@ -933,7 +934,7 @@ int32_t AccessTokenManagerService::SetPermissionRequestToggleStatus(
     const std::string& permissionName, uint32_t status, int32_t userID, int32_t subProfileId)
 {
     uint32_t callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
     if (!IsPrivilegedCalling() && VerifyAccessToken(callingTokenID, DISABLE_PERMISSION_DIALOG) == PERMISSION_DENIED) {
@@ -950,7 +951,7 @@ int32_t AccessTokenManagerService::GetPermissionRequestToggleStatus(
     const std::string& permissionName, uint32_t& status, int32_t userID, int32_t subProfileId)
 {
     uint32_t callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
     if (!IsPrivilegedCalling() && VerifyAccessToken(callingTokenID, GET_SENSITIVE_PERMISSIONS) == PERMISSION_DENIED) {
@@ -965,10 +966,10 @@ int32_t AccessTokenManagerService::GetPermissionRequestToggleStatus(
 
 int32_t AccessTokenManagerService::RequestAppPermOnSetting(AccessTokenID tokenID)
 {
-    (void)PreVerifyHapTokenIfNeeded(tokenID);
     if (!IsSystemAppCalling()) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
+    (void)PreVerifyHapTokenIfNeeded(tokenID);
 
     HapTokenInfo hapInfo;
     int32_t ret = AccessTokenInfoManager::GetInstance().GetHapTokenInfo(tokenID, hapInfo);
@@ -990,16 +991,10 @@ int32_t AccessTokenManagerService::RequestAppPermOnSetting(AccessTokenID tokenID
 int AccessTokenManagerService::GrantPermission(
     AccessTokenID tokenID, const std::string& permissionName, uint32_t flag, int32_t updateFlag)
 {
-    int32_t ret = CheckPermissionUpdateParam(tokenID, permissionName, flag, updateFlag);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-    (void)PreVerifyHapTokenIfNeeded(tokenID);
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
-    
     if (!IsPrivilegedCalling() &&
         VerifyAccessToken(callingTokenID, GRANT_SENSITIVE_PERMISSIONS) == PERMISSION_DENIED &&
         !IsShellCallingForDebugHap(tokenID)) {
@@ -1008,6 +1003,11 @@ int AccessTokenManagerService::GrantPermission(
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
 
+    int32_t ret = CheckPermissionUpdateParam(tokenID, permissionName, flag, updateFlag);
+    if (ret != RET_SUCCESS) {
+        return ret;
+    }
+    (void)PreVerifyHapTokenIfNeeded(tokenID);
     ret = PermissionManager::GetInstance().GrantPermission(
         tokenID, permissionName, flag, static_cast<UpdatePermissionFlag>(updateFlag));
     return ret;
@@ -1016,16 +1016,10 @@ int AccessTokenManagerService::GrantPermission(
 int AccessTokenManagerService::RevokePermission(
     AccessTokenID tokenID, const std::string& permissionName, uint32_t flag, int32_t updateFlag, bool killProcess)
 {
-    int32_t ret = CheckPermissionUpdateParam(tokenID, permissionName, flag, updateFlag);
-    if (ret != RET_SUCCESS) {
-        return ret;
-    }
-    (void)PreVerifyHapTokenIfNeeded(tokenID);
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
-
     if (!IsPrivilegedCalling() &&
         VerifyAccessToken(callingTokenID, REVOKE_SENSITIVE_PERMISSIONS) == PERMISSION_DENIED &&
         !IsShellCallingForDebugHap(tokenID)) {
@@ -1034,6 +1028,11 @@ int AccessTokenManagerService::RevokePermission(
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
 
+    int32_t ret = CheckPermissionUpdateParam(tokenID, permissionName, flag, updateFlag);
+    if (ret != RET_SUCCESS) {
+        return ret;
+    }
+    (void)PreVerifyHapTokenIfNeeded(tokenID);
     return PermissionManager::GetInstance().RevokePermission(
         tokenID, permissionName, flag, static_cast<UpdatePermissionFlag>(updateFlag), killProcess);
 }
@@ -1042,16 +1041,16 @@ int AccessTokenManagerService::GrantPermissionForSpecifiedTime(
     AccessTokenID tokenID, const std::string& permissionName, uint32_t onceTime)
 {
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
-    (void)PreVerifyHapTokenIfNeeded(tokenID);
     if (!IsPrivilegedCalling() &&
         VerifyAccessToken(callingTokenID, GRANT_SHORT_TERM_WRITE_MEDIAVIDEO) == PERMISSION_DENIED) {
         ReportPermissionVerifyEvent(callingTokenID, permissionName);
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
+    (void)PreVerifyHapTokenIfNeeded(tokenID);
 
     int32_t ret = PermissionManager::GetInstance().GrantPermissionForSpecifiedTime(tokenID, permissionName, onceTime);
     return ret;
@@ -1059,8 +1058,6 @@ int AccessTokenManagerService::GrantPermissionForSpecifiedTime(
 
 int AccessTokenManagerService::ClearUserGrantedPermissionState(AccessTokenID tokenID)
 {
-    (void)PreVerifyHapTokenIfNeeded(tokenID);
-    LOGI(ATM_DOMAIN, ATM_TAG, "TokenID: %{public}d, callerPid %{public}d.", tokenID, IPCSkeleton::GetCallingPid());
     uint32_t callingTokenID = IPCSkeleton::GetCallingTokenID();
     if (!IsPrivilegedCalling() &&
         VerifyAccessToken(callingTokenID, REVOKE_SENSITIVE_PERMISSIONS) == PERMISSION_DENIED &&
@@ -1069,6 +1066,8 @@ int AccessTokenManagerService::ClearUserGrantedPermissionState(AccessTokenID tok
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
+    LOGI(ATM_DOMAIN, ATM_TAG, "TokenID: %{public}d, callerPid %{public}d.", tokenID, IPCSkeleton::GetCallingPid());
+    (void)PreVerifyHapTokenIfNeeded(tokenID);
     if (!AccessTokenInfoManager::GetInstance().IsHapTokenIdExist(tokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "TokenID %{public}u does not exist or is not a valid hap token.", tokenID);
         return AccessTokenError::ERR_TOKENID_NOT_EXIST;
@@ -1132,9 +1131,8 @@ int32_t AccessTokenManagerService::SetPermissionStatusWithPolicy(
     LOGI(ATM_DOMAIN, ATM_TAG,
         "Id %{public}d, permList size %{public}zu, status %{public}d, flag %{public}u, callerPid %{public}d.",
         tokenID, permissionList.size(), status, flag, IPCSkeleton::GetCallingPid());
-    (void)PreVerifyHapTokenIfNeeded(tokenID);
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
     if (!IsPrivilegedCalling() &&
@@ -1143,6 +1141,7 @@ int32_t AccessTokenManagerService::SetPermissionStatusWithPolicy(
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
+    (void)PreVerifyHapTokenIfNeeded(tokenID);
     if (!DataValidator::IsTokenIDValid(tokenID) || !DataValidator::IsListSizeValid(permissionList.size())) {
         return AccessTokenError::ERR_PARAM_INVALID;
     }
@@ -1153,7 +1152,7 @@ int32_t AccessTokenManagerService::RegisterPermStateChangeCallback(
     const PermStateChangeScopeParcel& scope, const sptr<IRemoteObject>& callback)
 {
     uint32_t callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
     if (VerifyAccessToken(callingTokenID, GET_SENSITIVE_PERMISSIONS) == PERMISSION_DENIED) {
@@ -1166,7 +1165,7 @@ int32_t AccessTokenManagerService::RegisterPermStateChangeCallback(
 int32_t AccessTokenManagerService::UnRegisterPermStateChangeCallback(const sptr<IRemoteObject>& callback)
 {
     uint32_t callingToken = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingToken) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingToken) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
     if (VerifyAccessToken(callingToken, GET_SENSITIVE_PERMISSIONS) == PERMISSION_DENIED) {
@@ -1201,7 +1200,7 @@ int32_t AccessTokenManagerService::RegisterSelfPermStateChangeCallback(
 int32_t AccessTokenManagerService::UnRegisterSelfPermStateChangeCallback(const sptr<IRemoteObject>& callback)
 {
     uint32_t callingToken = IPCSkeleton::GetCallingTokenID();
-    if (this->GetTokenType(callingToken) != TOKEN_HAP) {
+    if (TokenIDAttributes::GetTokenIdTypeEnum(callingToken) != TOKEN_HAP) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Id is not hap.");
         return AccessTokenError::ERR_PARAM_INVALID;
     }
@@ -1264,15 +1263,15 @@ int32_t AccessTokenManagerService::InitHapToken(const HapInfoParcel& info, const
     uint64_t& fullTokenId, HapInfoCheckResultIdl& resultInfoIdl)
 {
     fullTokenId = 0;
-    HapInfoParams hapInfoParm = info.hapInfoParameter;
-    LOGI(ATM_DOMAIN, ATM_TAG, "Init hap %{public}s, callerPid %{public}d.",
-        hapInfoParm.bundleName.c_str(), IPCSkeleton::GetCallingPid());
     AccessTokenID tokenID = IPCSkeleton::GetCallingTokenID();
     if (!IsHapTokenManagePermAllowed(tokenID)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", tokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
 
+    HapInfoParams hapInfoParm = info.hapInfoParameter;
+    LOGI(ATM_DOMAIN, ATM_TAG, "Init hap %{public}s, callerPid %{public}d.",
+        hapInfoParm.bundleName.c_str(), IPCSkeleton::GetCallingPid());
     HapPolicy policyCopy;
     TransferHapPolicy(policy, policyCopy);
     FilterPermFeature(info.hapInfoParameter.isSystemApp, policyCopy);
@@ -1321,7 +1320,7 @@ int AccessTokenManagerService::DeleteToken(AccessTokenID tokenID, bool isTokenRe
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingTokenID);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
-    if (this->GetTokenType(tokenID) != TOKEN_HAP) {
+    if (AccessTokenIDManager::GetInstance().GetTokenIdType(tokenID) != TOKEN_HAP) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Id %{public}u is not hap.", tokenID);
         return AccessTokenError::ERR_PARAM_INVALID;
     }
@@ -1389,13 +1388,6 @@ int32_t AccessTokenManagerService::DeleteIdentity(
     return ret;
 }
 #endif
-
-int AccessTokenManagerService::GetTokenType(AccessTokenID tokenID)
-{
-    LOGD(ATM_DOMAIN, ATM_TAG, "Id %{public}d.", tokenID);
-    (void)PreVerifyHapTokenIfNeeded(tokenID);
-    return AccessTokenIDManager::GetInstance().GetTokenIdType(tokenID);
-}
 
 int AccessTokenManagerService::GetTokenType(AccessTokenID tokenID, int32_t& tokenType)
 {
@@ -1600,15 +1592,14 @@ int32_t AccessTokenManagerService::GetTokenIDByUserID(
 int AccessTokenManagerService::GetHapTokenInfo(AccessTokenID tokenID, HapTokenInfoParcel& infoParcel)
 {
     LOGD(ATM_DOMAIN, ATM_TAG, "Id %{public}d.", tokenID);
+    if (!IsNativeProcessCalling() && !IsPrivilegedCalling() && !IsShellProcessCalling()) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", IPCSkeleton::GetCallingTokenID());
+        return AccessTokenError::ERR_PERMISSION_DENIED;
+    }
     (void)PreVerifyHapTokenIfNeeded(tokenID);
 
     if (IsNativeProcessCalling() || IsPrivilegedCalling()) {
         return AccessTokenInfoManager::GetInstance().GetHapTokenInfo(tokenID, infoParcel.hapTokenInfoParams);
-    }
-
-    if (!IsShellProcessCalling()) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", IPCSkeleton::GetCallingTokenID());
-        return AccessTokenError::ERR_PERMISSION_DENIED;
     }
 
     std::shared_ptr<HapTokenInfoInner> infoPtr = AccessTokenInfoManager::GetInstance().GetHapTokenInfoInner(tokenID);
@@ -1627,12 +1618,11 @@ int AccessTokenManagerService::GetHapTokenInfo(AccessTokenID tokenID, HapTokenIn
 int32_t AccessTokenManagerService::GetHapTokenInfo(AccessTokenID tokenID, HapTokenInfoCompatIdl& infoIdl)
 {
     LOGD(ATM_DOMAIN, ATM_TAG, "Id %{public}d.", tokenID);
-    (void)PreVerifyHapTokenIfNeeded(tokenID);
-
     if (!IsNativeProcessCalling()) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", IPCSkeleton::GetCallingTokenID());
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
+    (void)PreVerifyHapTokenIfNeeded(tokenID);
     HapTokenInfo tokenInfo;
     int32_t error = AccessTokenInfoManager::GetInstance().GetHapTokenInfo(tokenID, tokenInfo);
     infoIdl.bundleName = tokenInfo.bundleName;
@@ -1664,11 +1654,11 @@ int AccessTokenManagerService::GetHapTokenInfoExtension(AccessTokenID tokenID,
     HapTokenInfoParcel& hapTokenInfoRes, std::string& appID)
 {
     LOGD(ATM_DOMAIN, ATM_TAG, "Id %{public}u.", tokenID);
-    (void)PreVerifyHapTokenIfNeeded(tokenID);
     if (!IsNativeProcessCalling() && !IsPrivilegedCalling()) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}u).", IPCSkeleton::GetCallingTokenID());
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
+    (void)PreVerifyHapTokenIfNeeded(tokenID);
 
     int32_t ret = AccessTokenInfoManager::GetInstance().GetHapTokenInfo(tokenID, hapTokenInfoRes.hapTokenInfoParams);
     if (ret != RET_SUCCESS) {
@@ -1879,7 +1869,7 @@ int32_t AccessTokenManagerService::GetVersion(uint32_t& version)
 {
     LOGI(ATM_DOMAIN, ATM_TAG, "CallerPid %{public}d.", IPCSkeleton::GetCallingPid());
     uint32_t callingToken = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingToken) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingToken) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
     version = DEFAULT_TOKEN_VERSION;
@@ -1993,13 +1983,13 @@ int32_t AccessTokenManagerService::RefreshUserPolicyPermState(const std::vector<
 
 int32_t AccessTokenManagerService::SetUserPolicy(const std::vector<UserPermissionPolicyIdl>& userPermissionList)
 {
-    std::lock_guard<std::mutex> userPolicyUpdateGuard(g_userPolicyUpdateMutex);
-    LOGI(ATM_DOMAIN, ATM_TAG, "CallerPid %{public}d.", IPCSkeleton::GetCallingPid());
     uint32_t callingToken = IPCSkeleton::GetCallingTokenID();
     if (VerifyAccessToken(callingToken, "ohos.permission.MANAGE_USER_POLICY") == PERMISSION_DENIED) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingToken);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
+    std::lock_guard<std::mutex> userPolicyUpdateGuard(g_userPolicyUpdateMutex);
+    LOGI(ATM_DOMAIN, ATM_TAG, "CallerPid %{public}d.", IPCSkeleton::GetCallingPid());
     size_t policySize = userPermissionList.size();
     if (policySize == 0) {
         return AccessTokenError::ERR_PARAM_INVALID;
@@ -2031,13 +2021,13 @@ int32_t AccessTokenManagerService::SetUserPolicy(const std::vector<UserPermissio
 
 int32_t AccessTokenManagerService::ClearUserPolicy(const std::vector<std::string>& permissionList)
 {
-    std::lock_guard<std::mutex> userPolicyUpdateGuard(g_userPolicyUpdateMutex);
-    LOGI(ATM_DOMAIN, ATM_TAG, "CallerPid %{public}d.", IPCSkeleton::GetCallingPid());
     uint32_t callingToken = IPCSkeleton::GetCallingTokenID();
     if (VerifyAccessToken(callingToken, "ohos.permission.MANAGE_USER_POLICY") == PERMISSION_DENIED) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingToken);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
+    std::lock_guard<std::mutex> userPolicyUpdateGuard(g_userPolicyUpdateMutex);
+    LOGI(ATM_DOMAIN, ATM_TAG, "CallerPid %{public}d.", IPCSkeleton::GetCallingPid());
     size_t permSize = permissionList.size();
     if (permSize == 0) {
         return AccessTokenError::ERR_PARAM_INVALID;
@@ -2060,19 +2050,19 @@ int32_t AccessTokenManagerService::ClearUserPolicy(const std::vector<std::string
 
 int32_t AccessTokenManagerService::UpdatePolicyWhiteList(AccessTokenID tokenId, uint32_t permCode, int32_t type)
 {
-    (void)PreVerifyHapTokenIfNeeded(tokenId);
-    std::lock_guard<std::mutex> userPolicyUpdateGuard(g_userPolicyUpdateMutex);
-    LOGI(ATM_DOMAIN, ATM_TAG, "CallerPid %{public}d.", IPCSkeleton::GetCallingPid());
     uint32_t callingToken = IPCSkeleton::GetCallingTokenID();
     if (VerifyAccessToken(callingToken, "ohos.permission.MANAGE_USER_POLICY") == PERMISSION_DENIED) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Perm denied(tokenID %{public}d).", callingToken);
         return AccessTokenError::ERR_PERMISSION_DENIED;
     }
+    (void)PreVerifyHapTokenIfNeeded(tokenId);
+    std::lock_guard<std::mutex> userPolicyUpdateGuard(g_userPolicyUpdateMutex);
+    LOGI(ATM_DOMAIN, ATM_TAG, "CallerPid %{public}d.", IPCSkeleton::GetCallingPid());
     auto updateType = static_cast<UpdateWhiteListType>(type);
     if (!DataValidator::IsTokenIDValid(tokenId) || !DataValidator::IsUpdateWhiteListTypeValid(updateType)) {
         return AccessTokenError::ERR_PARAM_INVALID;
     }
-    if (this->GetTokenType(tokenId) != TOKEN_HAP) {
+    if (AccessTokenIDManager::GetInstance().GetTokenIdType(tokenId) != TOKEN_HAP) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Id=%{public}u is not hap.", tokenId);
         return AccessTokenError::ERR_PARAM_INVALID;
     }
@@ -2428,13 +2418,13 @@ bool AccessTokenManagerService::IsAccessTokenCalling()
 bool AccessTokenManagerService::IsNativeProcessCalling()
 {
     AccessTokenID tokenCaller = IPCSkeleton::GetCallingTokenID();
-    return this->GetTokenType(tokenCaller) == TOKEN_NATIVE;
+    return TokenIDAttributes::GetTokenIdTypeEnum(tokenCaller) == TOKEN_NATIVE;
 }
 
 bool AccessTokenManagerService::IsShellProcessCalling()
 {
     AccessTokenID tokenCaller = IPCSkeleton::GetCallingTokenID();
-    return this->GetTokenType(tokenCaller) == TOKEN_SHELL;
+    return TokenIDAttributes::GetTokenIdTypeEnum(tokenCaller) == TOKEN_SHELL;
 }
 
 bool AccessTokenManagerService::IsShellCallingForDebugHap(AccessTokenID tokenID)
@@ -2474,7 +2464,7 @@ int32_t AccessTokenManagerService::SetAutomationControlStatus(uint32_t controlle
     std::vector<int32_t>& results)
 {
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         LOGE(ATM_DOMAIN, ATM_TAG, "not system app, callingTokenID=%{public}d.", callingTokenID);
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
@@ -2492,7 +2482,7 @@ int32_t AccessTokenManagerService::GetAutomationControlTargets(uint32_t controll
     std::vector<std::string>& bundleNames)
 {
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         LOGE(ATM_DOMAIN, ATM_TAG, "not system app, callingTokenID=%{public}d.", callingTokenID);
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
@@ -2509,7 +2499,7 @@ int32_t AccessTokenManagerService::GetAutomationControlControllers(uint32_t targ
     std::vector<uint32_t>& controllerTokenIds, std::vector<std::string>& bundleNames)
 {
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         LOGE(ATM_DOMAIN, ATM_TAG, "not system app, callingTokenID=%{public}d.", callingTokenID);
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
@@ -2526,7 +2516,7 @@ int32_t AccessTokenManagerService::CheckAutomationControlAccess(uint32_t control
     const std::vector<uint32_t>& targetList, std::vector<int32_t>& decisionResults)
 {
     AccessTokenID callingTokenID = IPCSkeleton::GetCallingTokenID();
-    if ((GetTokenType(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenID) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         LOGE(ATM_DOMAIN, ATM_TAG, "not system app, callingTokenID=%{public}d.", callingTokenID);
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
@@ -2667,11 +2657,12 @@ ErrCode AccessTokenManagerService::QueryStatusByPermission(const std::vector<uin
         permCodeList.size(), onlyHap);
 
     AccessTokenID callingTokenId = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenId) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenId) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Third-party app is not allowed to call this interface.");
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
-    if ((IsShellProcessCalling() || (this->GetTokenType(callingTokenId) == TOKEN_HAP)) && !onlyHap) {
+    if ((IsShellProcessCalling() || (TokenIDAttributes::GetTokenIdTypeEnum(callingTokenId) == TOKEN_HAP)) &&
+        !onlyHap) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Shell or hap process only allow onlyHap=true.");
         return AccessTokenError::ERR_PARAM_INVALID;
     }
@@ -2707,7 +2698,7 @@ ErrCode AccessTokenManagerService::QueryStatusByTokenID(const std::vector<uint32
     LOGI(ATM_DOMAIN, ATM_TAG, "Start, tokenIDList size: %{public}zu", tokenIDList.size());
 
     AccessTokenID callingTokenId = IPCSkeleton::GetCallingTokenID();
-    if ((this->GetTokenType(callingTokenId) == TOKEN_HAP) && (!IsSystemAppCalling())) {
+    if ((TokenIDAttributes::GetTokenIdTypeEnum(callingTokenId) == TOKEN_HAP) && (!IsSystemAppCalling())) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Third-party app is not allowed to call this interface.");
         return AccessTokenError::ERR_NOT_SYSTEM_APP;
     }
@@ -2875,6 +2866,7 @@ int32_t AccessTokenManagerService::UpdateHapPolicy(int32_t sessionId, uint64_t& 
     // are refreshed by the upgrade and echoed back to the caller
     AccessTokenIDEx idEx;
     idEx.tokenIDEx = tokenIdEx;
+    (void)PreVerifyHapTokenIfNeeded(idEx.tokenIdExStruct.tokenID);
     int32_t ret = InstallSessionManager::GetInstance().UpdateHapPolicy(
         sessionId, idEx, bundlePolicy, appUid, uid);
     tokenIdEx = idEx.tokenIDEx;
