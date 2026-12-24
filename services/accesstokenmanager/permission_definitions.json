@@ -12695,7 +12695,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["phone", "2in1", "tablet"]
+            "deviceTypes": ["phone", "2in1", "tablet", "car", "tv", "wearable"]
         },
         {
             "name": "ohos.permission.ASSESSMENT_CONFIGURATION",
