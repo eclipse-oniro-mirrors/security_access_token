@@ -42,6 +42,7 @@
 #include "token_field_const.h"
 #define private public
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_manager.h"
 // The service header transitively includes the managers above; it must stay
 // inside the private-public block or its include guards would shield them.
@@ -379,7 +380,7 @@ HWTEST_F(DeleteIdentityTest, BuildBundleCleanDbOps002, TestSize.Level0)
 {
     int32_t testUid = 20020000 + static_cast<int32_t>(TEST_TOKEN_ID % 45536); // same as BuildHapInfo
     int32_t bundleId = -1;
-    ASSERT_TRUE(AccessTokenIDManager::GetInstance().ExtractBundleId(testUid, bundleId));
+    ASSERT_TRUE(ExtractBundleId(testUid, bundleId));
     auto& bundleIdSet = AccessTokenIDManager::GetInstance().bundleIdSet_;
     bundleIdSet.insert(bundleId); // simulate a registered bundle identity
 
@@ -407,7 +408,7 @@ HWTEST_F(DeleteIdentityTest, BuildBundleCleanDbOps003, TestSize.Level0)
 {
     int32_t testUid = 20020000 + static_cast<int32_t>(TEST_TOKEN_ID % 45536); // same as BuildHapInfo
     int32_t bundleId = -1;
-    ASSERT_TRUE(AccessTokenIDManager::GetInstance().ExtractBundleId(testUid, bundleId));
+    ASSERT_TRUE(ExtractBundleId(testUid, bundleId));
     auto& bundleIdSet = AccessTokenIDManager::GetInstance().bundleIdSet_;
     bundleIdSet.insert(bundleId); // simulate a registered bundle identity
 
@@ -944,7 +945,7 @@ HWTEST_F(DeleteIdentityTest, DeleteWholeBundle006, TestSize.Level0)
 {
     int32_t testUid = 20020000 + static_cast<int32_t>(TEST_TOKEN_ID % 45536); // same as BuildTokenRow
     int32_t bundleId = -1;
-    ASSERT_TRUE(AccessTokenIDManager::GetInstance().ExtractBundleId(testUid, bundleId));
+    ASSERT_TRUE(ExtractBundleId(testUid, bundleId));
     auto& bundleIdSet = AccessTokenIDManager::GetInstance().bundleIdSet_;
     bundleIdSet.insert(bundleId); // simulate a registered bundle identity
 
@@ -991,7 +992,7 @@ HWTEST_F(DeleteIdentityTest, DeleteReservedToken008, TestSize.Level0)
 {
     int32_t testUid = 20020000 + static_cast<int32_t>(TEST_RESERVED_DATA_ID % 45536); // same as BuildTokenRow
     int32_t bundleId = -1;
-    ASSERT_TRUE(AccessTokenIDManager::GetInstance().ExtractBundleId(testUid, bundleId));
+    ASSERT_TRUE(ExtractBundleId(testUid, bundleId));
     auto& bundleIdSet = AccessTokenIDManager::GetInstance().bundleIdSet_;
     bundleIdSet.insert(bundleId); // simulate a registered bundle identity
 
@@ -1460,7 +1461,7 @@ HWTEST_F(DeleteIdentityTest, BundleIdHeldByOtherUserRow001, TestSize.Level0)
 {
     int32_t currentUid = 20020000 + static_cast<int32_t>(TEST_TOKEN_ID % 45536); // same as BuildHapInfo
     int32_t bundleId = -1;
-    ASSERT_TRUE(AccessTokenIDManager::GetInstance().ExtractBundleId(currentUid, bundleId));
+    ASSERT_TRUE(ExtractBundleId(currentUid, bundleId));
     auto& bundleIdSet = AccessTokenIDManager::GetInstance().bundleIdSet_;
     bundleIdSet.insert(bundleId);
 

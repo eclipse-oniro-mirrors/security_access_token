@@ -21,7 +21,7 @@
 
 #include "access_token_error.h"
 #include "accesstoken_common_log.h"
-#include "accesstoken_info_utils.h"
+#include "uid_utils.h"
 #include "hisysevent_adapter.h"
 #include "permission_map.h"
 #include "securec.h"
@@ -146,7 +146,7 @@ static void FillSpmTokenFields(SpmData* spmData, const HapTokenInfo& hapInfo,
     // The runtime uid is derived from the app-level identity plus the bundle-level
     // switch decision; it is never stored on token structures.
     spmData->uid = static_cast<uint32_t>(
-        AccessTokenInfoUtils::ResolveHapUid(hapInfo.uid, noCachedInfo.isSharedUid));
+        ResolveHapUid(hapInfo.uid, noCachedInfo.isSharedUid));
     spmData->appUid = (hapInfo.uid > 0) ? static_cast<uint32_t>(hapInfo.uid) : 0;
     spmData->tokenid = static_cast<uint32_t>(hapInfo.tokenID);
     spmData->tokenidAttr = static_cast<uint32_t>(hapInfo.tokenAttr);

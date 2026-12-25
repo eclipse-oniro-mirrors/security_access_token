@@ -26,6 +26,7 @@
 #include "access_token_error.h"
 #include "accesstoken_common_log.h"
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_manager.h"
 #include "accesstoken_migration_manager.h"
 #ifdef IS_SUPPORT_HAP_RUNNING
@@ -502,7 +503,7 @@ bool BootVerifyScheduler::BuildHapTokenInfoItemFromDb(AccessTokenID tokenId, con
     // Only the appUid form carries the user segment: the runtime uid legitimately equals
     // userId for switched bundles, so the cross-user consistency gate applies to appUid.
     if (hapTokenInfoItem.appUid != INVALID_UID &&
-        AccessTokenIDManager::ExtractUserId(hapTokenInfoItem.appUid) != static_cast<int32_t>(hapTokenInfoItem.userId)) {
+        ExtractUserId(hapTokenInfoItem.appUid) != static_cast<int32_t>(hapTokenInfoItem.userId)) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Token appUid %{public}d inconsistent with userId %{public}u, tokenId=%{public}u.",
             hapTokenInfoItem.appUid, hapTokenInfoItem.userId, tokenId);
         AccessTokenIDManager::GetInstance().ChangeTokenIdStatus(tokenId, TokenIdStatus::UNTRUSTED);

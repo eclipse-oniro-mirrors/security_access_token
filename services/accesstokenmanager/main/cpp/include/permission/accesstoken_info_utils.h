@@ -33,8 +33,6 @@ namespace Security {
 namespace AccessToken {
 static const char* ACCESS_TOKEN_SERVICE_APP_VERIFY_KEY = "accesstoken.permission.appverified";
 static const char* ACCESS_TOKEN_SERVICE_SPM_ENFORCING_KEY = "accesstoken.permission.spm.enforcing";
-// spm kernel data struct version that introduces the appUid/uid separation switch.
-constexpr uint32_t SPM_MIN_VERSION_SUPPORT_APPUID = 2;
 
 class AccessTokenInfoUtils final {
 public:
@@ -66,10 +64,6 @@ public:
     // or sharedUID with deviceTypes holding exactly one entry "2in1".
     static bool IsSharedUid(bool sharedUID, const std::vector<std::string>& deviceTypes,
         bool hasCustomSandboxPerm);
-    // Resolves the runtime uid from appUid: INVALID_UID short-circuits; a failing kernel SPM
-    // version query or a version below SPM_MIN_VERSION_SUPPORT_APPUID falls back to appUid; otherwise
-    // ExtractUserId(appUid) is returned only when isSharedUid is true.
-    static int32_t ResolveHapUid(int32_t appUid, bool isSharedUid);
     // Reports whether CUSTOM_SANDBOX is present in permStateList. Returns false when
     // CUSTOM_SANDBOX is not defined-and-enabled on this device (IsDefinedPermissionInner),
     // otherwise true when the permission appears in the list.

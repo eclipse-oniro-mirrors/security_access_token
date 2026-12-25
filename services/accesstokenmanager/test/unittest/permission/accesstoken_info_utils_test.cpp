@@ -18,6 +18,7 @@
 
 #include "access_token.h"
 #include "accesstoken_info_utils.h"
+#include "uid_utils.h"
 #include "parameter.h"
 #include "permission_data_brief.h"
 #include "permission_feature_manager.h"
@@ -552,8 +553,8 @@ HWTEST_F(AccessTokenInfoUtilsTest, ResolveHapUidInvalidUid001, TestSize.Level0)
 {
     // The isSharedUid flag is irrelevant here: INVALID_UID short-circuits before the kernel
     // version query, so the expectation holds in every build config and on every kernel version.
-    EXPECT_EQ(-1, AccessTokenInfoUtils::ResolveHapUid(-1, true));
-    EXPECT_EQ(-1, AccessTokenInfoUtils::ResolveHapUid(-1, false));
+    EXPECT_EQ(-1, ResolveHapUid(-1, true));
+    EXPECT_EQ(-1, ResolveHapUid(-1, false));
 }
 
 /**
@@ -569,7 +570,7 @@ HWTEST_F(AccessTokenInfoUtilsTest, ResolveHapUidNoSwitchCondition001, TestSize.L
     // non-SPM kernel the version query fails and ResolveHapUid falls back to appUid, while on
     // an SPM kernel the false flag still keeps appUid. Switch-path ON coverage lives in the
     // boot and spm suites, which link the fake setproc instead.
-    EXPECT_EQ(testAppUid, AccessTokenInfoUtils::ResolveHapUid(testAppUid, false));
+    EXPECT_EQ(testAppUid, ResolveHapUid(testAppUid, false));
 }
 } // namespace AccessToken
 } // namespace Security

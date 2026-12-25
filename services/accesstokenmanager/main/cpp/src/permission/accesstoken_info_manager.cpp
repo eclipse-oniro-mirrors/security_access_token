@@ -27,6 +27,7 @@
 #include "access_token.h"
 #include "accesstoken_dfx_define.h"
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_utils.h"
 #include "accesstoken_common_log.h"
 #include "accesstoken_remote_token_manager.h"
@@ -1335,7 +1336,7 @@ int32_t AccessTokenInfoManager::GetHapIdentity(const HapBaseInfo& info, Identity
     std::vector<uint16_t> kernelPermCodes;
     (void)PermissionKernelUtils::GetBundleInfoFromKernel(tokenIdEx.tokenIdExStruct.tokenID, noCached,
         kernelPermList, kernelPermCodes);
-    identity.uid = AccessTokenInfoUtils::ResolveHapUid(hapInfo.uid, noCached.isSharedUid);
+    identity.uid = ResolveHapUid(hapInfo.uid, noCached.isSharedUid);
     identity.appUid = hapInfo.uid;
     identity.tokenId = tokenIdEx.tokenIDEx;
     return RET_SUCCESS;

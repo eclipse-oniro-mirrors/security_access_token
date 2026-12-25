@@ -94,8 +94,6 @@ public:
 
     void SetMigrationDone();
     bool IsMigrationDone();
-    bool ExtractBundleId(int32_t appUid, int32_t& bundleId) const;
-    static int32_t ExtractUserId(int32_t appUid);
     int32_t GetTokenIdStatus(AccessTokenID id, TokenIdStatus& status);
 
 private:

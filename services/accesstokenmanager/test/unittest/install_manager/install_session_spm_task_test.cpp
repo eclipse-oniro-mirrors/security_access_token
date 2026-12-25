@@ -18,6 +18,7 @@
 
 #define private public
 #include "accesstoken_id_manager.h"
+#include "uid_utils.h"
 #include "accesstoken_info_manager.h"
 #include "accesstoken_info_utils.h"
 #include "accesstoken_manager_service.h"
@@ -1084,22 +1085,22 @@ HWTEST_F(InstallSessionSpmTaskTest, ResolveHapUidSwitchSemantics001, TestSize.Le
 
     // v2 kernel: the switch decision selects between the userId form and appUid.
     GetFakeSpmKernelState().versionValue = 2;
-    EXPECT_EQ(USER_ID_FORM, AccessTokenInfoUtils::ResolveHapUid(APP_UID, true));
-    EXPECT_EQ(APP_UID, AccessTokenInfoUtils::ResolveHapUid(APP_UID, false));
+    EXPECT_EQ(USER_ID_FORM, ResolveHapUid(APP_UID, true));
+    EXPECT_EQ(APP_UID, ResolveHapUid(APP_UID, false));
 
     // Below the switch version: uid stays appUid even when the switch decision is true.
     GetFakeSpmKernelState().versionValue = 1;
-    EXPECT_EQ(APP_UID, AccessTokenInfoUtils::ResolveHapUid(APP_UID, true));
+    EXPECT_EQ(APP_UID, ResolveHapUid(APP_UID, true));
 
     // Version query failure: falls back to appUid regardless of the switch decision.
     ResetFakeSpmKernelState();
     GetFakeSpmKernelState().getVersionRet = ENOTSUP;
-    EXPECT_EQ(APP_UID, AccessTokenInfoUtils::ResolveHapUid(APP_UID, true));
+    EXPECT_EQ(APP_UID, ResolveHapUid(APP_UID, true));
 
     // Invalid uid short-circuits before any kernel query.
     ResetFakeSpmKernelState();
     GetFakeSpmKernelState().versionValue = 2;
-    EXPECT_EQ(INVALID_HAP_UID, AccessTokenInfoUtils::ResolveHapUid(INVALID_HAP_UID, true));
+    EXPECT_EQ(INVALID_HAP_UID, ResolveHapUid(INVALID_HAP_UID, true));
 }
 } // namespace AccessToken
 } // namespace Security
