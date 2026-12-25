@@ -13,7 +13,6 @@
  * limitations under the License.
  */
 
-#include <thread>
 #include "prepareseccompenhancestub_fuzzer.h"
 
 #include "accesstoken_kit.h"
@@ -21,6 +20,9 @@
 #include "fuzz_service_context_helper.h"
 #include "iaccess_token_manager.h"
 #include "mock_permission.h"
+#ifdef IS_SUPPORT_HAP_RUNNING
+#include "reconcile_verify_worker.h"
+#endif
 #include "token_setproc.h"
 
 using namespace OHOS::Security::AccessToken;
@@ -38,8 +40,6 @@ bool SetSecCompToken()
     }
     return (g_secCompTokenId != INVALID_TOKENID) && (SetSelfTokenID(g_secCompTokenId) == 0);
 }
-
-constexpr int32_t SLEEP_TIME = 5;
 }
 
 namespace OHOS {
@@ -68,6 +68,11 @@ bool PrepareSecCompEnhanceStubFuzzTest(const uint8_t* data, size_t size)
 
 void Initialize()
 {
+#ifdef IS_SUPPORT_HAP_RUNNING
+    // This target never sends reconcile requests. Avoid leaving a 300-second detached timer
+    // that can race with libFuzzer's 300-second shutdown.
+    ReconcileVerifyWorker::GetInstance().ClearVerifyPending();
+#endif
     DelayedSingleton<AccessTokenManagerService>::GetInstance()->Initialize();
 }
 }
@@ -75,7 +80,6 @@ void Initialize()
 extern "C" int LLVMFuzzerInitialize(int *argc, char ***argv)
 {
     OHOS::Initialize();
-    std::this_thread::sleep_for(std::chrono::seconds(SLEEP_TIME));
     return 0;
 }
 
