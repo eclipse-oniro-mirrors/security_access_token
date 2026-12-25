@@ -10545,6 +10545,18 @@
             "deviceTypes": ["2in1"]
         },
         {
+            "name": "ohos.permission.kernel.FUSE_PASSTHROUGH",
+            "grantMode": "system_grant",
+            "availableLevel": "system_core",
+            "availableType": "SERVICE",
+            "since": "26.1.0",
+            "deprecated": "",
+            "provisionEnable": true,
+            "isKernelEffect": true,
+            "distributedSceneEnable": false,
+            "deviceTypes": ["2in1", "tablet"]
+        },
+        {
             "name": "ohos.permission.ACCESS_SHARED_FILE",
             "grantMode": "system_grant",
             "availableLevel": "system_core",
