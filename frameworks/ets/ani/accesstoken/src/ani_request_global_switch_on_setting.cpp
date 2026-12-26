@@ -159,6 +159,15 @@ static bool ParseRequestGlobalSwitch(ani_env* env, ani_object& aniContext, ani_i
             GetParamErrorMsg("context", "UIAbility or UIExtension Context"));
         return false;
     }
+#ifdef SUPPORT_IME_EXTENSION_CONTEXT
+    auto imeContext = OHOS::AbilityRuntime::Context::ConvertTo<
+        OHOS::AbilityRuntime::InputMethodExtensionContext>(asyncContext->stageContext_);
+    if (imeContext != nullptr) {
+        BusinessErrorAni::ThrowError(env, STS_ERROR_PARAM_ILLEGAL,
+            "InputMethodExtensionContext is not supported for this API.");
+        return false;
+    }
+#endif
     if (!AniParseCallback(env, reinterpret_cast<ani_ref>(callback), asyncContext->callbackRef_)) {
         return false;
     }
