@@ -8273,7 +8273,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["phone", "2in1"]
+            "deviceTypes": ["phone"]
         },
         {
             "name": "ohos.permission.GET_SIGNATURE_INFO",
