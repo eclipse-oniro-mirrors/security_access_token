@@ -95,6 +95,8 @@ public:
      * @param info struct HapInfoParams quote, see hap_token_info.h
      * @param policy struct HapPolicyParams quote, see hap_token_info.h
      * @return union AccessTokenIDEx, see access_token.h
+     * @deprecated since 26.1.0, use the session based install flow instead
+     *        (CheckHapSignInfo/CheckHapPermissionInfo/PrepareHapIdentity/UpdateHapPolicy/FinishInstall).
      */
     static AccessTokenIDEx AllocHapToken(const HapInfoParams& info, const HapPolicyParams& policy);
     /**
@@ -102,6 +104,8 @@ public:
      * @param info struct HapInfoParams quote, see hap_token_info.h
      * @param policy struct HapPolicyParams quote, see hap_token_info.h
      * @return union AccessTokenIDEx, see access_token.h
+     * @deprecated since 26.1.0, use the session based install flow instead
+     *        (CheckHapSignInfo/CheckHapPermissionInfo/PrepareHapIdentity/UpdateHapPolicy/FinishInstall).
      */
     static int32_t InitHapToken(const HapInfoParams& info, HapPolicyParams& policy, AccessTokenIDEx& fullTokenId);
     /**
@@ -110,6 +114,8 @@ public:
      * @param policy struct HapPolicyParams quote, see hap_token_info.h
      * @param result struct HapInfoCheckResult, see hap_token_info.h
      * @return union AccessTokenIDEx, see access_token.h
+     * @deprecated since 26.1.0, use the session based install flow instead
+     *        (CheckHapSignInfo/CheckHapPermissionInfo/PrepareHapIdentity/UpdateHapPolicy/FinishInstall).
      */
     static int32_t InitHapToken(const HapInfoParams& info, HapPolicyParams& policy,
         AccessTokenIDEx& fullTokenId, HapInfoCheckResult& result);
@@ -128,6 +134,8 @@ public:
      * @param apiVersion app api version
      * @param policy struct HapPolicyParams quote, see hap_token_info.h
      * @return error code, see access_token_error.h
+     * @deprecated since 26.1.0, use the session based install flow instead
+     *        (CheckHapSignInfo/CheckHapPermissionInfo/PrepareHapIdentity/UpdateHapPolicy/FinishInstall).
      */
     static int32_t UpdateHapToken(
         AccessTokenIDEx& tokenIdEx, const UpdateHapInfoParams& info, const HapPolicyParams& policy);
@@ -140,6 +148,8 @@ public:
      * @param policy struct HapPolicyParams quote, see hap_token_info.h
      * @param result struct HapInfoCheckResult, see hap_token_info.h
      * @return error code, see access_token_error.h
+     * @deprecated since 26.1.0, use the session based install flow instead
+     *        (CheckHapSignInfo/CheckHapPermissionInfo/PrepareHapIdentity/UpdateHapPolicy/FinishInstall).
      */
     static int32_t UpdateHapToken(AccessTokenIDEx& tokenIdEx, const UpdateHapInfoParams& info,
         const HapPolicyParams& policy, HapInfoCheckResult& result);
@@ -147,6 +157,7 @@ public:
      * @brief Delete token info.
      * @param tokenID token id
      * @return error code, see access_token_error.h
+     * @deprecated since 26.1.0, use DeleteIdentity instead.
      */
     static int DeleteToken(AccessTokenID tokenID);
     /**
@@ -154,6 +165,7 @@ public:
      * @param tokenID token id
      * @param isTokenReserved whether to reserve the token
      * @return error code, see access_token_error.h
+     * @deprecated since 26.1.0, use DeleteIdentity instead.
      */
     static int DeleteToken(AccessTokenID tokenID, bool isTokenReserved);
     /**
@@ -287,12 +299,16 @@ public:
         std::vector<int32_t>& permStateList, bool crossIpc = false);
 
     /**
-     * @brief Get permission definition by permission name.
+     * @brief Get permission definition by permission name. Definition fields are filled
+     *        from the local permission map with labelId and descriptionId kept 0; when
+     *        needResource is true, the full definition is fetched from the service side.
      * @param permissionName permission name quote
      * @param permissionDefResult PermissionDef quote, as query result
+     * @param needResource whether the definition must be fetched from the service
      * @return error code, see access_token_error.h
      */
-    static int GetDefPermission(const std::string& permissionName, PermissionDef& permissionDefResult);
+    static int GetDefPermission(const std::string& permissionName, PermissionDef& permissionDefResult,
+        bool needResource = false);
     /**
      * @brief Get all requested permission full state by token id and grant mode.
      * @param tokenID token id

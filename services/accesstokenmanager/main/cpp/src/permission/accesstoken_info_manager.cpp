@@ -2311,7 +2311,6 @@ int AccessTokenInfoManager::VerifyNativeAccessToken(AccessTokenID tokenID, const
 int32_t AccessTokenInfoManager::VerifyAccessToken(AccessTokenID tokenID, const std::string& permissionName)
 {
     if (tokenID == INVALID_TOKENID) {
-        ReportPermissionCheckEvent(VERIFY_TOKEN_ID_ERROR, "TokenID is invalid, permission: " + permissionName);
         LOGE(ATM_DOMAIN, ATM_TAG, "TokenID is invalid");
         return PERMISSION_DENIED;
     }

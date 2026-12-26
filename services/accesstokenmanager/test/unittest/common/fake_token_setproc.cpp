@@ -300,6 +300,11 @@ int SpmGetVersion(uint32_t *version)
     return 0;
 }
 
+bool IsKernelSupportSpm(void)
+{
+    return GetFakeSpmKernelState().getVersionRet == 0;
+}
+
 int SpmClearSpawnidRefCnt(uint32_t spawnid)
 {
     (void)spawnid;

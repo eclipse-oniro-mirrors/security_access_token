@@ -14,7 +14,10 @@
  */
 
 #include "accesstoken_kit.h"
+#include <cerrno>
 #include <cinttypes>
+#include <cstring>
+#include <set>
 #include <string>
 #include <vector>
 #include "accesstoken_common_log.h"
@@ -26,7 +29,9 @@
 #include "permission_def.h"
 #include "permission_map.h"
 #include "perm_setproc.h"
+#include "perm_setproc_c.h"
 #include "perm_state_change_callback_customize.h"
+#include "spm_setproc.h"
 #include "tokenid_kit.h"
 #include "token_setproc.h"
 
@@ -45,7 +50,87 @@ static const int MAX_LENGTH = 256;
 // by the caller.
 static constexpr size_t MAX_RECONCILE_APP_NUM = 50;
 #endif
+static constexpr uint32_t SPM_QUERY_EXTEND_BUF_SIZE = 4096;
+static constexpr uint32_t SPM_QUERY_NAME_BUF_SIZE = 256;
 } // namespace
+
+static int32_t BuildReqPermissionsFromKernel(AccessTokenID tokenID, PermissionGrantType filter,
+    std::vector<PermissionStateFull>& reqPermList)
+{
+    reqPermList.clear();
+    SpmData* entry = SpmDataNew(MAX_PERM_BIT_MAP_SIZE * sizeof(uint32_t),
+        SPM_QUERY_EXTEND_BUF_SIZE, SPM_QUERY_NAME_BUF_SIZE);
+    if (entry == nullptr) {
+        LOGW(ATM_DOMAIN, ATM_TAG, "SpmDataNew failed.");
+        return AccessTokenError::ERR_KERNEL_COMMON_FAILED;
+    }
+    int32_t ret = SpmGetEntry(static_cast<uint32_t>(tokenID), entry);
+    if (ret != ACCESS_TOKEN_OK) {
+        LOGD(ATM_DOMAIN, ATM_TAG, "SpmGetEntry failed, ret=%{public}d.", ret);
+        SpmDataFree(entry);
+        return AccessTokenError::ERR_KERNEL_COMMON_FAILED;
+    }
+    uint32_t grantedPerms[MAX_PERM_BIT_MAP_SIZE] = {0};
+    ret = ::GetPermissionsFromKernel(static_cast<uint32_t>(tokenID), grantedPerms, MAX_PERM_BIT_MAP_SIZE);
+    if (ret != ACCESS_TOKEN_OK) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "GetPermissionsFromKernel failed, ret=%{public}d.", ret);
+        SpmDataFree(entry);
+        return AccessTokenError::ERR_KERNEL_COMMON_FAILED;
+    }
+    const uint32_t* words = reinterpret_cast<const uint32_t*>(entry->perms.buf);
+    uint32_t wordCount = entry->perms.bufSize / sizeof(uint32_t);
+    for (uint32_t idx = 0; idx < wordCount; ++idx) {
+        uint32_t word = words[idx];
+        while (word != 0) {
+            uint32_t bitIdx = static_cast<uint32_t>(__builtin_ctz(word));
+            word &= word - 1;
+            uint32_t opCode = idx * UINT32_T_BITS + bitIdx;
+            PermissionBriefDef briefDef;
+            GetPermissionBriefDef(opCode, briefDef);
+            bool modeMismatch = (filter != PermissionGrantType::ALL) &&
+                ((filter == PermissionGrantType::SYSTEM_GRANT) != (briefDef.grantMode == GrantMode::SYSTEM_GRANT));
+            if (briefDef.permissionName == nullptr || modeMismatch) {
+                continue;
+            }
+            bool isGranted = ((grantedPerms[idx] & (static_cast<uint32_t>(0x01) << bitIdx)) != 0);
+            PermissionStateFull perm;
+            perm.permissionName = briefDef.permissionName;
+            perm.isGeneral = true;
+            perm.resDeviceID.emplace_back("PHONE-001");
+            perm.grantStatus.emplace_back(isGranted ? PermissionState::PERMISSION_GRANTED : PERMISSION_DENIED);
+            perm.grantFlags.emplace_back(0);
+            reqPermList.emplace_back(perm);
+        }
+    }
+    SpmDataFree(entry);
+    return RET_SUCCESS;
+}
+
+static bool GetNativeTokenInfoFromKernel(AccessTokenID tokenID, NativeTokenInfo& nativeTokenInfoRes)
+{
+    SpmData* spmData = SpmDataNew(MAX_PERM_BIT_MAP_SIZE * sizeof(uint32_t),
+        SPM_QUERY_EXTEND_BUF_SIZE, SPM_QUERY_NAME_BUF_SIZE);
+    if (spmData == nullptr) {
+        LOGW(ATM_DOMAIN, ATM_TAG, "SpmDataNew failed.");
+        return false;
+    }
+    int32_t ret = SpmGetEntry(static_cast<uint32_t>(tokenID), spmData);
+    if (ret != ACCESS_TOKEN_OK) {
+        LOGD(ATM_DOMAIN, ATM_TAG, "SpmGetEntry failed, ret=%{public}d.", ret);
+        SpmDataFree(spmData);
+        return false;
+    }
+    if ((spmData->apl < APL_NORMAL) || (spmData->apl >= APL_ENUM_BUTT)) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "Spm apl is invalid, apl=%{public}u.", spmData->apl);
+        SpmDataFree(spmData);
+        return false;
+    }
+    nativeTokenInfoRes.apl = static_cast<ATokenAplEnum>(spmData->apl);
+    nativeTokenInfoRes.processName.assign(
+        spmData->name.buf, strnlen(spmData->name.buf, spmData->name.bufSize));
+    SpmDataFree(spmData);
+    return true;
+}
 
 PermUsedTypeEnum AccessTokenKit::GetPermissionUsedType(
     AccessTokenID tokenID, const std::string& permissionName)
@@ -424,6 +509,9 @@ int AccessTokenKit::GetNativeTokenInfo(
     if (GetTokenTypeFlag(tokenID) != TOKEN_NATIVE && GetTokenTypeFlag(tokenID) != TOKEN_SHELL) {
         return AccessTokenError::ERR_PARAM_INVALID;
     }
+    if (IsKernelSupportSpm() && GetNativeTokenInfoFromKernel(tokenID, nativeTokenInfoRes)) {
+        return RET_SUCCESS;
+    }
     return AccessTokenManagerClient::GetInstance().GetNativeTokenInfo(tokenID, nativeTokenInfoRes);
 }
 
@@ -603,18 +691,23 @@ int AccessTokenKit::VerifyAccessToken(AccessTokenID tokenID, const std::vector<s
     return ERR_OK;
 }
 
-int AccessTokenKit::GetDefPermission(const std::string& permissionName, PermissionDef& permissionDefResult)
+int AccessTokenKit::GetDefPermission(const std::string& permissionName, PermissionDef& permissionDefResult,
+    bool needResource)
 {
-    LOGD(ATM_DOMAIN, ATM_TAG, "PermissionName=%{public}s.", permissionName.c_str());
+    LOGD(ATM_DOMAIN, ATM_TAG, "Perm=%{public}s, needResource=%{public}d.", permissionName.c_str(), needResource);
     if (!DataValidator::IsPermissionNameValid(permissionName)) {
         return AccessTokenError::ERR_PARAM_INVALID;
     }
+    if (needResource) {
+        return AccessTokenManagerClient::GetInstance().GetDefPermission(permissionName, permissionDefResult);
+    }
+    (void)AccessTokenManagerClient::GetInstance().SyncExtPermissionDefinitionOnce();
     PermissionBriefDef briefDef;
-    if (!GetPermissionBriefDef(permissionName, briefDef)) {
+    if (!GetPermissionBriefDef(permissionName, briefDef) || !briefDef.isEnable) {
         return AccessTokenError::ERR_PERMISSION_NOT_EXIST;
     }
-
-    return AccessTokenManagerClient::GetInstance().GetDefPermission(permissionName, permissionDefResult);
+    ConvertPermissionBriefToDef(briefDef, permissionDefResult);
+    return RET_SUCCESS;
 }
 
 int AccessTokenKit::GetReqPermissions(
@@ -632,7 +725,17 @@ int AccessTokenKit::GetReqPermissions(
         LOGE(ATM_DOMAIN, ATM_TAG, "TokenID is invalid");
         return AccessTokenError::ERR_PARAM_INVALID;
     }
-
+    if (GetTokenTypeFlag(tokenID) != TOKEN_HAP) {
+        LOGE(ATM_DOMAIN, ATM_TAG, "TokenID %{public}d is not hap token.", tokenID);
+        return AccessTokenError::ERR_TOKENID_NOT_EXIST;
+    }
+    if (IsKernelSupportSpm()) {
+        int32_t ret = BuildReqPermissionsFromKernel(tokenID, filter, reqPermList);
+        if (ret == RET_SUCCESS) {
+            return RET_SUCCESS;
+        }
+        LOGI(ATM_DOMAIN, ATM_TAG, "Kernel query failed, ret=%{public}d, fallback to ipc.", ret);
+    }
     return AccessTokenManagerClient::GetInstance().GetReqPermissions(tokenID, reqPermList, filter);
 }
 

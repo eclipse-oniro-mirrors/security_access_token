@@ -23,6 +23,18 @@
 namespace OHOS {
 namespace Security {
 namespace AccessToken {
+namespace {
+constexpr char PERMISSION_NAME_PREFIX[] = "ohos.permission.";
+
+// trim the common permission prefix to keep the event payload short
+static std::string StripPermissionPrefix(const std::string& permissionName)
+{
+    if (permissionName.compare(0, sizeof(PERMISSION_NAME_PREFIX) - 1, PERMISSION_NAME_PREFIX) == 0) {
+        return permissionName.substr(sizeof(PERMISSION_NAME_PREFIX) - 1);
+    }
+    return permissionName;
+}
+} // namespace
 
 void InstallSysEventReporter::ReportSessionFinish(const InstallCache& cache, int64_t duration,
     int32_t sceneCode, int32_t errorCode)
@@ -174,19 +186,19 @@ void InstallSysEventReporter::DumpPolicyEventInfo(const HapPolicy& policy, HapDf
 {
     dfxInfo.permInfo = std::to_string(policy.permStateList.size()) + " : [";
     for (const auto& permState : policy.permStateList) {
-        dfxInfo.permInfo.append(permState.permissionName + ", ");
+        dfxInfo.permInfo.append(StripPermissionPrefix(permState.permissionName) + ", ");
     }
     dfxInfo.permInfo.append("]");
 
     dfxInfo.aclInfo = std::to_string(policy.aclRequestedList.size()) + " : [";
     for (const auto& perm : policy.aclRequestedList) {
-        dfxInfo.aclInfo.append(perm + ", ");
+        dfxInfo.aclInfo.append(StripPermissionPrefix(perm) + ", ");
     }
     dfxInfo.aclInfo.append("]");
 
     dfxInfo.extendInfo = std::to_string(policy.aclExtendedMap.size()) + " : {";
     for (const auto& aclExtend : policy.aclExtendedMap) {
-        dfxInfo.extendInfo.append(aclExtend.first + ": " + aclExtend.second + ", ");
+        dfxInfo.extendInfo.append(StripPermissionPrefix(aclExtend.first) + ": " + aclExtend.second + ", ");
     }
     dfxInfo.extendInfo.append("}");
 }
@@ -196,7 +208,7 @@ void InstallSysEventReporter::DumpPreAuthInfo(const std::vector<PreAuthorization
 {
     dfxInfo.preauthInfo = std::to_string(preAuthorizationInfo.size()) + " : [";
     for (const auto& preAuthInfo : preAuthorizationInfo) {
-        dfxInfo.preauthInfo.append(preAuthInfo.permissionName + ", ");
+        dfxInfo.preauthInfo.append(StripPermissionPrefix(preAuthInfo.permissionName) + ", ");
     }
     dfxInfo.preauthInfo.append("]");
 }

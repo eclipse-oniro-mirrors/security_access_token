@@ -33,6 +33,7 @@
 #include "provision/provision_info.h"
 #include "provision/provision_verify.h"
 #include "spm_module_parser.h"
+#include "test_permission_picker.h"
 
 using namespace testing::ext;
 
@@ -353,6 +354,7 @@ constexpr int32_t TEST_API_VERSION = 12;
 
 static std::pair<TrustedBundleInfoInner, TrustedBundleInfoInner> BuildCameraBundleInfos()
 {
+    std::string extPerm = TestPermissionPicker::PickHasValuePermission();
     TrustedBundleInfoInner info1;
     info1.moduleData.bundleName = "com.example.camera";
     info1.moduleData.moduleName = "entry";
@@ -369,7 +371,7 @@ static std::pair<TrustedBundleInfoInner, TrustedBundleInfoInner> BuildCameraBund
     info1.moduleData.requestPermission = {
         AppExecFwk::Spm::RequestPermission { .name = "ohos.permission.CAMERA", .requiredFeature = "", },
         AppExecFwk::Spm::RequestPermission { .name = "ohos.permission.BAD", .requiredFeature = "", },
-        AppExecFwk::Spm::RequestPermission { .name = "ohos.permission.ACCESS_DDK_DRIVERS", .requiredFeature = "", }
+        AppExecFwk::Spm::RequestPermission { .name = extPerm, .requiredFeature = "", }
     };
     info1.provisionInfo.bundleInfo.bundleName = "com.example.camera";
     info1.provisionInfo.bundleInfo.appIdentifier = "12345";
@@ -377,7 +379,7 @@ static std::pair<TrustedBundleInfoInner, TrustedBundleInfoInner> BuildCameraBund
     info1.provisionInfo.bundleInfo.appFeature = "hos_system_app";
     info1.provisionInfo.acls.allowedAcls = { "ohos.permission.CAMERA" };
     info1.provisionInfo.appServiceCapabilities =
-        "{\"ohos.permission.ACCESS_DDK_DRIVERS\":\"driver\", \"ohos.permission.CAMERA\":\"camera\"}";
+        "{\"" + extPerm + "\":\"driver\", \"ohos.permission.CAMERA\":\"camera\"}";
     info1.provisionInfo.appId = "app-id-desc";
     info1.provisionInfo.distributionType = Security::Verify::APP_GALLERY;
     info1.provisionInfo.type = Security::Verify::DEBUG;
@@ -748,14 +750,16 @@ HWTEST_F(HapSignVerifyManagerTest, ParseAclExtendedMap001, TestSize.Level1)
  */
 HWTEST_F(HapSignVerifyManagerTest, ParseAclExtendedMap002, TestSize.Level1)
 {
+    std::string extPerm = TestPermissionPicker::PickHasValuePermission();
+    ASSERT_FALSE(extPerm.empty());
     std::vector<PermissionStatus> permStateList;
     PermissionStatus state;
-    state.permissionName = "ohos.permission.ACCESS_DDK_DRIVERS";
+    state.permissionName = extPerm;
     permStateList.emplace_back(state);
     auto result = HapSignVerifyHelper::ParseAclExtendedMap(
-        "{\"ohos.permission.ACCESS_DDK_DRIVERS\":\"driver\"}", permStateList);
+        "{\"" + extPerm + "\":\"driver\"}", permStateList);
     ASSERT_EQ(1u, result.size());
-    EXPECT_EQ("driver", result["ohos.permission.ACCESS_DDK_DRIVERS"]);
+    EXPECT_EQ("driver", result[extPerm]);
 }
 
 /**
@@ -788,15 +792,17 @@ HWTEST_F(HapSignVerifyManagerTest, ParseAclExtendedMap004, TestSize.Level1)
  */
 HWTEST_F(HapSignVerifyManagerTest, ParseAclExtendedMap005, TestSize.Level1)
 {
+    std::string extPerm = TestPermissionPicker::PickHasValuePermission();
+    ASSERT_FALSE(extPerm.empty());
     std::vector<PermissionStatus> permStateList;
     PermissionStatus state;
-    state.permissionName = "ohos.permission.ACCESS_DDK_DRIVERS";
+    state.permissionName = extPerm;
     permStateList.emplace_back(state);
     auto result = HapSignVerifyHelper::ParseAclExtendedMap(
         "{\"ohos.permission.INVALID_FAKE\":\"bad\","
-        "\"ohos.permission.ACCESS_DDK_DRIVERS\":\"driver\"}", permStateList);
+        "\"" + extPerm + "\":\"driver\"}", permStateList);
     ASSERT_EQ(1u, result.size());
-    EXPECT_EQ("driver", result["ohos.permission.ACCESS_DDK_DRIVERS"]);
+    EXPECT_EQ("driver", result[extPerm]);
     EXPECT_EQ(result.end(), result.find("ohos.permission.INVALID_FAKE"));
 }
 
@@ -808,14 +814,16 @@ HWTEST_F(HapSignVerifyManagerTest, ParseAclExtendedMap005, TestSize.Level1)
  */
 HWTEST_F(HapSignVerifyManagerTest, ParseAclExtendedMap006, TestSize.Level1)
 {
+    std::string extPerm = TestPermissionPicker::PickHasValuePermission();
+    ASSERT_FALSE(extPerm.empty());
     std::vector<PermissionStatus> permStateList;
     PermissionStatus state;
-    state.permissionName = "ohos.permission.ACCESS_DDK_DRIVERS";
+    state.permissionName = extPerm;
     permStateList.emplace_back(state);
     auto result = HapSignVerifyHelper::ParseAclExtendedMap(
-        "{\"ohos.permission.ACCESS_DDK_DRIVERS\":42}", permStateList);
+        "{\"" + extPerm + "\":42}", permStateList);
     ASSERT_EQ(1u, result.size());
-    EXPECT_EQ("42", result["ohos.permission.ACCESS_DDK_DRIVERS"]);
+    EXPECT_EQ("42", result[extPerm]);
 }
 
 /**
@@ -825,14 +833,16 @@ HWTEST_F(HapSignVerifyManagerTest, ParseAclExtendedMap006, TestSize.Level1)
  */
 HWTEST_F(HapSignVerifyManagerTest, ParseAclExtendedMap007, TestSize.Level1)
 {
+    std::string extPerm = TestPermissionPicker::PickHasValuePermission();
+    ASSERT_FALSE(extPerm.empty());
     std::vector<PermissionStatus> permStateList;
     PermissionStatus state;
-    state.permissionName = "ohos.permission.ACCESS_DDK_DRIVERS";
+    state.permissionName = extPerm;
     permStateList.emplace_back(state);
     auto result = HapSignVerifyHelper::ParseAclExtendedMap(
-        "{\"ohos.permission.ACCESS_DDK_DRIVERS\":true}", permStateList);
+        "{\"" + extPerm + "\":true}", permStateList);
     ASSERT_EQ(1u, result.size());
-    EXPECT_EQ("true", result["ohos.permission.ACCESS_DDK_DRIVERS"]);
+    EXPECT_EQ("true", result[extPerm]);
 }
 
 /**

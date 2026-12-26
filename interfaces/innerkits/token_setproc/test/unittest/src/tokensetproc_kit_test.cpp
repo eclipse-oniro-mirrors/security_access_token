@@ -37,21 +37,6 @@ static const int32_t CYCLE_TIMES = 1000;
 static const int32_t TEST_UID = 1000;
 static const uint32_t SPM_VERSION_APPUID = 2; // kernel SPM v2 parses the appUid field
 
-static bool IsKernelSupportSpm()
-{
-    static bool isSupportSpm = false;
-    static bool hasChecked = false;
-    if (hasChecked) {
-        return isSupportSpm;
-    }
-    uint32_t version = 0;
-    int32_t ret = SpmGetVersion(&version);
-    isSupportSpm = (ret != ENOTSUP) ? true : false;
-    hasChecked = true;
-    std::cout << "IsKernelSupportSpm: " << isSupportSpm << std::endl;
-    return isSupportSpm;
-}
-
 void TokensetprocKitTest::SetUpTestCase()
 {
     g_selfUid = getuid();
@@ -1412,7 +1397,7 @@ HWTEST_F(TokensetprocKitTest, SpmGetUidRefCntWithRetry002, TestSize.Level0)
 /**
  * @tc.name: SpmGetUidRefCntWithRetry003
  * @tc.desc: Test SpmGetUidRefCntWithRetry returns consistent result on repeated calls, covering the cached
- *          IsKernelSupportSpm return path (spm_setproc.c:418).
+ *          IsKernelSupportSpm cached return path.
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -1606,6 +1591,21 @@ HWTEST_F(TokensetprocKitTest, SpmGetVersion002, TestSize.Level0)
 {
     int ret = SpmGetVersion(nullptr);
     EXPECT_EQ(ret, EINVAL);
+}
+
+/**
+ * @tc.name: IsKernelSupportSpm001
+ * @tc.desc: Test IsKernelSupportSpm returns a stable result on repeated calls: the first call probes
+ *          SpmGetVersion (a definitive success/ENOTSUP result is cached for the process lifetime,
+ *          a transient failure is retried), subsequent calls return the same answer.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(TokensetprocKitTest, IsKernelSupportSpm001, TestSize.Level0)
+{
+    bool firstResult = IsKernelSupportSpm();
+    bool secondResult = IsKernelSupportSpm();
+    EXPECT_EQ(firstResult, secondResult);
 }
 
 /**

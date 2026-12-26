@@ -214,7 +214,6 @@ private:
     void ReregisterTokenSyncCallback();
     bool SubscribeSystemAbility(const std::function<void(int32_t, const std::string&)>& callbackFunc);
     void ReregisterPermStateChangeCallback();
-    bool GetNativeTokenInfoFromSpm(AccessTokenID tokenID, NativeTokenInfo& nativeTokenInfoRes);
 #ifdef SPM_DATA_ENABLE
     sptr<ProxyDeathCallBack> GetAnonyStub();
 #endif
@@ -230,7 +229,6 @@ private:
     std::mutex callbackMutex_;
     std::map<std::shared_ptr<PermStateChangeCallbackCustomize>, PermStateChangeCallbackInfo> callbackMap_;
     std::atomic<bool> isSubscribeSA_ = false;
-    std::atomic<bool> nativeTokenSpmSupport_ = true;
 
     std::mutex permMapSyncMutex_;
     std::atomic<bool> extPermDefSynced_ = false;

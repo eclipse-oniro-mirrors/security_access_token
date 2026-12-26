@@ -16,6 +16,8 @@
 #include "spm_setproc.h"
 
 #include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -413,20 +415,6 @@ int SpmGetUidRefCnt(uint32_t appUid, uint64_t* refcnt)
     return ACCESS_TOKEN_OK;
 }
 
-static bool IsKernelSupportSpm()
-{
-    static bool isSupportSpm = false;
-    static bool hasChecked = false;
-    if (hasChecked) {
-        return isSupportSpm;
-    }
-    uint32_t version = 0;
-    int32_t ret = SpmGetVersion(&version);
-    isSupportSpm = (ret != ENOTSUP) ? true : false;
-    hasChecked = true;
-    return isSupportSpm;
-}
-
 int SpmGetUidRefCntWithRetry(uint32_t appUid, uint64_t* refcnt)
 {
     if (refcnt == NULL) {
@@ -548,6 +536,32 @@ int SpmGetVersion(uint32_t* version)
 
     (void)fdsan_close_with_tag(fd, SET_SPM_FD_TAG);
     return ACCESS_TOKEN_OK;
+}
+
+static pthread_mutex_t g_spmCheckMutex = PTHREAD_MUTEX_INITIALIZER;
+static atomic_bool g_spmSupport = false;
+static atomic_bool g_spmChecked = false;
+
+bool IsKernelSupportSpm(void)
+{
+    if (atomic_load_explicit(&g_spmChecked, memory_order_acquire)) {
+        return atomic_load_explicit(&g_spmSupport, memory_order_acquire);
+    }
+    pthread_mutex_lock(&g_spmCheckMutex);
+    if (atomic_load_explicit(&g_spmChecked, memory_order_relaxed)) {
+        bool cached = atomic_load_explicit(&g_spmSupport, memory_order_relaxed);
+        pthread_mutex_unlock(&g_spmCheckMutex);
+        return cached;
+    }
+    uint32_t version = 0;
+    int ret = SpmGetVersion(&version);
+    bool isSupported = (ret == ACCESS_TOKEN_OK);
+    if ((ret == ACCESS_TOKEN_OK) || (ret == ENOTSUP)) {
+        atomic_store_explicit(&g_spmSupport, isSupported, memory_order_release);
+        atomic_store_explicit(&g_spmChecked, true, memory_order_release);
+    }
+    pthread_mutex_unlock(&g_spmCheckMutex);
+    return isSupported;
 }
 
 SpmData* SpmDataNew(uint32_t permBufSize, uint32_t extendPermBufSize, uint32_t nameBufSize)
