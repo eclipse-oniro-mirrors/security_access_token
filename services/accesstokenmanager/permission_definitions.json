@@ -13282,7 +13282,7 @@
         {
             "name": "ohos.permission.OPERATE_TEXT_ACROSS_APPLICATION",
             "grantMode": "manual_settings",
-            "availableLevel": "system_basic",
+            "availableLevel": "normal",
             "availableType": "NORMAL",
             "since": "26.1.0",
             "deprecated": "",
