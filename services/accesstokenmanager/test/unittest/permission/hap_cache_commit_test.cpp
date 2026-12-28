@@ -21,6 +21,7 @@
 #undef private
 
 #include "access_token_error.h"
+#include "test_permission_picker.h"
 
 using namespace testing::ext;
 
@@ -240,14 +241,18 @@ HWTEST_F(HapCacheCommitTest, CommitCreateHapCacheWithExtendedPerm001, TestSize.L
     auto briefData = BuildBriefData(1, PERMISSION_GRANTED, PERMISSION_SYSTEM_FIXED);
 
     // Build extended permission list
+    std::string extPerm1 = TestPermissionPicker::PickHasValuePermission();
+    ASSERT_FALSE(extPerm1.empty());
+    std::string extPerm2 = TestPermissionPicker::PickHasValuePermission({extPerm1});
+    ASSERT_FALSE(extPerm2.empty());
     std::vector<PermissionWithValue> extendedPermList;
     PermissionWithValue perm1;
-    perm1.permissionName = "ohos.permission.ACCESS_DDK_DRIVERS";
+    perm1.permissionName = extPerm1;
     perm1.value = "allowed";
     extendedPermList.push_back(perm1);
 
     PermissionWithValue perm2;
-    perm2.permissionName = "ohos.permission.kernel.SUPPORT_PLUGIN";
+    perm2.permissionName = extPerm2;
     perm2.value = "denied";
     extendedPermList.push_back(perm2);
 
@@ -266,10 +271,10 @@ HWTEST_F(HapCacheCommitTest, CommitCreateHapCacheWithExtendedPerm001, TestSize.L
     bool flag1 = false;
     bool flag2 = false;
     for (const auto& perm : queriedExtendedPerms) {
-        if (perm.permissionName == "ohos.permission.ACCESS_DDK_DRIVERS") {
+        if (perm.permissionName == extPerm1) {
             flag1 = true;
             EXPECT_EQ("allowed", perm.value);
-        } else if (perm.permissionName == "ohos.permission.kernel.SUPPORT_PLUGIN") {
+        } else if (perm.permissionName == extPerm2) {
             flag2 = true;
             EXPECT_EQ("denied", perm.value);
         }
@@ -290,9 +295,11 @@ HWTEST_F(HapCacheCommitTest, CommitCreateHapCacheWithExtendedPerm002, TestSize.L
     auto briefData = BuildBriefData(1, PERMISSION_GRANTED, PERMISSION_SYSTEM_FIXED);
 
     // First create with extended permissions
+    std::string extPerm = TestPermissionPicker::PickHasValuePermission();
+    ASSERT_FALSE(extPerm.empty());
     std::vector<PermissionWithValue> extendedPermList;
     PermissionWithValue perm1;
-    perm1.permissionName = "ohos.permission.ACCESS_DDK_DRIVERS";
+    perm1.permissionName = extPerm;
     perm1.value = "allowed";
     extendedPermList.push_back(perm1);
     manager.CommitCreateHapCache(hapInfoItem, briefData, extendedPermList);
@@ -323,9 +330,11 @@ HWTEST_F(HapCacheCommitTest, CommitUpdateHapCacheWithExtendedPerm001, TestSize.L
     manager.CommitCreateHapCache(hapInfoItem, BuildBriefData(1, PERMISSION_GRANTED, 0), {});
 
     // Build updated extended permission list
+    std::string extPerm = TestPermissionPicker::PickHasValuePermission();
+    ASSERT_FALSE(extPerm.empty());
     std::vector<PermissionWithValue> extendedPermList;
     PermissionWithValue perm1;
-    perm1.permissionName = "ohos.permission.ACCESS_DDK_DRIVERS";
+    perm1.permissionName = extPerm;
     perm1.value = "in_use";
     extendedPermList.push_back(perm1);
 
@@ -339,7 +348,7 @@ HWTEST_F(HapCacheCommitTest, CommitUpdateHapCacheWithExtendedPerm001, TestSize.L
     std::vector<PermissionWithValue> queriedExtendedPerms;
     PermissionDataBrief::GetInstance().GetExtendedValueList(TEST_TOKEN_ID, queriedExtendedPerms);
     ASSERT_EQ(1u, queriedExtendedPerms.size());
-    EXPECT_EQ("ohos.permission.ACCESS_DDK_DRIVERS", queriedExtendedPerms[0].permissionName);
+    EXPECT_EQ(extPerm, queriedExtendedPerms[0].permissionName);
     EXPECT_EQ("in_use", queriedExtendedPerms[0].value);
 }
 
@@ -354,9 +363,13 @@ HWTEST_F(HapCacheCommitTest, CommitUpdateHapCacheWithExtendedPerm002, TestSize.L
     auto hapInfoItem = BuildTestHapInfoItem(TEST_TOKEN_ID, "com.example.cache", 12);
 
     // Create with initial extended permissions
+    std::string extPerm1 = TestPermissionPicker::PickHasValuePermission();
+    ASSERT_FALSE(extPerm1.empty());
+    std::string extPerm2 = TestPermissionPicker::PickHasValuePermission({extPerm1});
+    ASSERT_FALSE(extPerm2.empty());
     std::vector<PermissionWithValue> initialExtendedList;
     PermissionWithValue perm1;
-    perm1.permissionName = "ohos.permission.ACCESS_DDK_DRIVERS";
+    perm1.permissionName = extPerm1;
     perm1.value = "allowed";
     initialExtendedList.push_back(perm1);
     manager.CommitCreateHapCache(hapInfoItem, BuildBriefData(1, PERMISSION_GRANTED, 0), initialExtendedList);
@@ -369,7 +382,7 @@ HWTEST_F(HapCacheCommitTest, CommitUpdateHapCacheWithExtendedPerm002, TestSize.L
     // Update with different extended permissions
     std::vector<PermissionWithValue> updatedExtendedList;
     PermissionWithValue perm2;
-    perm2.permissionName = "ohos.permission.kernel.SUPPORT_PLUGIN";
+    perm2.permissionName = extPerm2;
     perm2.value = "denied";
     updatedExtendedList.push_back(perm2);
 
@@ -380,7 +393,7 @@ HWTEST_F(HapCacheCommitTest, CommitUpdateHapCacheWithExtendedPerm002, TestSize.L
     queriedExtendedPerms.clear();
     PermissionDataBrief::GetInstance().GetExtendedValueList(TEST_TOKEN_ID, queriedExtendedPerms);
     ASSERT_EQ(1u, queriedExtendedPerms.size());
-    EXPECT_EQ("ohos.permission.kernel.SUPPORT_PLUGIN", queriedExtendedPerms[0].permissionName);
+    EXPECT_EQ(extPerm2, queriedExtendedPerms[0].permissionName);
     EXPECT_EQ("denied", queriedExtendedPerms[0].value);
 }
 

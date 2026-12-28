@@ -15,6 +15,7 @@
 
 #ifndef SPM_SETPROC_H
 #define SPM_SETPROC_H
+#include <stdbool.h>
 #include <stdint.h>
 #include "setproc_common.h"
 
@@ -177,6 +178,14 @@ int SpmClearSpawnidRefCnt(uint32_t spawnid);
  * @return 0 on success; ENOTSUP if kernel doesn't support this CMD (caller should handle).
  */
 int SpmGetVersion(uint32_t *version);
+
+/**
+ * @brief Check whether the kernel supports SPM. The result is cached at first check:
+ *        a definitive probe result (success or ENOTSUP) is kept for the process lifetime,
+ *        transient failures are retried on the next call.
+ * @return true if the kernel supports SPM; false otherwise.
+ */
+bool IsKernelSupportSpm(void);
 
 /**
  * @brief Allocate and zero-init SpmData with SpmBlob buffers.

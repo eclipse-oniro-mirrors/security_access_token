@@ -160,6 +160,10 @@ bool GetPermissionBriefDef(const std::string& permission, PermissionBriefDef& pe
 
 void GetPermissionBriefDef(uint32_t opCode, PermissionBriefDef& permissionBriefDef)
 {
+    if (opCode >= MAX_PERM_SIZE) {
+        permissionBriefDef = PermissionBriefDef{};
+        return;
+    }
     if (!g_initedPermMap) {
         InitMap();
     }

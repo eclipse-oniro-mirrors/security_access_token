@@ -193,6 +193,7 @@ ohos_unittest("libaccesstoken_manager_bin_mock_test") {
     "${access_token_path}/frameworks/common:accesstoken_permission_map_static",
     "${access_token_path}/frameworks/json_adapter:accesstoken_cjson_utils",
     "${access_token_path}/interfaces/innerkits/token_setproc:libpermsetproc_shared",
+    "${access_token_path}/interfaces/innerkits/token_setproc:libtokensetproc_shared",
     "${access_token_path}/services/accesstokenmanager:access_token.rc",
     "${access_token_path}/services/accesstokenmanager:permission_definition_config",
     "${access_token_path}/services/accesstokenmanager/etc:param_files",
@@ -227,6 +228,7 @@ if (access_token_manager_hapverify_enable) {
       "${access_token_path}/services/accesstokenmanager/test/unittest/permission",
       "${access_token_path}/services/accesstokenmanager/test/unittest/database",
       "${access_token_path}/services/accesstokenmanager/test/unittest/common",
+      "${access_token_path}/interfaces/innerkits/accesstoken/test/unittest/common",
     ]
 
     sources = [

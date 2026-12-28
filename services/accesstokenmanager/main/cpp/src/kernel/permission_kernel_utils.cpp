@@ -17,8 +17,6 @@
 
 #include "uid_utils.h"
 
-#include <atomic>
-#include <mutex>
 #include "access_token_error.h"
 #include "accesstoken_common_log.h"
 #include "permission_map.h"
@@ -146,40 +144,7 @@ void PermissionKernelUtils::SetPermToKernel(AccessTokenID tokenID, const std::st
 
 bool PermissionKernelUtils::IsKernelSupportSpm()
 {
-#ifndef ATM_TEST_ENABLE
-    static std::atomic<bool> isSupportSpm{false};
-    static std::atomic<bool> hasChecked{false};
-    static std::mutex checkMutex;
-
-    if (hasChecked.load(std::memory_order_acquire)) {
-        return isSupportSpm.load(std::memory_order_acquire);
-    }
-
-    std::lock_guard<std::mutex> lock(checkMutex);
-    if (hasChecked.load(std::memory_order_relaxed)) {
-        return isSupportSpm.load(std::memory_order_relaxed);
-    }
-#endif
-
-    uint32_t version = 0;
-    int ret = SpmGetVersion(&version);
-    bool isSupported = (ret == RET_SUCCESS);
-    if (ret == ENOTSUP) {
-        LOGW(ATM_DOMAIN, ATM_TAG, "Spm is not supported.");
-    } else if (ret != RET_SUCCESS) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "SpmGetVersion failed, ret=%{public}d.", ret);
-    } else {
-        LOGI(ATM_DOMAIN, ATM_TAG, "Spm is supported, version=%{public}u.", version);
-    }
-#ifndef ATM_TEST_ENABLE
-    if (ret != RET_SUCCESS && ret != ENOTSUP) {
-        // transient failure, do not cache the result and retry on next check
-        return isSupported;
-    }
-    isSupportSpm.store(isSupported, std::memory_order_release);
-    hasChecked.store(true, std::memory_order_release);
-#endif
-    return isSupported;
+    return ::IsKernelSupportSpm();
 }
 
 int32_t PermissionKernelUtils::RemoveSpmEntryFromKernel(AccessTokenID tokenId)

@@ -53,6 +53,7 @@
 #include "permission_map.h"
 #include "permission_validator.h"
 #include "string_ex.h"
+#include "test_permission_picker.h"
 #include "token_setproc.h"
 #include "system_ability_definition.h"
 #include "test_common.h"
@@ -2667,7 +2668,8 @@ HWTEST_F(TokenInfoManagerTest, AddPermToBriefPermission001, TestSize.Level0)
 HWTEST_F(TokenInfoManagerTest, AddBriefPermData001, TestSize.Level0)
 {
     constexpr AccessTokenID tokenId = 791;
-    const std::string permissionName = "ohos.permission.ACCESS_DDK_DRIVERS";
+    const std::string permissionName = TestPermissionPicker::PickHasValuePermission();
+    ASSERT_FALSE(permissionName.empty());
     PermissionBriefDef briefDef;
     ASSERT_TRUE(GetPermissionBriefDef(permissionName, briefDef));
     ASSERT_TRUE(briefDef.hasValue);

@@ -91,23 +91,17 @@ int DataTranslator::TranslationIntoPermissionStatus(const GenericValues& inGener
 {
     outPermissionState.permissionName = inGenericValues.GetString(TokenFiledConst::FIELD_PERMISSION_NAME);
     if (!DataValidator::IsPermissionNameValid(outPermissionState.permissionName)) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Permission name is wrong");
-        ReportPermissionCheckEvent(LOAD_DATABASE_ERROR, "Invalid permission.");
         return ERR_PARAM_INVALID;
     }
 
     int grantFlag = (PermissionFlag)inGenericValues.GetInt(TokenFiledConst::FIELD_GRANT_FLAG);
     if (!PermissionValidator::IsPermissionFlagValid(grantFlag)) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "GrantFlag is wrong");
-        ReportPermissionCheckEvent(LOAD_DATABASE_ERROR, "Invalid permission grant flag.");
         return ERR_PARAM_INVALID;
     }
     outPermissionState.grantFlag = static_cast<uint32_t>(grantFlag);
 
     int grantStatus = (PermissionState)inGenericValues.GetInt(TokenFiledConst::FIELD_GRANT_STATE);
     if (!PermissionValidator::IsGrantStatusValid(grantStatus)) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "GrantStatus is wrong");
-        ReportPermissionCheckEvent(LOAD_DATABASE_ERROR, "Invalid permission grant status.");
         return ERR_PARAM_INVALID;
     }
     if (static_cast<uint32_t>(grantFlag) & PERMISSION_ALLOW_THIS_TIME) {
@@ -124,8 +118,6 @@ int32_t DataTranslator::TranslationIntoExtendedPermission(
 {
     perm.permissionName =  inGenericValues.GetString(TokenFiledConst::FIELD_PERMISSION_NAME);
     if (!DataValidator::IsPermissionNameValid(perm.permissionName)) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "Permission name is wrong");
-        ReportPermissionCheckEvent(LOAD_DATABASE_ERROR, "Invalid permission.");
         return ERR_PARAM_INVALID;
     }
     perm.value = inGenericValues.GetString(TokenFiledConst::FIELD_VALUE);

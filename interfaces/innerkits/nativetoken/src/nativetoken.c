@@ -1200,20 +1200,6 @@ static uint32_t UpdateNewTokenToListAndFile(const NativeTokenInfoParams *tokenIn
     return ret;
 }
 
-static bool IsKernelSupportSpm()
-{
-    static bool isSupportSpm = false;
-    static bool hasChecked = false;
-    if (hasChecked) {
-        return isSupportSpm;
-    }
-    uint32_t version = 0;
-    int32_t ret = SpmGetVersion(&version);
-    isSupportSpm = (ret != ENOTSUP) ? true : false;
-    hasChecked = true;
-    return isSupportSpm;
-}
-
 static bool IsNativePermissionAvailable(const char *permissionName, int32_t apl,
     const char *const *acls, int32_t aclsNum, uint32_t *opCode)
 {

@@ -33,21 +33,6 @@
 constexpr uint32_t MAX_SPM_PERM_NUM = 256;
 constexpr uint32_t DEFAULT_EXTERM_SIZE = 1;
 
-static bool IsKernelSupportSpm()
-{
-    static bool isSupportSpm = false;
-    static bool hasChecked = false;
-    if (hasChecked) {
-        return isSupportSpm;
-    }
-    uint32_t version = 0;
-    int32_t ret = SpmGetVersion(&version);
-    isSupportSpm = (ret != ENOTSUP) ? true : false;
-    hasChecked = true;
-    std::cout << "IsKernelSupportSpm: " << isSupportSpm << std::endl;
-    return isSupportSpm;
-}
-
 static void CopyFileContent(int32_t srcFd, int32_t dstFd)
 {
     char buf[4096];

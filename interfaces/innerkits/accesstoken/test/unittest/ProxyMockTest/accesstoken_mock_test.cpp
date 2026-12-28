@@ -59,6 +59,10 @@ void SetMockSpmGetEntryRet(int32_t ret);
 void SetMockSpmDataNewReturnNull(bool returnNull);
 void SetMockSpmName(const char* name);
 void SetMockSpmApl(uint16_t apl);
+void SetMockKernelSupportSpm(bool support);
+void SetMockGetPermissionsFromKernelRet(int32_t ret);
+void SetMockSpmPermOpCodes(const std::vector<uint32_t>& opCodes);
+void SetMockKernelGrantedOpCodes(const std::vector<uint32_t>& opCodes);
 uint32_t GetMockSpmGetEntryCallCount();
 uint32_t GetMockSpmDataNewCallCount();
 
@@ -911,7 +915,6 @@ void AccessTokenMockTest::TearDownTestCase()
 void AccessTokenMockTest::SetUp()
 {
     ResetMockSpm();
-    AccessTokenManagerClient::GetInstance().nativeTokenSpmSupport_.store(true);
 }
 
 void AccessTokenMockTest::TearDown()
@@ -1450,23 +1453,21 @@ HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoSpmGetEntryOtherError001, TestSi
 }
 
 /**
- * @tc.name: GetNativeTokenInfoSpmGetEntryEnotsup001
- * @tc.desc: GetNativeTokenInfo disables SPM on ENOTSUP and falls back to IPC afterwards.
+ * @tc.name: GetNativeTokenInfoSpmNotSupport001
+ * @tc.desc: GetNativeTokenInfo skips SPM entirely when the kernel does not support SPM.
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoSpmGetEntryEnotsup001, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoSpmNotSupport001, TestSize.Level4)
 {
     AccessTokenID tokenId = 805920561; //805920561 is a native tokenId.
     NativeTokenInfo tokenInfo;
-    SetMockSpmGetEntryRet(ENOTSUP);
-
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetNativeTokenInfo(tokenId, tokenInfo));
-
-    // After ENOTSUP the SPM path is skipped even if SpmGetEntry would succeed.
+    SetMockKernelSupportSpm(false);
     SetMockSpmGetEntryRet(RET_SUCCESS);
+
     ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetNativeTokenInfo(tokenId, tokenInfo));
-    EXPECT_EQ(1U, GetMockSpmGetEntryCallCount());
+    EXPECT_EQ(0U, GetMockSpmGetEntryCallCount());
+    EXPECT_EQ(0U, GetMockSpmDataNewCallCount());
 }
 
 /**
@@ -1497,7 +1498,7 @@ HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoIpcProxyNull001, TestSize.Level4
 {
     AccessTokenID tokenId = 805920561; //805920561 is a native tokenId.
     NativeTokenInfo tokenInfo;
-    AccessTokenManagerClient::GetInstance().nativeTokenSpmSupport_.store(false);
+    SetMockKernelSupportSpm(false);
     SetMockSpmGetEntryRet(RET_SUCCESS);
 
     ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetNativeTokenInfo(tokenId, tokenInfo));
@@ -1514,7 +1515,7 @@ HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoIpcProxyError001, TestSize.Level
 {
     AccessTokenID tokenId = 805920561; //805920561 is a native tokenId.
     NativeTokenInfo tokenInfo;
-    AccessTokenManagerClient::GetInstance().nativeTokenSpmSupport_.store(false);
+    SetMockKernelSupportSpm(false);
     auto remote = InstallNativeTokenInfoRemoteObject();
     ASSERT_NE(nullptr, remote);
     remote->result_ = AccessTokenError::ERR_PERMISSION_DENIED;
@@ -1534,7 +1535,7 @@ HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoIpcProxySuccess001, TestSize.Lev
 {
     AccessTokenID tokenId = 805920561; //805920561 is a native tokenId.
     NativeTokenInfo tokenInfo;
-    AccessTokenManagerClient::GetInstance().nativeTokenSpmSupport_.store(false);
+    SetMockKernelSupportSpm(false);
     auto remote = InstallNativeTokenInfoRemoteObject();
     ASSERT_NE(nullptr, remote);
 
@@ -1594,16 +1595,37 @@ HWTEST_F(AccessTokenMockTest, VerifyAccessTokenWithList001, TestSize.Level4)
 }
 
 /**
- * @tc.name: GetDefPermission001
- * @tc.desc: GetDefPermission with proxy is null
+ * @tc.name: GetPermissionBriefDefOutOfRange001
+ * @tc.desc: GetPermissionBriefDef returns zeroed def for out-of-range opcode.
  * @tc.type: FUNC
  * @tc.require:
  */
-HWTEST_F(AccessTokenMockTest, GetDefPermission001, TestSize.Level4)
+HWTEST_F(AccessTokenMockTest, GetPermissionBriefDefOutOfRange001, TestSize.Level4)
 {
-    std::string permission = "ohos.permission.CAMERA";
-    PermissionDef def;
-    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetDefPermission(permission, def));
+    PermissionBriefDef briefDef;
+    GetPermissionBriefDef(0xFFFFFFFF, briefDef); // 0xFFFFFFFF: out-of-range opcode, exceeds MAX_PERM_SIZE
+    EXPECT_EQ(nullptr, briefDef.permissionName);
+    GetPermissionBriefDef(0, briefDef); // 0: valid opcode boundary, first entry in the permission table
+    EXPECT_NE(nullptr, briefDef.permissionName);
+}
+
+/**
+ * @tc.name: GetDefPermissionDisabled001
+ * @tc.desc: GetDefPermission local path returns ERR_PERMISSION_NOT_EXIST for a disabled permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetDefPermissionDisabled001, TestSize.Level4)
+{
+    std::string permissionName = "ohos.permission.INTERNET";
+    PermissionDef permDef;
+
+    ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, false));
+    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(permissionName, permDef));
+
+    ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, true));
+    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, permDef));
+    EXPECT_EQ(permissionName, permDef.permissionName);
 }
 
 /**
@@ -1644,6 +1666,174 @@ HWTEST_F(AccessTokenMockTest, GetReqPermissionsFilterInvalidToken001, TestSize.L
     std::vector<PermissionStateFull> permList;
     ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID,
         AccessTokenKit::GetReqPermissions(INVALID_TOKENID, permList, PermissionGrantType::ALL));
+}
+
+/**
+ * @tc.name: GetReqPermissionsNonHap001
+ * @tc.desc: GetReqPermissions rejects non-hap token locally without IPC.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetReqPermissionsNonHap001, TestSize.Level4)
+{
+    AccessTokenID tokenId = 805920561; //805920561 is a non-hap tokenId.
+    std::vector<PermissionStateFull> permList;
+    ASSERT_EQ(AccessTokenError::ERR_TOKENID_NOT_EXIST,
+        AccessTokenKit::GetReqPermissions(tokenId, permList, PermissionGrantType::ALL));
+    EXPECT_EQ(0U, GetMockSpmGetEntryCallCount());
+}
+
+/**
+ * @tc.name: GetReqPermissionsSpmDataNewNull001
+ * @tc.desc: GetReqPermissions falls back to IPC when SpmDataNew fails on the kernel query path.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetReqPermissionsSpmDataNewNull001, TestSize.Level4)
+{
+    AccessTokenID tokenId = 123; // 123: token type bits are 0, a hap tokenId
+    std::vector<PermissionStateFull> permList;
+    SetMockSpmDataNewReturnNull(true);
+
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
+        AccessTokenKit::GetReqPermissions(tokenId, permList, PermissionGrantType::ALL));
+    EXPECT_EQ(1U, GetMockSpmDataNewCallCount());
+    EXPECT_EQ(0U, GetMockSpmGetEntryCallCount());
+}
+
+/**
+ * @tc.name: GetReqPermissionsSpmGetEntryFailFallback001
+ * @tc.desc: GetReqPermissions falls back to IPC when SpmGetEntry fails on the kernel query path.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetReqPermissionsSpmGetEntryFailFallback001, TestSize.Level4)
+{
+    AccessTokenID tokenId = 123; // 123: token type bits are 0, a hap tokenId
+    std::vector<PermissionStateFull> permList;
+    SetMockSpmGetEntryRet(-1); // -1: non-ENOTSUP error
+
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
+        AccessTokenKit::GetReqPermissions(tokenId, permList, PermissionGrantType::ALL));
+    EXPECT_EQ(1U, GetMockSpmDataNewCallCount());
+    EXPECT_EQ(1U, GetMockSpmGetEntryCallCount());
+}
+
+/**
+ * @tc.name: GetReqPermissionsSpmNotSupport001
+ * @tc.desc: GetReqPermissions skips the kernel query path entirely when the kernel does not support SPM.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetReqPermissionsSpmNotSupport001, TestSize.Level4)
+{
+    AccessTokenID tokenId = 123; // 123: token type bits are 0, a hap tokenId
+    std::vector<PermissionStateFull> permList;
+    SetMockKernelSupportSpm(false);
+    SetMockSpmGetEntryRet(RET_SUCCESS);
+
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
+        AccessTokenKit::GetReqPermissions(tokenId, permList, PermissionGrantType::ALL));
+    EXPECT_EQ(0U, GetMockSpmDataNewCallCount());
+    EXPECT_EQ(0U, GetMockSpmGetEntryCallCount());
+}
+
+/**
+ * @tc.name: GetReqPermissionsKernelQueryFailFallback001
+ * @tc.desc: GetReqPermissions falls back to IPC when GetPermissionsFromKernel fails.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetReqPermissionsKernelQueryFailFallback001, TestSize.Level4)
+{
+    AccessTokenID tokenId = 123; // 123: token type bits are 0, a hap tokenId
+    std::vector<PermissionStateFull> permList;
+    SetMockSpmGetEntryRet(RET_SUCCESS);
+    SetMockGetPermissionsFromKernelRet(ACCESS_TOKEN_OPEN_ERROR); // -2: kernel query failure
+
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
+        AccessTokenKit::GetReqPermissions(tokenId, permList, PermissionGrantType::ALL));
+    EXPECT_EQ(1U, GetMockSpmDataNewCallCount());
+    EXPECT_EQ(1U, GetMockSpmGetEntryCallCount());
+}
+
+/**
+ * @tc.name: GetReqPermissionsSpmSuccess001
+ * @tc.desc: GetReqPermissions builds the request list from the kernel SPM bitmap, skipping opcodes
+ *           without a brief definition and reflecting the kernel granted state per permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetReqPermissionsSpmSuccess001, TestSize.Level4)
+{
+    uint32_t systemGrantOp = 0;
+    uint32_t userGrantOp = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.INTERNET", systemGrantOp)); // system_grant
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.CAMERA", userGrantOp)); // user_grant
+    uint32_t outOfRangeOp = static_cast<uint32_t>(GetDefPermissionsSize()) + 100; // no brief definition entry
+    ASSERT_LT(outOfRangeOp, 2048U); // 2048: bitmap capacity, MAX_PERM_BIT_MAP_SIZE * 32
+
+    AccessTokenID tokenId = 123; // 123: token type bits are 0, a hap tokenId
+    std::vector<PermissionStateFull> permList;
+    SetMockSpmGetEntryRet(RET_SUCCESS);
+    SetMockSpmPermOpCodes({systemGrantOp, userGrantOp, outOfRangeOp});
+    SetMockKernelGrantedOpCodes({systemGrantOp}); // only INTERNET is granted in the kernel
+
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::GetReqPermissions(tokenId, permList, PermissionGrantType::ALL));
+    EXPECT_EQ(1U, GetMockSpmDataNewCallCount());
+    EXPECT_EQ(1U, GetMockSpmGetEntryCallCount());
+    // outOfRangeOp has no brief definition and must be skipped
+    ASSERT_EQ(2U, permList.size());
+
+    bool systemGrantFound = false;
+    bool userGrantFound = false;
+    for (const auto& perm : permList) {
+        if (perm.permissionName == "ohos.permission.INTERNET") {
+            systemGrantFound = true;
+            ASSERT_EQ(1U, perm.grantStatus.size());
+            EXPECT_EQ(PERMISSION_GRANTED, perm.grantStatus[0]);
+            ASSERT_EQ(1U, perm.grantFlags.size());
+            EXPECT_EQ(0U, perm.grantFlags[0]);
+        } else if (perm.permissionName == "ohos.permission.CAMERA") {
+            userGrantFound = true;
+            ASSERT_EQ(1U, perm.grantStatus.size());
+            EXPECT_EQ(PERMISSION_DENIED, perm.grantStatus[0]);
+        } else {
+            FAIL() << "unexpected permission: " << perm.permissionName;
+        }
+    }
+    EXPECT_TRUE(systemGrantFound);
+    EXPECT_TRUE(userGrantFound);
+}
+
+/**
+ * @tc.name: GetReqPermissionsSpmFilter001
+ * @tc.desc: GetReqPermissions kernel query path filters permissions by grant mode: SYSTEM_GRANT
+ *           keeps only system-grant permissions, NON_SYSTEM_GRANT keeps only user-grant ones.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetReqPermissionsSpmFilter001, TestSize.Level4)
+{
+    uint32_t systemGrantOp = 0;
+    uint32_t userGrantOp = 0;
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.INTERNET", systemGrantOp)); // system_grant
+    ASSERT_TRUE(TransferPermissionToOpcode("ohos.permission.CAMERA", userGrantOp)); // user_grant
+
+    AccessTokenID tokenId = 123; // 123: token type bits are 0, a hap tokenId
+    SetMockSpmGetEntryRet(RET_SUCCESS);
+    SetMockSpmPermOpCodes({systemGrantOp, userGrantOp});
+    SetMockKernelGrantedOpCodes({systemGrantOp});
+
+    std::vector<PermissionStateFull> permList;
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::GetReqPermissions(tokenId, permList, PermissionGrantType::SYSTEM_GRANT));
+    ASSERT_EQ(1U, permList.size());
+    EXPECT_EQ("ohos.permission.INTERNET", permList[0].permissionName);
+
+    permList.clear();
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::GetReqPermissions(tokenId, permList, PermissionGrantType::NON_SYSTEM_GRANT));
+    ASSERT_EQ(1U, permList.size());
+    EXPECT_EQ("ohos.permission.CAMERA", permList[0].permissionName);
 }
 
 /**

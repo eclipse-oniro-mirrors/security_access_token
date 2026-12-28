@@ -43,6 +43,20 @@ static const int TEST_USER_ID = 0;
 static constexpr int32_t DEFAULT_API_VERSION = 8;
 static const uint32_t MAX_PERM_SIZE = 2048;
 static const std::string TEST_PERMISSION = "ohos.permission.ALPHA";
+
+void AssertSamePermissionDef(const PermissionDef& expected, const PermissionDef& actual)
+{
+    ASSERT_EQ(expected.permissionName, actual.permissionName);
+    ASSERT_EQ(expected.grantMode, actual.grantMode);
+    ASSERT_EQ(expected.availableLevel, actual.availableLevel);
+    ASSERT_EQ(expected.provisionEnable, actual.provisionEnable);
+    ASSERT_EQ(expected.distributedSceneEnable, actual.distributedSceneEnable);
+    ASSERT_EQ(expected.availableType, actual.availableType);
+    ASSERT_EQ(expected.isKernelEffect, actual.isKernelEffect);
+    ASSERT_EQ(expected.hasValue, actual.hasValue);
+    ASSERT_EQ(expected.provisionBypassForSideload, actual.provisionBypassForSideload);
+}
+
 HapInfoParams g_infoManagerTestInfoParms = TestCommon::GetInfoManagerTestInfoParms();
 HapPolicyParams g_infoManagerTestPolicyPrams = TestCommon::GetInfoManagerTestPolicyPrams();
 HapInfoParams g_infoManager = {
@@ -236,6 +250,17 @@ HWTEST_F(GetPermissionTest, GetDefPermissionFuncTest001, TestSize.Level0)
     ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.CAMERA", permDef));
     ASSERT_EQ("ohos.permission.CAMERA", permDef.permissionName);
 
+    // local path must return the same definition fields as the service path
+    PermissionDef serviceDef;
+    ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.CAMERA", serviceDef, true));
+    AssertSamePermissionDef(serviceDef, permDef);
+    ASSERT_EQ(0, permDef.labelId);
+    ASSERT_EQ(0, permDef.descriptionId);
+
+    // undefined permission fails identically on the service path
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(
+        "ohos.permission.ALPHA", serviceDef, true));
+
     // GetDefPermission must propagate provisionBypassForSideload exactly as declared in
     // the permission definition (the brief map), so the assertions stay correct even if
     // the permission is marked later; one unmarked and one marked permission suffice
@@ -388,7 +413,8 @@ HWTEST_F(GetPermissionTest, GetReqPermissionsFuncTest004, TestSize.Level0)
         // mock native token with no permission
         MockNativeToken mock("accesstoken_service");
         setuid(1);
-        ASSERT_EQ(ERR_PERMISSION_DENIED, AccessTokenKit::GetReqPermissions(GetSelfTokenID(), permStatList, false));
+        ASSERT_EQ(AccessTokenError::ERR_TOKENID_NOT_EXIST,
+            AccessTokenKit::GetReqPermissions(GetSelfTokenID(), permStatList, false));
     }
 
     setuid(selfUid);
@@ -415,7 +441,7 @@ HWTEST_F(GetPermissionTest, GetReqPermissionsFuncTest006, TestSize.Level0)
         // mock native token with no permission
         MockNativeToken mock("accesstoken_service");
         setuid(1);
-        ASSERT_EQ(ERR_PERMISSION_DENIED,
+        EXPECT_EQ(AccessTokenError::ERR_TOKENID_NOT_EXIST,
             AccessTokenKit::GetReqPermissions(GetSelfTokenID(), permStatList, PermissionGrantType::ALL));
     }
     setuid(selfUid);
@@ -424,7 +450,7 @@ HWTEST_F(GetPermissionTest, GetReqPermissionsFuncTest006, TestSize.Level0)
         std::vector<std::string> reqPerm;
         reqPerm.emplace_back("ohos.permission.GET_SENSITIVE_PERMISSIONS");
         MockHapToken mock("GetReqPermissionsFuncTest006", reqPerm, false);
-        ASSERT_EQ(ERR_NOT_SYSTEM_APP,
+        EXPECT_EQ(ERR_NOT_SYSTEM_APP,
             AccessTokenKit::GetReqPermissions(GetSelfTokenID(), permStatList, PermissionGrantType::ALL));
     }
 }
@@ -786,10 +812,17 @@ HWTEST_F(GetPermissionTest, GetDefPermission002, TestSize.Level0)
 {
     std::string permissionName = "ohos.permission.INTERNET";
     PermissionDef permissionDef;
-    
+
     // SYSTEM_GRANT permission should return success locally
     EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, permissionDef));
     EXPECT_EQ(permissionName, permissionDef.permissionName);
+
+    // service path returns the same definition for SYSTEM_GRANT permission
+    PermissionDef serviceDef;
+    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, serviceDef, true));
+    AssertSamePermissionDef(serviceDef, permissionDef);
+    EXPECT_EQ(permissionDef.labelId, serviceDef.labelId);
+    EXPECT_EQ(permissionDef.descriptionId, serviceDef.descriptionId);
 }
 
 } // namespace AccessToken

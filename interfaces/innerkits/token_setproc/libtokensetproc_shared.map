@@ -17,6 +17,7 @@
       GetFirstCallerTokenID;
       GetParentHapTokenID;
       GetSelfTokenID;
+      IsKernelSupportSpm;
       SetFirstCallerTokenID;
       SetSelfTokenID;
       SpmAddEntries;

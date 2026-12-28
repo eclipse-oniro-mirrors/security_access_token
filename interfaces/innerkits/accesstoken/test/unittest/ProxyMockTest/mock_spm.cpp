@@ -27,12 +27,17 @@
 
 namespace {
 constexpr uint32_t MOCK_SPM_NAME_BUF_SIZE = 256;
+constexpr uint32_t BITS_PER_WORD = 32;
 int32_t g_spmGetEntryRet = -1;
 bool g_spmDataNewReturnNull = false;
+bool g_kernelSupportSpm = true;
 uint16_t g_spmApl = OHOS::Security::AccessToken::APL_NORMAL;
 char g_spmName[MOCK_SPM_NAME_BUF_SIZE] = "mock_spm_native_process";
 uint32_t g_spmGetEntryCallCount = 0;
 uint32_t g_spmDataNewCallCount = 0;
+int32_t g_getPermsFromKernelRet = ACCESS_TOKEN_OK;
+std::vector<uint32_t> g_spmPermOpCodes;
+std::vector<uint32_t> g_kernelGrantedOpCodes;
 } // namespace
 
 extern "C" {
@@ -100,6 +105,17 @@ int SpmGetEntry(uint32_t tokenid, SpmData *entry)
             entry->name.buf[copySize] = '\0';
         }
     }
+    if (entry->perms.buf != nullptr && entry->perms.bufSize >= sizeof(uint32_t)) {
+        uint32_t* words = reinterpret_cast<uint32_t*>(entry->perms.buf);
+        uint32_t wordCount = entry->perms.bufSize / sizeof(uint32_t);
+        for (uint32_t opCode : g_spmPermOpCodes) {
+            uint32_t wordIdx = opCode / BITS_PER_WORD;
+            if (wordIdx >= wordCount) {
+                continue;
+            }
+            words[wordIdx] |= (static_cast<uint32_t>(0x01) << (opCode % BITS_PER_WORD));
+        }
+    }
     return 0;
 }
 
@@ -113,6 +129,26 @@ void SpmDataFree(SpmData *data)
     free(data->name.buf);
     free(data);
 }
+
+bool IsKernelSupportSpm(void)
+{
+    return g_kernelSupportSpm;
+}
+
+int32_t GetPermissionsFromKernel(uint32_t tokenId, uint32_t perms[MAX_PERM_BIT_MAP_SIZE], uint32_t permsSize)
+{
+    (void)tokenId;
+    if (g_getPermsFromKernelRet != ACCESS_TOKEN_OK) {
+        return g_getPermsFromKernelRet;
+    }
+    if (perms == nullptr || permsSize < MAX_PERM_BIT_MAP_SIZE) {
+        return ACCESS_TOKEN_PARAM_INVALID;
+    }
+    for (uint32_t opCode : g_kernelGrantedOpCodes) {
+        perms[opCode / BITS_PER_WORD] |= (static_cast<uint32_t>(0x01) << (opCode % BITS_PER_WORD));
+    }
+    return ACCESS_TOKEN_OK;
+}
 } // extern "C"
 
 namespace OHOS {
@@ -122,12 +158,16 @@ void ResetMockSpm()
 {
     g_spmGetEntryRet = -1;
     g_spmDataNewReturnNull = false;
+    g_kernelSupportSpm = true;
     g_spmApl = APL_NORMAL;
     if (memcpy_s(g_spmName, sizeof(g_spmName), "mock_spm_native_process", sizeof("mock_spm_native_process")) != EOK) {
         g_spmName[0] = '\0';
     }
     g_spmGetEntryCallCount = 0;
     g_spmDataNewCallCount = 0;
+    g_getPermsFromKernelRet = ACCESS_TOKEN_OK;
+    g_spmPermOpCodes.clear();
+    g_kernelGrantedOpCodes.clear();
 }
 
 void SetMockSpmGetEntryRet(int32_t ret)
@@ -157,6 +197,26 @@ void SetMockSpmName(const char *name)
 void SetMockSpmApl(uint16_t apl)
 {
     g_spmApl = apl;
+}
+
+void SetMockKernelSupportSpm(bool support)
+{
+    g_kernelSupportSpm = support;
+}
+
+void SetMockGetPermissionsFromKernelRet(int32_t ret)
+{
+    g_getPermsFromKernelRet = ret;
+}
+
+void SetMockSpmPermOpCodes(const std::vector<uint32_t>& opCodes)
+{
+    g_spmPermOpCodes = opCodes;
+}
+
+void SetMockKernelGrantedOpCodes(const std::vector<uint32_t>& opCodes)
+{
+    g_kernelGrantedOpCodes = opCodes;
 }
 
 uint32_t GetMockSpmGetEntryCallCount()

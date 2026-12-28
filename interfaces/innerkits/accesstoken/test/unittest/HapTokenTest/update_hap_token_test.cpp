@@ -28,6 +28,7 @@
 #include "permission_state_change_info_parcel.h"
 #include "string_ex.h"
 #include "test_common.h"
+#include "test_permission_picker.h"
 #include "tokenid_kit.h"
 #include "token_setproc.h"
 
@@ -373,6 +374,8 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest004, TestSize.Level0)
 HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest005, TestSize.Level0)
 {
     LOGI(ATM_DOMAIN, ATM_TAG, "UpdateHapTokenFuncTest005");
+    std::string aclPerm = TestPermissionPicker::PickAclSystemBasicPermission();
+    ASSERT_FALSE(aclPerm.empty());
 
     HapInfoParams infoParams;
     HapPolicyParams policyParams;
@@ -387,7 +390,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest005, TestSize.Level0)
     };
 
     PermissionStateFull permissionStateFull002 = {
-        .permissionName = "ohos.permission.ACCESS_DDK_USB",
+        .permissionName = aclPerm,
         .isGeneral = true,
         .resDeviceID = {"local"},
         .grantStatus = {PERMISSION_DENIED},
@@ -399,7 +402,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest005, TestSize.Level0)
     AccessTokenID tokenID = fullTokenId.tokenIdExStruct.tokenID;
 
     EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.RUN_DYN_CODE"));
-    EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.ACCESS_DDK_USB"));
+    EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, aclPerm));
 
     UpdateHapInfoParams updateHapInfoParams = {
         .appIDDesc = infoParams.appIDDesc,
@@ -412,7 +415,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest005, TestSize.Level0)
     ASSERT_EQ(RET_SUCCESS, AccessTokenKit::UpdateHapToken(fullTokenId, updateHapInfoParams, policyParams));
 
     EXPECT_EQ(PERMISSION_DENIED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.RUN_DYN_CODE"));
-    EXPECT_EQ(PERMISSION_DENIED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.ACCESS_DDK_USB"));
+    EXPECT_EQ(PERMISSION_DENIED, AccessTokenKit::VerifyAccessToken(tokenID, aclPerm));
 
     ASSERT_EQ(RET_SUCCESS, AccessTokenKit::DeleteToken(tokenID));
 }
@@ -428,6 +431,8 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest005, TestSize.Level0)
 HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest006, TestSize.Level0)
 {
     LOGI(ATM_DOMAIN, ATM_TAG, "UpdateHapTokenFuncTest006");
+    std::string newPerm = TestPermissionPicker::PickNormalGrantPermission({"ohos.permission.RUN_DYN_CODE"});
+    ASSERT_FALSE(newPerm.empty());
 
     HapInfoParams infoParams;
     HapPolicyParams policyParams;
@@ -448,7 +453,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest006, TestSize.Level0)
 
     EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.RUN_DYN_CODE"));
     EXPECT_EQ(PERMISSION_DENIED,
-        AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.ACCESS_EXTENSIONAL_DEVICE_DRIVER"));
+        AccessTokenKit::VerifyAccessToken(tokenID, newPerm));
     UpdateHapInfoParams updateHapInfoParams = {
         .appIDDesc = infoParams.appIDDesc,
         .apiVersion = infoParams.apiVersion,
@@ -456,7 +461,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest006, TestSize.Level0)
         .appDistributionType = infoParams.appDistributionType
     };
     PermissionStateFull permissionStateFull003 = {
-        .permissionName = "ohos.permission.ACCESS_EXTENSIONAL_DEVICE_DRIVER",
+        .permissionName = newPerm,
         .isGeneral = true,
         .resDeviceID = {"local"},
         .grantStatus = {PERMISSION_DENIED},
@@ -468,7 +473,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenFuncTest006, TestSize.Level0)
 
     EXPECT_EQ(PERMISSION_DENIED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.RUN_DYN_CODE"));
     EXPECT_EQ(PERMISSION_GRANTED,
-        AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.ACCESS_EXTENSIONAL_DEVICE_DRIVER"));
+        AccessTokenKit::VerifyAccessToken(tokenID, newPerm));
 
     ASSERT_EQ(RET_SUCCESS, AccessTokenKit::DeleteToken(tokenID));
 }
@@ -805,13 +810,15 @@ HWTEST_F(UpdateHapTokenTest, ConcurrencyTest001, TestSize.Level0)
  * @tc.name: UpdateHapTokenSpecsTest001
  * @tc.desc: test aclRequestedList does not exist before update and add one after update.
  *           1.aclRequestedList = {}.
- *           2.aclRequestedList = {"ohos.permission.ACCESS_DDK_USB"}, Update success.
+ *           2.aclRequestedList = {aclPerm}, Update success.
  * @tc.type: FUNC
  * @tc.require:
  */
 HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest001, TestSize.Level0)
 {
     LOGI(ATM_DOMAIN, ATM_TAG, "UpdateHapTokenSpecsTest001");
+    std::string aclPerm = TestPermissionPicker::PickAclSystemBasicPermission();
+    ASSERT_FALSE(aclPerm.empty());
 
     HapInfoParams infoParams;
     HapPolicyParams policyParams;
@@ -826,7 +833,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest001, TestSize.Level0)
     };
 
     PermissionStateFull permissionStateFull002 = {
-        .permissionName = "ohos.permission.ACCESS_DDK_USB",
+        .permissionName = aclPerm,
         .isGeneral = true,
         .resDeviceID = {"local"},
         .grantStatus = {PERMISSION_DENIED},
@@ -846,12 +853,12 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest001, TestSize.Level0)
         .appDistributionType = infoParams.appDistributionType
     };
     policyParams.permStateList = {permissionStateFull001, permissionStateFull002};
-    policyParams.aclRequestedList = {"ohos.permission.ACCESS_DDK_USB"};
+    policyParams.aclRequestedList = {aclPerm};
     ASSERT_EQ(RET_SUCCESS, AccessTokenKit::UpdateHapToken(fullTokenId, updateHapInfoParams, policyParams));
     tokenID = fullTokenId.tokenIdExStruct.tokenID;
 
     EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.RUN_DYN_CODE"));
-    EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.ACCESS_DDK_USB"));
+    EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, aclPerm));
 
     ASSERT_EQ(RET_SUCCESS, AccessTokenKit::DeleteToken(tokenID));
 }
@@ -859,7 +866,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest001, TestSize.Level0)
 /**
  * @tc.name: UpdateHapTokenSpecsTest002
  * @tc.desc: test aclRequestedList exist before update and remove after update.
- *           1.aclRequestedList = {"ohos.permission.ACCESS_DDK_USB"}
+ *           1.aclRequestedList = {aclPerm}
  *           2.aclRequestedList = {}, Update failed.
  * @tc.type: FUNC
  * @tc.require:
@@ -867,6 +874,8 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest001, TestSize.Level0)
 HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest002, TestSize.Level0)
 {
     LOGI(ATM_DOMAIN, ATM_TAG, "UpdateHapTokenSpecsTest002");
+    std::string aclPerm = TestPermissionPicker::PickAclSystemBasicPermission();
+    ASSERT_FALSE(aclPerm.empty());
 
     HapInfoParams infoParams;
     HapPolicyParams policyParams;
@@ -881,7 +890,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest002, TestSize.Level0)
     };
 
     PermissionStateFull permissionStateFull002 = {
-        .permissionName = "ohos.permission.ACCESS_DDK_USB",
+        .permissionName = aclPerm,
         .isGeneral = true,
         .resDeviceID = {"local"},
         .grantStatus = {PERMISSION_DENIED},
@@ -889,12 +898,12 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest002, TestSize.Level0)
     };
 
     policyParams.permStateList = {permissionStateFull001, permissionStateFull002};
-    policyParams.aclRequestedList = {"ohos.permission.ACCESS_DDK_USB"};
+    policyParams.aclRequestedList = {aclPerm};
     AccessTokenIDEx fullTokenId;
     ASSERT_EQ(RET_SUCCESS, AccessTokenKit::InitHapToken(infoParams, policyParams, fullTokenId));
     AccessTokenID tokenID = fullTokenId.tokenIdExStruct.tokenID;
     EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.RUN_DYN_CODE"));
-    EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.ACCESS_DDK_USB"));
+    EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, aclPerm));
 
     UpdateHapInfoParams updateHapInfoParams = {
         .appIDDesc = infoParams.appIDDesc,
@@ -921,6 +930,8 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest002, TestSize.Level0)
 HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest003, TestSize.Level0)
 {
     LOGI(ATM_DOMAIN, ATM_TAG, "UpdateHapTokenSpecsTest003");
+    std::string aclPerm = TestPermissionPicker::PickAclSystemBasicPermission();
+    ASSERT_FALSE(aclPerm.empty());
 
     HapInfoParams infoParams;
     HapPolicyParams policyParams;
@@ -935,7 +946,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest003, TestSize.Level0)
     };
 
     PermissionStateFull permissionStateFull002 = {
-        .permissionName = "ohos.permission.ACCESS_DDK_USB",
+        .permissionName = aclPerm,
         .isGeneral = true,
         .resDeviceID = {"local"},
         .grantStatus = {PERMISSION_DENIED},
@@ -947,7 +958,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest003, TestSize.Level0)
     ASSERT_EQ(RET_SUCCESS, AccessTokenKit::InitHapToken(infoParams, policyParams, fullTokenId));
     AccessTokenID tokenID = fullTokenId.tokenIdExStruct.tokenID;
     EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.RUN_DYN_CODE"));
-    EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, "ohos.permission.ACCESS_DDK_USB"));
+    EXPECT_EQ(PERMISSION_GRANTED, AccessTokenKit::VerifyAccessToken(tokenID, aclPerm));
 
     UpdateHapInfoParams updateHapInfoParams = {
         .appIDDesc = infoParams.appIDDesc,
@@ -1291,7 +1302,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest009, TestSize.Level0)
 /**
  * @tc.name: UpdateHapTokenSpecsTest010
  * @tc.desc: test aclRequestedList exist before update and remove after update.
- *           1.aclRequestedList = {"ohos.permission.ACCESS_DDK_USB"}
+ *           1.aclRequestedList = {aclPerm}
  *           2.aclRequestedList = {}, Update failed.
  * @tc.type: FUNC
  * @tc.require:
@@ -1299,6 +1310,8 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest009, TestSize.Level0)
 HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest010, TestSize.Level0)
 {
     LOGI(ATM_DOMAIN, ATM_TAG, "UpdateHapTokenSpecsTest010");
+    std::string aclPerm = TestPermissionPicker::PickAclSystemBasicPermission();
+    ASSERT_FALSE(aclPerm.empty());
 
     HapInfoParams infoParams;
     HapPolicyParams policyParams;
@@ -1306,7 +1319,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest010, TestSize.Level0)
     policyParams.apl = APL_NORMAL;
 
     PermissionStateFull permissionStateFull001 = {
-        .permissionName = "ohos.permission.ACCESS_DDK_USB",
+        .permissionName = aclPerm,
         .isGeneral = true,
         .resDeviceID = {"local"},
         .grantStatus = {PERMISSION_DENIED},
@@ -1314,7 +1327,7 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest010, TestSize.Level0)
     };
 
     policyParams.permStateList = {permissionStateFull001};
-    policyParams.aclRequestedList = {"ohos.permission.ACCESS_DDK_USB"};
+    policyParams.aclRequestedList = {aclPerm};
     AccessTokenIDEx fullTokenId;
     int32_t ret = AccessTokenKit::InitHapToken(infoParams, policyParams, fullTokenId);
     AccessTokenID tokenID = fullTokenId.tokenIdExStruct.tokenID;
@@ -1330,12 +1343,12 @@ HWTEST_F(UpdateHapTokenTest, UpdateHapTokenSpecsTest010, TestSize.Level0)
     HapInfoCheckResult result;
     ret = AccessTokenKit::UpdateHapToken(fullTokenId, updateHapInfoParams, policyParams, result);
     ASSERT_EQ(ERR_PERM_REQUEST_CFG_FAILED, ret);
-    EXPECT_EQ(result.permCheckResult.permissionName, "ohos.permission.ACCESS_DDK_USB");
+    EXPECT_EQ(result.permCheckResult.permissionName, aclPerm);
     EXPECT_EQ(result.permCheckResult.rule, PERMISSION_ACL_RULE);
 
     result.permCheckResult.permissionName = "test"; // invalid Name
     result.permCheckResult.rule = static_cast<PermissionRulesEnum>(-1); // invalid reasan
-    policyParams.aclRequestedList = { "ohos.permission.ACCESS_DDK_USB" };
+    policyParams.aclRequestedList = { aclPerm };
     ret = AccessTokenKit::UpdateHapToken(fullTokenId, updateHapInfoParams, policyParams, result);
     ASSERT_EQ(RET_SUCCESS, ret);
     EXPECT_EQ(result.permCheckResult.permissionName, "test");
