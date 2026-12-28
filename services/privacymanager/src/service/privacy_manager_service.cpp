@@ -855,6 +855,10 @@ void PrivacyManagerService::OnAddSystemAbility(int32_t systemAbilityId, const st
 #ifdef COMMON_EVENT_SERVICE_ENABLE
     if (systemAbilityId == COMMON_EVENT_SERVICE_ID) {
         PrivacyCommonEventSubscriber::RegisterEvent();
+        PermissionRecordManager::GetInstance().SetLockScreenStatus(
+            PermissionRecordManager::GetInstance().GetLockScreenStatus(true));
+        PermissionRecordManager::GetInstance().SetScreenOn(
+            PermissionRecordManager::GetInstance().IsScreenOn(true));
         return;
     }
 #endif //COMMON_EVENT_SERVICE_ENABLE
