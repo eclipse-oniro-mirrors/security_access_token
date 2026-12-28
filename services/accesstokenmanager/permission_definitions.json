@@ -215,7 +215,8 @@
             "since": 7,
             "deprecated": "",
             "provisionEnable": true,
-            "distributedSceneEnable": false
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone","2in1","tablet","car","tv","wearable","smartlock"]
         },
         {
             "name": "ohos.permission.INTERACT_ACROSS_LOCAL_ACCOUNTS_EXTENSION",
