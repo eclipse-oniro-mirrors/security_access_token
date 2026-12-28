@@ -8567,7 +8567,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["general"]
+            "deviceTypes": ["phone", "tablet", "2in1", "tv", "wearable"]
         },
         {
             "name": "ohos.permission.PARENT_CONTROL_SERVICE",
@@ -8578,7 +8578,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["general"]
+            "deviceTypes": ["phone", "tablet", "2in1", "tv", "wearable"]
         },
         {
             "name": "ohos.permission.MINORS_PROTECTION_UI",
