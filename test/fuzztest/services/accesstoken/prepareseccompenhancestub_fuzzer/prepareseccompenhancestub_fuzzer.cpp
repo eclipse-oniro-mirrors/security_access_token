@@ -40,6 +40,11 @@ bool SetSecCompToken()
 }
 
 constexpr int32_t SLEEP_TIME = 5;
+
+void BeforeExit()
+{
+    std::this_thread::sleep_for(std::chrono::seconds(SLEEP_TIME));
+}
 }
 
 namespace OHOS {
@@ -75,7 +80,7 @@ void Initialize()
 extern "C" int LLVMFuzzerInitialize(int *argc, char ***argv)
 {
     OHOS::Initialize();
-    std::this_thread::sleep_for(std::chrono::seconds(SLEEP_TIME));
+    (void)atexit(BeforeExit);
     return 0;
 }
 
