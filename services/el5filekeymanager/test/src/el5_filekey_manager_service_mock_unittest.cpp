@@ -63,7 +63,10 @@ public:
     }
 };
 
-class TestEl5FilekeyServiceExt : public El5FilekeyServiceExtInterface {
+// Ext mock that keeps the interface default (empty) implementations of LoadUserAppKey
+// and UnloadUserAppKey, simulating an ext library recompiled with the new header but
+// without real overrides.
+class TestEl5FilekeyServiceExtDefaults : public El5FilekeyServiceExtInterface {
 public:
     int32_t AcquireAccess(DataLockType type, bool isApp)
     {
@@ -106,11 +109,6 @@ public:
     }
 
     int32_t QueryAppKeyState(DataLockType type, bool isApp)
-    {
-        return EFM_SUCCESS;
-    }
-
-    int32_t LoadUserAppKey(int32_t userId, const LoadOption &option)
     {
         return EFM_SUCCESS;
     }
@@ -162,6 +160,48 @@ public:
 
 private:
     int32_t userAccessRet_ = EFM_SUCCESS;
+};
+
+// Ext mock that additionally overrides LoadUserAppKey like a real ext library does,
+// while keeping the interface default implementation of UnloadUserAppKey.
+class TestEl5FilekeyServiceExtBase : public TestEl5FilekeyServiceExtDefaults {
+public:
+    int32_t LoadUserAppKey(int32_t userId, const LoadOption &option)
+    {
+        return EFM_SUCCESS;
+    }
+};
+
+// Derived ext mock that overrides UnloadUserAppKey like a real ext library does,
+// and records the forwarded parameters so tests can assert them.
+class TestEl5FilekeyServiceExt : public TestEl5FilekeyServiceExtBase {
+public:
+    int32_t UnloadUserAppKey(int32_t userId, const UnloadOption &option)
+    {
+        unloadUserId_ = userId;
+        unloadOption_ = option;
+        return unloadRet_;
+    }
+
+    void SetUnloadRet(int32_t ret)
+    {
+        unloadRet_ = ret;
+    }
+
+    int32_t GetUnloadUserId() const
+    {
+        return unloadUserId_;
+    }
+
+    const UnloadOption &GetUnloadOption() const
+    {
+        return unloadOption_;
+    }
+
+private:
+    int32_t unloadRet_ = EFM_SUCCESS;
+    int32_t unloadUserId_ = -1;
+    UnloadOption unloadOption_ = {};
 };
 
 class TestUserAccessCallback : public El5FilekeyUserAccessResultInterfaceStub {
@@ -768,6 +808,145 @@ HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey004, TestSize.Level0)
     LoadOptionIdl option;
     option.isLoadAllKeys = false;
     ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: LoadUserAppKey005
+ * @tc.desc: Load user app key, ext does not override it, interface default is used.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, LoadUserAppKey005, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExtDefaults();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    LoadOptionIdl option;
+    option.isLoadAllKeys = true;
+    ASSERT_EQ(el5FilekeyManagerService_->LoadUserAppKey(userId, option), EFM_ERR_CALL_POLICY_FAILED);
+}
+
+/**
+ * @tc.name: UnloadUserAppKey001
+ * @tc.desc: Unload user app key, service_ is null.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, UnloadUserAppKey001, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = nullptr;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    UnloadOptionIdl option;
+    option.isUnloadImmediately = true;
+    ASSERT_EQ(el5FilekeyManagerService_->UnloadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: UnloadUserAppKey002
+ * @tc.desc: Unload user app key, service_ is not null.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, UnloadUserAppKey002, TestSize.Level0)
+{
+    TestEl5FilekeyServiceExt* ext = new TestEl5FilekeyServiceExt();
+    el5FilekeyManagerService_->service_ = ext;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    UnloadOptionIdl option;
+    option.isUnloadImmediately = true;
+    ASSERT_EQ(el5FilekeyManagerService_->UnloadUserAppKey(userId, option), EFM_SUCCESS);
+    ASSERT_EQ(ext->GetUnloadUserId(), userId);
+    ASSERT_EQ(ext->GetUnloadOption().isUnloadImmediately, option.isUnloadImmediately);
+}
+
+/**
+ * @tc.name: UnloadUserAppKey003
+ * @tc.desc: Unload user app key without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, UnloadUserAppKey003, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    MockIpc::SetCallingTokenID(0xFFFFFFFF);
+
+    int32_t userId = 100;
+    UnloadOptionIdl option;
+    option.isUnloadImmediately = true;
+    ASSERT_EQ(el5FilekeyManagerService_->UnloadUserAppKey(userId, option), EFM_ERR_NO_PERMISSION);
+}
+
+/**
+ * @tc.name: UnloadUserAppKey004
+ * @tc.desc: Unload user app key with invalid userId.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, UnloadUserAppKey004, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExt();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = -1;
+    UnloadOptionIdl option;
+    option.isUnloadImmediately = false;
+    ASSERT_EQ(el5FilekeyManagerService_->UnloadUserAppKey(userId, option), EFM_ERR_INVALID_PARAMETER);
+}
+
+/**
+ * @tc.name: UnloadUserAppKey005
+ * @tc.desc: Unload user app key, ext policy returns an error which is passed through.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, UnloadUserAppKey005, TestSize.Level0)
+{
+    TestEl5FilekeyServiceExt* ext = new TestEl5FilekeyServiceExt();
+    ext->SetUnloadRet(EFM_ERR_DATABASE_FAILED);
+    el5FilekeyManagerService_->service_ = ext;
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    UnloadOptionIdl option;
+    option.isUnloadImmediately = false;
+    ASSERT_EQ(el5FilekeyManagerService_->UnloadUserAppKey(userId, option), EFM_ERR_DATABASE_FAILED);
+    ASSERT_EQ(ext->GetUnloadUserId(), userId);
+    ASSERT_EQ(ext->GetUnloadOption().isUnloadImmediately, option.isUnloadImmediately);
+}
+
+/**
+ * @tc.name: UnloadUserAppKey006
+ * @tc.desc: Unload user app key, ext does not override it, interface default is used.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerServiceMockTest, UnloadUserAppKey006, TestSize.Level0)
+{
+    el5FilekeyManagerService_->service_ = new TestEl5FilekeyServiceExtBase();
+
+    AccessTokenID tokenId = AccessTokenKit::GetNativeTokenId("storage_daemon");
+    MockIpc::SetCallingTokenID(static_cast<uint32_t>(tokenId));
+
+    int32_t userId = 100;
+    UnloadOptionIdl option;
+    option.isUnloadImmediately = true;
+    ASSERT_EQ(el5FilekeyManagerService_->UnloadUserAppKey(userId, option), EFM_ERR_CALL_POLICY_FAILED);
 }
 
 /**

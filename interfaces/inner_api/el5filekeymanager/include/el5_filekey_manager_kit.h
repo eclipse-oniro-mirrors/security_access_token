@@ -108,6 +108,15 @@ public:
     static int32_t LoadUserAppKey(int32_t userId, const LoadOption &option);
 
     /**
+     * @brief Unload app keys of the specified user.
+     * Only the storage_daemon process is allowed to call this interface.
+     * @param userId The user id
+     * @param option Unload option, set isUnloadImmediately to unload app keys of the user immediately
+     * @return error code, see el5_filekey_manager_error.h
+     */
+    static int32_t UnloadUserAppKey(int32_t userId, const UnloadOption &option);
+
+    /**
      * @brief Acquire the access lock of the specified user's app keys asynchronously.
      * Only the foundation process (which hosts the ability manager service) is allowed.
      * @param userId The user id

@@ -59,6 +59,7 @@ public:
         const sptr<El5FilekeyUserAccessResultInterface> &callback) override;
     int32_t ReleaseUserAccess(int32_t userId,
         const sptr<El5FilekeyUserAccessResultInterface> &callback) override;
+    int32_t UnloadUserAppKey(int32_t userId, const UnloadOptionIdl &option) override;
 
     void OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId);
     int32_t SetPolicyScreenLocked();

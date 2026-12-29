@@ -70,6 +70,11 @@ int32_t El5FilekeyManagerKit::LoadUserAppKey(int32_t userId, const LoadOption &o
     return El5FilekeyManagerClient::GetInstance().LoadUserAppKey(userId, option);
 }
 
+int32_t El5FilekeyManagerKit::UnloadUserAppKey(int32_t userId, const UnloadOption &option)
+{
+    return El5FilekeyManagerClient::GetInstance().UnloadUserAppKey(userId, option);
+}
+
 int32_t El5FilekeyManagerKit::AcquireUserAccessLock(int32_t userId,
     const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
 {

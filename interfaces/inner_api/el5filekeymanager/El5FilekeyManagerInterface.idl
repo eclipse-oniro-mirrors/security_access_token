@@ -33,4 +33,5 @@ interface OHOS.Security.AccessToken.El5FilekeyManagerInterface{
     void LoadUserAppKey([in] int userId, [in] LoadOptionIdl loadOption);
     [oneway]void AcquireUserAccess([in] int userId, [in] El5FilekeyUserAccessResultInterface cb);
     [oneway]void ReleaseUserAccess([in] int userId, [in] El5FilekeyUserAccessResultInterface cb);
+    void UnloadUserAppKey([in] int userId, [in] UnloadOptionIdl unloadOption);
 }

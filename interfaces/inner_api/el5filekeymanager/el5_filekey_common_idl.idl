@@ -17,3 +17,7 @@ package OHOS.Security.AccessToken;
 struct LoadOptionIdl {
     boolean isLoadAllKeys;
 };
+
+struct UnloadOptionIdl {
+    boolean isUnloadImmediately;
+};

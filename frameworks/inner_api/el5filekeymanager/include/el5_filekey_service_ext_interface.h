@@ -18,6 +18,7 @@
 
 #include <vector>
 #include "data_lock_type.h"
+#include "el5_filekey_manager_error.h"
 #include "el5_filekey_manager_types.h"
 
 namespace OHOS {
@@ -40,9 +41,16 @@ public:
     virtual void OnAddSystemAbility(int32_t systemAbilityId, const std::string& deviceId) = 0;
     virtual void UnInit() = 0;
     virtual void SetStartReason(const std::string& reason) = 0;
-    virtual int32_t LoadUserAppKey(int32_t userId, const LoadOption &option) = 0;
+    virtual int32_t LoadUserAppKey(int32_t userId, const LoadOption &option)
+    {
+        return EFM_ERR_CALL_POLICY_FAILED;
+    }
     virtual int32_t AcquireUserAccess(int32_t userId) = 0;
     virtual int32_t ReleaseUserAccess(int32_t userId) = 0;
+    virtual int32_t UnloadUserAppKey(int32_t userId, const UnloadOption &option)
+    {
+        return EFM_ERR_CALL_POLICY_FAILED;
+    }
 };
 }  // namespace AccessToken
 }  // namespace Security

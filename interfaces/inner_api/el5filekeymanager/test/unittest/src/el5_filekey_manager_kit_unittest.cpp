@@ -272,6 +272,34 @@ HWTEST_F(El5FilekeyManagerKitTest, LoadUserAppKey002, TestSize.Level1)
 }
 
 /**
+ * @tc.name: UnloadUserAppKey001
+ * @tc.desc: Unload user app key without permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, UnloadUserAppKey001, TestSize.Level1)
+{
+    int32_t userId = 100;
+    UnloadOption option;
+    option.isUnloadImmediately = true;
+    ASSERT_NE(El5FilekeyManagerKit::UnloadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
+ * @tc.name: UnloadUserAppKey002
+ * @tc.desc: Unload user app key with invalid userId, permission denied first.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerKitTest, UnloadUserAppKey002, TestSize.Level1)
+{
+    int32_t userId = -1;
+    UnloadOption option;
+    option.isUnloadImmediately = false;
+    ASSERT_NE(El5FilekeyManagerKit::UnloadUserAppKey(userId, option), EFM_SUCCESS);
+}
+
+/**
  * @tc.name: AcquireUserAccess001
  * @tc.desc: Acquire user access, device independent check.
  * @tc.type: FUNC

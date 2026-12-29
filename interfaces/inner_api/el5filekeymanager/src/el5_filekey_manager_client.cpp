@@ -125,6 +125,16 @@ int32_t El5FilekeyManagerClient::LoadUserAppKey(int32_t userId, const LoadOption
     return CallProxyWithRetry(func, __FUNCTION__);
 }
 
+int32_t El5FilekeyManagerClient::UnloadUserAppKey(int32_t userId, const UnloadOption &option)
+{
+    UnloadOptionIdl idlOption;
+    idlOption.isUnloadImmediately = option.isUnloadImmediately;
+    std::function<int32_t(sptr<El5FilekeyManagerInterface> &)> func = [&](sptr<El5FilekeyManagerInterface> &proxy) {
+        return proxy->UnloadUserAppKey(userId, idlOption);
+    };
+    return CallProxyWithRetry(func, __FUNCTION__);
+}
+
 int32_t El5FilekeyManagerClient::AcquireUserAccess(int32_t userId,
     const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver)
 {

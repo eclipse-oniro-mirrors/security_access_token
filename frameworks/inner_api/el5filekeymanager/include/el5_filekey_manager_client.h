@@ -41,6 +41,7 @@ public:
     int32_t DeleteGroupIDKey(uint32_t uid, const std::string &groupID);
     int32_t QueryAppKeyState(DataLockType type);
     int32_t LoadUserAppKey(int32_t userId, const LoadOption &option);
+    int32_t UnloadUserAppKey(int32_t userId, const UnloadOption &option);
     int32_t AcquireUserAccess(int32_t userId,
         const std::shared_ptr<El5FilekeyUserAccessResultReceiver> &receiver);
     int32_t ReleaseUserAccess(int32_t userId,
