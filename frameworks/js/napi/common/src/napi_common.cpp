@@ -247,6 +247,33 @@ std::string TransPermissionsToString(const std::vector<std::string>& permList)
     resultStr.append("]");
     return resultStr;
 }
+
+bool CheckPermissionsForInputDialog(const std::vector<std::string>& permissions, bool isInputDialog,
+    std::string& invalidPermission)
+{
+    if (!isInputDialog) {
+        return true;
+    }
+    static const std::vector<std::string> inputDialogPermissionAllowlist = {
+        "ohos.permission.CAMERA",
+        "ohos.permission.MICROPHONE",
+        "ohos.permission.READ_PASTEBOARD",
+    };
+    for (const auto& permission : permissions) {
+        bool allowed = false;
+        for (const auto& allowedPerm : inputDialogPermissionAllowlist) {
+            if (permission == allowedPerm) {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed) {
+            invalidPermission = permission;
+            return false;
+        }
+    }
+    return true;
+}
 }  // namespace AccessToken
 }  // namespace Security
 }  // namespace OHOS

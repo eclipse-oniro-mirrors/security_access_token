@@ -382,12 +382,25 @@ bool RequestAsyncContext::IsDynamicRequest()
         permList.emplace_back(permState);
     }
     auto ret = AccessToken::AccessTokenKit::GetSelfPermissionsState(permList, this->info);
-    for (const auto& permState : permList) {
+#ifdef SUPPORT_IME_EXTENSION_CONTEXT
+    auto imeContext = OHOS::AbilityRuntime::Context::ConvertTo<
+        OHOS::AbilityRuntime::InputMethodExtensionContext>(this->stageContext_);
+#endif
+    for (size_t i = 0; i < permList.size(); i++) {
+#ifdef SUPPORT_IME_EXTENSION_CONTEXT
+        if (imeContext != nullptr) {
+            std::string invalidPermission;
+            if (!CheckPermissionsForInputDialog({permList[i].permissionName}, true, invalidPermission)) {
+                permList[i].errorReason = UNABLE_POP_UP;
+                permList[i].state = AccessToken::INVALID_OPER;
+            }
+        }
+#endif
         LOGI(ATM_DOMAIN, ATM_TAG, "Permission: %{public}s: state: %{public}d, errorReason: %{public}d",
-            permState.permissionName.c_str(), permState.state, permState.errorReason);
-        this->permissionsState.emplace_back(permState.state);
-        this->dialogShownResults.emplace_back(permState.state == AccessToken::TypePermissionOper::DYNAMIC_OPER);
-        this->errorReasons.emplace_back(permState.errorReason);
+            permList[i].permissionName.c_str(), permList[i].state, permList[i].errorReason);
+        this->permissionsState.emplace_back(permList[i].state);
+        this->dialogShownResults.emplace_back(permList[i].state == AccessToken::TypePermissionOper::DYNAMIC_OPER);
+        this->errorReasons.emplace_back(permList[i].errorReason);
     }
     if (permList.size() != this->permissionList.size()) {
         LOGE(ATM_DOMAIN, ATM_TAG, "permList.size: %{public}zu, permissionList.size: %{public}zu", permList.size(),

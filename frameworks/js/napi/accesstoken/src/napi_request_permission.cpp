@@ -682,12 +682,21 @@ bool NapiRequestPermission::IsDynamicRequest(std::shared_ptr<RequestAsyncContext
         asyncContext->tokenId, asyncContext->info.grantBundleName.c_str(),
         asyncContext->info.grantAbilityName.c_str(), asyncContext->info.grantServiceAbilityName.c_str());
 
-    for (const auto& permState : permList) {
+    for (size_t i = 0; i < permList.size(); i++) {
+#ifdef SUPPORT_IME_EXTENSION_CONTEXT
+        if (asyncContext->inputMethodExtensionContext != nullptr) {
+            std::string invalidPermission;
+            if (!CheckPermissionsForInputDialog({permList[i].permissionName}, true, invalidPermission)) {
+                permList[i].errorReason = UNABLE_POP_UP;
+                permList[i].state = INVALID_OPER;
+            }
+        }
+#endif
         LOGI(ATM_DOMAIN, ATM_TAG, "Permission: %{public}s: state: %{public}d, errorReason: %{public}d",
-            permState.permissionName.c_str(), permState.state, permState.errorReason);
-        asyncContext->permissionsState.emplace_back(permState.state);
-        asyncContext->dialogShownResults.emplace_back(permState.state == TypePermissionOper::DYNAMIC_OPER);
-        asyncContext->errorReasons.emplace_back(permState.errorReason);
+            permList[i].permissionName.c_str(), permList[i].state, permList[i].errorReason);
+        asyncContext->permissionsState.emplace_back(permList[i].state);
+        asyncContext->dialogShownResults.emplace_back(permList[i].state == TypePermissionOper::DYNAMIC_OPER);
+        asyncContext->errorReasons.emplace_back(permList[i].errorReason);
     }
     if (permList.size() != asyncContext->permissionList.size()) {
         LOGE(ATM_DOMAIN, ATM_TAG, "Returned permList size: %{public}zu.", permList.size());

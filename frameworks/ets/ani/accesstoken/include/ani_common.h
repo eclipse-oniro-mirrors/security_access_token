@@ -40,6 +40,13 @@ void CreateUIExtension(
     std::shared_ptr<RequestInstanceControl> controller
 );
 std::string TransPermissionsToString(const std::vector<std::string>& permList);
+// Check permissions only for input-related dialogs (triggered by InputMethodExtensionContext).
+// Only ohos.permission.CAMERA, ohos.permission.MICROPHONE and ohos.permission.READ_PASTEBOARD are allowed.
+// For non-input dialogs (isInputDialog is false), returns true without checking.
+// When isInputDialog is true and any permission is out of the allowlist, returns false and fills
+// invalidPermission with the first disallowed permission name.
+bool CheckPermissionsForInputDialog(const std::vector<std::string>& permissions, bool isInputDialog,
+    std::string& invalidPermission);
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

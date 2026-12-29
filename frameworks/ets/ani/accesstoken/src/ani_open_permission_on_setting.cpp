@@ -180,6 +180,15 @@ static bool ParseOpenPermissionOnSetting(ani_env* env, ani_object& aniContext, a
             GetParamErrorMsg("context", "UIAbility or UIExtension Context"));
         return false;
     }
+#ifdef SUPPORT_IME_EXTENSION_CONTEXT
+    auto imeContext = OHOS::AbilityRuntime::Context::ConvertTo<
+        OHOS::AbilityRuntime::InputMethodExtensionContext>(asyncContext->stageContext_);
+    if (imeContext != nullptr) {
+        BusinessErrorAni::ThrowError(env, STS_ERROR_PARAM_ILLEGAL,
+            "InputMethodExtensionContext is not supported for this API.");
+        return false;
+    }
+#endif
     (void)ParseAniString(env, aniPermission, asyncContext->permissionName);
     if (!AniParseCallback(env, reinterpret_cast<ani_ref>(callback), asyncContext->callbackRef_)) {
         return false;

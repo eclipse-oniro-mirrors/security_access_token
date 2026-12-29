@@ -249,6 +249,26 @@ bool RequestPermOnSettingAsyncContext::NoNeedUpdate()
     return false;
 }
 
+#ifdef SUPPORT_IME_EXTENSION_CONTEXT
+static bool CheckInputPermissionForDialog(ani_env* env,
+    const std::shared_ptr<RequestPermOnSettingAsyncContext>& asyncContext)
+{
+    auto imeContext = OHOS::AbilityRuntime::Context::ConvertTo<
+        OHOS::AbilityRuntime::InputMethodExtensionContext>(asyncContext->stageContext_);
+    if (imeContext == nullptr) {
+        return true;
+    }
+    std::string invalidPermission;
+    if (!CheckPermissionsForInputDialog(asyncContext->permissionList, true, invalidPermission)) {
+        std::string errMsg = "The permission " + invalidPermission +
+            " is not supported for InputMethodExtensionContext.";
+        BusinessErrorAni::ThrowError(env, STS_ERROR_EXPECTED_PERMISSION_TYPE, errMsg);
+        return false;
+    }
+    return true;
+}
+#endif
+
 static bool ParseRequestPermissionOnSetting(ani_env* env, ani_object& aniContext, ani_array& aniPermissionList,
     ani_object callback, std::shared_ptr<RequestPermOnSettingAsyncContext>& asyncContext)
 {
@@ -260,6 +280,11 @@ static bool ParseRequestPermissionOnSetting(ani_env* env, ani_object& aniContext
     if (!ParseAniStringVector(env, aniPermissionList, asyncContext->permissionList)) {
         return false;
     }
+#ifdef SUPPORT_IME_EXTENSION_CONTEXT
+    if (!CheckInputPermissionForDialog(env, asyncContext)) {
+        return false;
+    }
+#endif
     if (!AniParseCallback(env, reinterpret_cast<ani_ref>(callback), asyncContext->callbackRef_)) {
         return false;
     }

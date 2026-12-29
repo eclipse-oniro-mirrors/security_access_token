@@ -164,20 +164,9 @@ static napi_value GetContext(
                 AbilityRuntime::Context::ConvertTo<AbilityRuntime::UIExtensionContext>(context);
             if (asyncContext->uiExtensionContext != nullptr) {
                 return WrapVoidToJS(env);
-            } else {
-                LOGE(ATM_DOMAIN, ATM_TAG, "Failed to convert to ui extension context.");
             }
-#ifdef SUPPORT_IME_EXTENSION_CONTEXT
-            asyncContext->inputMethodExtensionContext =
-                AbilityRuntime::Context::ConvertTo<AbilityRuntime::InputMethodExtensionContext>(context);
-            if (asyncContext->inputMethodExtensionContext == nullptr) {
-                LOGE(ATM_DOMAIN, ATM_TAG, "Failed to convert to inputmethod extension context.");
-                return nullptr;
-            }
-            LOGI(ATM_DOMAIN, ATM_TAG, "Get InputMethodExtensionContext success");
-#else
+            LOGE(ATM_DOMAIN, ATM_TAG, "Failed to convert to ui extension context.");
             return nullptr;
-#endif
         }
         return WrapVoidToJS(env);
     }

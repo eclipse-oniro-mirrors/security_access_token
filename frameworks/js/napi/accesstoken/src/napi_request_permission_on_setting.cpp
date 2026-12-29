@@ -680,6 +680,25 @@ napi_value NapiRequestPermissionOnSetting::RequestPermissionOnSetting(napi_env e
     return result;
 }
 
+#ifdef SUPPORT_IME_EXTENSION_CONTEXT
+static bool CheckInputPermissionForDialog(const napi_env& env,
+    const std::shared_ptr<RequestPermOnSettingAsyncContext>& asyncContext)
+{
+    if (asyncContext->inputMethodExtensionContext == nullptr) {
+        return true;
+    }
+    std::string invalidPermission;
+    if (!CheckPermissionsForInputDialog(asyncContext->permissionList, true, invalidPermission)) {
+        std::string errMsg = "The permission " + invalidPermission +
+            " is not supported for InputMethodExtensionContext.";
+        NAPI_CALL_BASE(env, napi_throw(env,
+            GenerateBusinessError(env, JsErrorCode::JS_ERROR_EXPECTED_PERMISSION_TYPE, errMsg)), false);
+        return false;
+    }
+    return true;
+}
+#endif
+
 bool NapiRequestPermissionOnSetting::ParseRequestPermissionOnSetting(const napi_env& env,
     const napi_callback_info& cbInfo, std::shared_ptr<RequestPermOnSettingAsyncContext>& asyncContext)
 {
@@ -716,6 +735,12 @@ bool NapiRequestPermissionOnSetting::ParseRequestPermissionOnSetting(const napi_
             env, napi_throw(env, GenerateBusinessError(env, JsErrorCode::JS_ERROR_PARAM_ILLEGAL, errMsg)), false);
         return false;
     }
+
+#ifdef SUPPORT_IME_EXTENSION_CONTEXT
+    if (!CheckInputPermissionForDialog(env, asyncContext)) {
+        return false;
+    }
+#endif
 #ifdef EVENTHANDLER_ENABLE
     asyncContext->handler_ = std::make_shared<AppExecFwk::EventHandler>(AppExecFwk::EventRunner::GetMainEventRunner());
 #endif
