@@ -10070,7 +10070,7 @@
             "deprecated": "",
             "provisionEnable": true,
             "distributedSceneEnable": false,
-            "deviceTypes": ["phone", "tv", "tablet", "wearable"]
+            "deviceTypes": ["phone", "tv", "tablet", "wearable", "car", "2in1"]
         },
         {
             "name": "ohos.permission.MANAGE_USER_POLICY",
