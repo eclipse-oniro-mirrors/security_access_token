@@ -240,6 +240,15 @@ void ReportGrantTempPermissionEvent(AccessTokenID tokenId, const std::string& pe
     (void)HiSysEventWrite(HiviewDFX::HiSysEvent::Domain::ACCESS_TOKEN, "GRANT_TEMP_PERMISSION",
         HiviewDFX::HiSysEvent::EventType::BEHAVIOR, "TOKENID", tokenId, "PERMISSION_NAME", permissionName);
 }
+
+void ReportGetSelfManualSettings(AccessTokenID callerTokenId, const std::string& permissionName,
+    const std::string& bundleName)
+{
+    (void)HiSysEventWrite(HiviewDFX::HiSysEvent::Domain::ACCESS_TOKEN, "PERMISSION_CHECK_EVENT",
+        HiviewDFX::HiSysEvent::EventType::BEHAVIOR, "CODE", GET_SELF_MANUAL_SETTINGS_INVALID,
+        "CALLER_TOKENID", callerTokenId, "PERMISSION_NAME", permissionName,
+        "REASON", bundleName);
+}
 } // namespace AccessToken
 } // namespace Security
 } // namespace OHOS

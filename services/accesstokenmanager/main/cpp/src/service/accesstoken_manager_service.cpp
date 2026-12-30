@@ -709,6 +709,15 @@ int32_t AccessTokenManagerService::GetSelfPermissionStatus(const std::string& pe
     (void)GetPermissionsState(callingTokenID, list);
     if (!list.empty()) {
         status = static_cast<int32_t>(list[0].permsState.state);
+        if (list[0].permsState.errorReason == MANUAL_SETTING_PERM) {
+            std::string bundleName;
+            std::shared_ptr<HapTokenInfoInner> infoPtr =
+                AccessTokenInfoManager::GetInstance().GetHapTokenInfoInner(callingTokenID);
+            if (infoPtr != nullptr) {
+                bundleName = infoPtr->GetBundleName();
+            }
+            ReportGetSelfManualSettings(callingTokenID, permissionName, bundleName);
+        }
     }
     return ERR_OK;
 }
