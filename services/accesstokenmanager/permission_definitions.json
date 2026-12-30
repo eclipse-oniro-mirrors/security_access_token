@@ -8600,7 +8600,8 @@
             "since": 17,
             "deprecated": "",
             "provisionEnable": true,
-            "distributedSceneEnable": false
+            "distributedSceneEnable": false,
+            "deviceTypes": ["phone"]
         },
         {
             "name": "ohos.permission.READ_DHA",
