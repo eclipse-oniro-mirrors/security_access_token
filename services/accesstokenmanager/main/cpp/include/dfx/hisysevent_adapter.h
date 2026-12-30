@@ -243,6 +243,17 @@ void ReportPermDialogStatusEvent(int32_t userID, const std::string& permissionNa
  */
 void ReportGrantTempPermissionEvent(AccessTokenID tokenId, const std::string& permissionName);
 
+/**
+ * @brief Report get self permission status with manual setting scene
+ * @details Reports PERMISSION_CHECK_EVENT when self permission status is queried
+ *          and errorReason is MANUAL_SETTING_PERM
+ * @param callerTokenId Caller's token ID
+ * @param permissionName Permission name being queried
+ * @param bundleName Caller's bundle name (empty if non-hap token)
+ */
+void ReportGetSelfManualSettings(AccessTokenID callerTokenId, const std::string& permissionName,
+    const std::string& bundleName);
+
 // ===========================================
 // Permission State Update Events
 // ===========================================
