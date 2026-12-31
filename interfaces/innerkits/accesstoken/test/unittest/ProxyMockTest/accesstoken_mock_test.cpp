@@ -27,6 +27,7 @@
 #include "hap_token_info.h"
 #include "ipc_object_stub.h"
 #include "native_token_info_parcel.h"
+#include "permission_def_parcel.h"
 #include "permission_map.h"
 #include "permission_grant_info.h"
 #include "perm_state_change_scope_parcel.h"
@@ -204,6 +205,52 @@ sptr<NativeTokenInfoRemoteObject> InstallNativeTokenInfoRemoteObject()
 {
     AccessTokenManagerClient::GetInstance().ReleaseProxy();
     sptr<NativeTokenInfoRemoteObject> remote = new (std::nothrow) NativeTokenInfoRemoteObject();
+    if (remote == nullptr) {
+        return nullptr;
+    }
+    sptr<AccessTokenManagerProxy> proxy = new (std::nothrow) AccessTokenManagerProxy(remote);
+    if (proxy == nullptr) {
+        return nullptr;
+    }
+    AccessTokenManagerClient::GetInstance().proxy_ = proxy;
+    return remote;
+}
+
+class DefPermissionRemoteObject final : public IPCObjectStub {
+public:
+    DefPermissionRemoteObject() : IPCObjectStub(u"DefPermissionRemoteObject") {}
+
+    int OnRemoteRequest(uint32_t code, MessageParcel& data, MessageParcel& reply, MessageOption& option) override
+    {
+        (void)option;
+        (void)data.ReadInterfaceToken();
+        if (code != static_cast<uint32_t>(IAccessTokenManagerIpcCode::COMMAND_GET_DEF_PERMISSION)) {
+            return ERR_INVALID_DATA;
+        }
+        ++callCount_;
+        (void)data.ReadString16(); // permissionName
+        if (!reply.WriteInt32(result_)) {
+            return ERR_INVALID_DATA;
+        }
+        if (result_ == RET_SUCCESS) {
+            PermissionDefParcel defParcel;
+            defParcel.permissionDef = def_;
+            if (!reply.WriteParcelable(&defParcel)) {
+                return ERR_INVALID_DATA;
+            }
+        }
+        return ERR_NONE;
+    }
+
+    int32_t result_ = RET_SUCCESS;
+    PermissionDef def_;
+    uint32_t callCount_ = 0;
+};
+
+sptr<DefPermissionRemoteObject> InstallDefPermissionRemoteObject()
+{
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+    sptr<DefPermissionRemoteObject> remote = new (std::nothrow) DefPermissionRemoteObject();
     if (remote == nullptr) {
         return nullptr;
     }
@@ -1489,6 +1536,58 @@ HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoSpmInvalidApl001, TestSize.Level
 }
 
 /**
+ * @tc.name: GetNativeTokenInfoSpmAplButt001
+ * @tc.desc: GetNativeTokenInfo falls back to IPC when kernel SPM returns an apl at or above APL_ENUM_BUTT.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoSpmAplButt001, TestSize.Level4)
+{
+    AccessTokenID tokenId = 805920561; //805920561 is a native tokenId.
+    NativeTokenInfo tokenInfo;
+    SetMockSpmGetEntryRet(RET_SUCCESS);
+    SetMockSpmApl(APL_ENUM_BUTT); // APL_ENUM_BUTT: invalid upper boundary
+
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetNativeTokenInfo(tokenId, tokenInfo));
+    EXPECT_EQ(1U, GetMockSpmGetEntryCallCount());
+    EXPECT_EQ(1U, GetMockSpmDataNewCallCount());
+}
+
+/**
+ * @tc.name: GetNativeTokenInfoTokenInvalid001
+ * @tc.desc: GetNativeTokenInfo rejects non-native and non-shell tokens locally without SPM or IPC.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoTokenInvalid001, TestSize.Level4)
+{
+    AccessTokenID hapTokenId = 123; // 123: token type bits are 0, a hap tokenId
+    NativeTokenInfo tokenInfo;
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::GetNativeTokenInfo(hapTokenId, tokenInfo));
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID,
+        AccessTokenKit::GetNativeTokenInfo(INVALID_TOKENID, tokenInfo));
+    EXPECT_EQ(0U, GetMockSpmGetEntryCallCount());
+    EXPECT_EQ(0U, GetMockSpmDataNewCallCount());
+}
+
+/**
+ * @tc.name: GetNativeTokenInfoShellToken001
+ * @tc.desc: GetNativeTokenInfo accepts shell tokens and goes through the kernel query path.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetNativeTokenInfoShellToken001, TestSize.Level4)
+{
+    AccessTokenID shellTokenId = 268435457; // 268435457: token type bits are TOKEN_SHELL
+    NativeTokenInfo tokenInfo;
+
+    // type check passes for shell tokens, SPM is attempted, GetEntry fails, IPC proxy is null
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetNativeTokenInfo(shellTokenId, tokenInfo));
+    EXPECT_EQ(1U, GetMockSpmDataNewCallCount());
+    EXPECT_EQ(1U, GetMockSpmGetEntryCallCount());
+}
+
+/**
  * @tc.name: GetNativeTokenInfoIpcProxyNull001
  * @tc.desc: GetNativeTokenInfo returns service abnormal when SPM is skipped and proxy is null.
  * @tc.type: FUNC
@@ -1620,12 +1719,132 @@ HWTEST_F(AccessTokenMockTest, GetDefPermissionDisabled001, TestSize.Level4)
     std::string permissionName = "ohos.permission.INTERNET";
     PermissionDef permDef;
 
+    // disabled brief only fails the local path (needResource=false)
     ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, false));
-    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(permissionName, permDef));
+    EXPECT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST,
+        AccessTokenKit::GetDefPermission(permissionName, permDef, false));
+
+    // the service path bypasses the local brief state: without a proxy it reports
+    // ERR_SERVICE_ABNORMAL when needResource is true, explicitly or by default
+    EXPECT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
+        AccessTokenKit::GetDefPermission(permissionName, permDef, true));
+    EXPECT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
+        AccessTokenKit::GetDefPermission(permissionName, permDef));
 
     ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, true));
-    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, permDef));
+    // enabled brief makes the local path succeed again
+    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, permDef, false));
     EXPECT_EQ(permissionName, permDef.permissionName);
+}
+
+/**
+ * @tc.name: GetDefPermissionParamInvalid001
+ * @tc.desc: GetDefPermission rejects malformed permission names on both local and service paths.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetDefPermissionParamInvalid001, TestSize.Level4)
+{
+    PermissionDef permDef;
+    // name validation rejects only empty and over-length names, the format itself is not checked
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::GetDefPermission("", permDef));
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::GetDefPermission("", permDef, false));
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::GetDefPermission("", permDef, true));
+    std::string overLengthName(257, 'a'); // 257: exceeds the 256 name length limit
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::GetDefPermission(overLengthName, permDef, false));
+    ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::GetDefPermission(overLengthName, permDef, true));
+}
+
+/**
+ * @tc.name: GetDefPermissionNotExistLocal001
+ * @tc.desc: GetDefPermission local path returns ERR_PERMISSION_NOT_EXIST for an undefined permission.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetDefPermissionNotExistLocal001, TestSize.Level4)
+{
+    PermissionDef permDef;
+    // undefined permission fails on the local path (needResource=false)
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST,
+        AccessTokenKit::GetDefPermission("ohos.permission.NOT_EXIST_TEST", permDef, false));
+}
+
+/**
+ * @tc.name: GetDefPermissionResourceProxyNull001
+ * @tc.desc: GetDefPermission service path returns ERR_SERVICE_ABNORMAL when proxy is null.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetDefPermissionResourceProxyNull001, TestSize.Level4)
+{
+    PermissionDef permDef;
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
+        AccessTokenKit::GetDefPermission("ohos.permission.CAMERA", permDef, true));
+}
+
+/**
+ * @tc.name: GetDefPermissionResourceIpc001
+ * @tc.desc: GetDefPermission service path forwards to IPC and fills the definition from the reply.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetDefPermissionResourceIpc001, TestSize.Level4)
+{
+    auto remote = InstallDefPermissionRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->def_.permissionName = "ohos.permission.CAMERA";
+    remote->def_.grantMode = USER_GRANT;
+    remote->def_.availableLevel = APL_NORMAL;
+
+    PermissionDef permDef;
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission("ohos.permission.CAMERA", permDef, true));
+    EXPECT_EQ("ohos.permission.CAMERA", permDef.permissionName);
+    EXPECT_EQ(USER_GRANT, permDef.grantMode);
+    EXPECT_EQ(APL_NORMAL, permDef.availableLevel);
+    EXPECT_EQ(1U, remote->callCount_);
+
+    // error results from the service are propagated to the caller
+    remote->result_ = AccessTokenError::ERR_PERMISSION_NOT_EXIST;
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST,
+        AccessTokenKit::GetDefPermission("ohos.permission.CAMERA", permDef, true));
+    EXPECT_EQ(2U, remote->callCount_);
+
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
+}
+
+/**
+ * @tc.name: GetDefPermissionDefaultNeedResource001
+ * @tc.desc: GetDefPermission defaults needResource to true and forwards to the service.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetDefPermissionDefaultNeedResource001, TestSize.Level4)
+{
+    std::string permissionName = "ohos.permission.INTERNET";
+    PermissionDef permDef;
+    ASSERT_TRUE(SetPermissionBriefEnabled(permissionName, true));
+
+    auto remote = InstallDefPermissionRemoteObject();
+    ASSERT_NE(nullptr, remote);
+    remote->def_.permissionName = permissionName;
+    remote->def_.grantMode = USER_GRANT;
+    remote->def_.availableLevel = APL_NORMAL;
+
+    // the defaulted call forwards to the service: the remote stub records it
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, permDef));
+    EXPECT_EQ(permissionName, permDef.permissionName);
+    EXPECT_EQ(USER_GRANT, permDef.grantMode);
+    EXPECT_EQ(APL_NORMAL, permDef.availableLevel);
+    EXPECT_EQ(1U, remote->callCount_);
+
+    // needResource=false stays on the local path: the definition comes from the local
+    // brief map and the remote stub is not touched again
+    ASSERT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, permDef, false));
+    EXPECT_EQ(permissionName, permDef.permissionName);
+    EXPECT_EQ(SYSTEM_GRANT, permDef.grantMode);
+    EXPECT_EQ(1U, remote->callCount_);
+
+    AccessTokenManagerClient::GetInstance().ReleaseProxy();
 }
 
 /**
@@ -1653,6 +1872,21 @@ HWTEST_F(AccessTokenMockTest, GetReqPermissionsFilterProxyNull001, TestSize.Leve
     std::vector<PermissionStateFull> permList;
     ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL,
         AccessTokenKit::GetReqPermissions(tokenId, permList, PermissionGrantType::ALL));
+}
+
+/**
+ * @tc.name: GetReqPermissionsBoolOverload001
+ * @tc.desc: GetReqPermissions bool overload maps isSystemGrant to SYSTEM_GRANT and NON_SYSTEM_GRANT filters.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(AccessTokenMockTest, GetReqPermissionsBoolOverload001, TestSize.Level4)
+{
+    AccessTokenID tokenId = 123; // 123: token type bits are 0, a hap tokenId
+    std::vector<PermissionStateFull> permList;
+    // both filter values reach the IPC fallback (proxy is null) after the SPM query fails
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetReqPermissions(tokenId, permList, true));
+    ASSERT_EQ(AccessTokenError::ERR_SERVICE_ABNORMAL, AccessTokenKit::GetReqPermissions(tokenId, permList, false));
 }
 
 /**

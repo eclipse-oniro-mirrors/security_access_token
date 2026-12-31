@@ -98,6 +98,7 @@ static int32_t BuildReqPermissionsFromKernel(AccessTokenID tokenID, PermissionGr
             perm.isGeneral = true;
             perm.resDeviceID.emplace_back("PHONE-001");
             perm.grantStatus.emplace_back(isGranted ? PermissionState::PERMISSION_GRANTED : PERMISSION_DENIED);
+            // grantFlags in query results is deprecated and has no consumer; kept for compatibility
             perm.grantFlags.emplace_back(0);
             reqPermList.emplace_back(perm);
         }

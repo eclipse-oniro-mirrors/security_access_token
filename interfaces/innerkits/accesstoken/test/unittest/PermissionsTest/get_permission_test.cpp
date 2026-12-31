@@ -239,40 +239,46 @@ HWTEST_F(GetPermissionTest, GetDefPermissionFuncTest001, TestSize.Level0)
     std::string invalidPerm(INVALID_PERMNAME_LEN, 'a');
     ASSERT_EQ(AccessTokenError::ERR_PARAM_INVALID, AccessTokenKit::GetDefPermission(invalidPerm, permDef));
 
+    // undefined permissions fail identically on the local path (needResource=false)
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(
+        "ohos.permission.ALPHA", permDef, false));
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(
+        "ohos.permission.BETA", permDef, false));
+
+    // undefined permissions fail identically on the service path (needResource=true, also the default)
+    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(
+        "ohos.permission.GAMMA", permDef, true));
     ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(
         "ohos.permission.ALPHA", permDef));
-    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(
-        "ohos.permission.BETA", permDef));
-    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(
-        "ohos.permission.GAMMA", permDef));
 
-    // get user grant permission define
-    ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.CAMERA", permDef));
+    // get user grant permission define from the local path, labelId and descriptionId kept 0
+    ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.CAMERA", permDef, false));
     ASSERT_EQ("ohos.permission.CAMERA", permDef.permissionName);
+    ASSERT_EQ(0, permDef.labelId);
+    ASSERT_EQ(0, permDef.descriptionId);
 
     // local path must return the same definition fields as the service path
     PermissionDef serviceDef;
     ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.CAMERA", serviceDef, true));
     AssertSamePermissionDef(serviceDef, permDef);
-    ASSERT_EQ(0, permDef.labelId);
-    ASSERT_EQ(0, permDef.descriptionId);
 
-    // undefined permission fails identically on the service path
-    ASSERT_EQ(AccessTokenError::ERR_PERMISSION_NOT_EXIST, AccessTokenKit::GetDefPermission(
-        "ohos.permission.ALPHA", serviceDef, true));
+    // needResource defaults to true: the default call takes the service path as well
+    PermissionDef defaultDef;
+    ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.CAMERA", defaultDef));
+    AssertSamePermissionDef(serviceDef, defaultDef);
 
     // GetDefPermission must propagate provisionBypassForSideload exactly as declared in
     // the permission definition (the brief map), so the assertions stay correct even if
     // the permission is marked later; one unmarked and one marked permission suffice
     PermissionBriefDef unmarkedBrief;
     ASSERT_TRUE(GetPermissionBriefDef("ohos.permission.PERMISSION_USED_STATS", unmarkedBrief));
-    ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.PERMISSION_USED_STATS", permDef));
+    ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.PERMISSION_USED_STATS", permDef, false));
     ASSERT_EQ("ohos.permission.PERMISSION_USED_STATS", permDef.permissionName);
     ASSERT_EQ(unmarkedBrief.provisionBypassForSideload, permDef.provisionBypassForSideload);
 
     PermissionBriefDef markedBrief;
     ASSERT_TRUE(GetPermissionBriefDef("ohos.permission.KERNEL_ATM_SELF_USE", markedBrief));
-    ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.KERNEL_ATM_SELF_USE", permDef));
+    ASSERT_EQ(0, AccessTokenKit::GetDefPermission("ohos.permission.KERNEL_ATM_SELF_USE", permDef, false));
     ASSERT_EQ("ohos.permission.KERNEL_ATM_SELF_USE", permDef.permissionName);
     ASSERT_EQ(markedBrief.provisionBypassForSideload, permDef.provisionBypassForSideload);
 }
@@ -804,7 +810,7 @@ HWTEST_F(GetPermissionTest, IsSupportedPermission004, TestSize.Level0)
 
 /*
  * @tc.name: GetDefPermission002
- * @tc.desc: GetDefPermission should return success for SYSTEM_GRANT permission locally
+ * @tc.desc: GetDefPermission returns the SYSTEM_GRANT definition on local, service and default paths
  * @tc.type: FUNC
  * @tc.require:
  */
@@ -813,8 +819,8 @@ HWTEST_F(GetPermissionTest, GetDefPermission002, TestSize.Level0)
     std::string permissionName = "ohos.permission.INTERNET";
     PermissionDef permissionDef;
 
-    // SYSTEM_GRANT permission should return success locally
-    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, permissionDef));
+    // SYSTEM_GRANT permission should return success locally (needResource=false)
+    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, permissionDef, false));
     EXPECT_EQ(permissionName, permissionDef.permissionName);
 
     // service path returns the same definition for SYSTEM_GRANT permission
@@ -823,6 +829,11 @@ HWTEST_F(GetPermissionTest, GetDefPermission002, TestSize.Level0)
     AssertSamePermissionDef(serviceDef, permissionDef);
     EXPECT_EQ(permissionDef.labelId, serviceDef.labelId);
     EXPECT_EQ(permissionDef.descriptionId, serviceDef.descriptionId);
+
+    // needResource defaults to true: the default call takes the service path
+    PermissionDef defaultDef;
+    EXPECT_EQ(RET_SUCCESS, AccessTokenKit::GetDefPermission(permissionName, defaultDef));
+    AssertSamePermissionDef(serviceDef, defaultDef);
 }
 
 } // namespace AccessToken

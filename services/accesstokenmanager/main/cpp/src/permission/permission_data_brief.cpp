@@ -661,7 +661,7 @@ int32_t PermissionDataBrief::UpdatePermissionFlag(AccessTokenID tokenId, uint32_
             return data.permCode == permCode;
         });
     if (iter == iterPermData->second.end()) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "PermCode %{public}u is not in requestedPerm list.", permCode);
+        LOGD(ATM_DOMAIN, ATM_TAG, "PermCode %{public}u is not in requestedPerm list.", permCode);
         return AccessTokenError::ERR_PERMISSION_NOT_EXIST;
     }
 
@@ -976,7 +976,7 @@ int32_t PermissionDataBrief::QueryPermissionStatusAndFlagInner(AccessTokenID tok
         return (data.permCode == permCode);
     });
     if (it == iter->second.end()) {
-        LOGE(ATM_DOMAIN, ATM_TAG, "PermCode %{public}u is not in requestedPerm list.", permCode);
+        LOGD(ATM_DOMAIN, ATM_TAG, "PermCode %{public}u is not in requestedPerm list.", permCode);
         return AccessTokenError::ERR_PERMISSION_NOT_EXIST;
     }
     status = GetEffectivePermissionStatus(*it);

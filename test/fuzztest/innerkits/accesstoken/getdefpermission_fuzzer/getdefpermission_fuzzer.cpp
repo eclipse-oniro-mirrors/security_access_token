@@ -39,7 +39,8 @@ namespace OHOS {
         FuzzedDataProvider provider(data, size);
         PermissionDef def;
         std::string permissionName = ConsumePermissionName(provider);
-        return AccessTokenKit::GetDefPermission(permissionName, def) == RET_SUCCESS;
+        bool needResource = provider.ConsumeBool();
+        return AccessTokenKit::GetDefPermission(permissionName, def, needResource) == RET_SUCCESS;
     }
 }
 

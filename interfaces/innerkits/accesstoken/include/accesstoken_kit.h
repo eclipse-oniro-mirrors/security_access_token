@@ -308,7 +308,7 @@ public:
      * @return error code, see access_token_error.h
      */
     static int GetDefPermission(const std::string& permissionName, PermissionDef& permissionDefResult,
-        bool needResource = false);
+        bool needResource = true);
     /**
      * @brief Get all requested permission full state by token id and grant mode.
      * @param tokenID token id
