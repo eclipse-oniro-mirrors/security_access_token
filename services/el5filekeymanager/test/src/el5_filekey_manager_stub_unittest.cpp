@@ -386,3 +386,46 @@ HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0020, TestSize.Level1)
         static_cast<uint32_t>(El5FilekeyManagerInterfaceIpcCode::COMMAND_RELEASE_USER_ACCESS), data, reply, option),
         OHOS::ERR_INVALID_DATA);
 }
+
+/**
+ * @tc.name: OnRemoteRequest0021
+ * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_UNLOAD_USER_APP_KEY with valid params.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0021, TestSize.Level1)
+{
+    OHOS::MessageParcel data;
+    OHOS::MessageParcel reply;
+    OHOS::MessageOption option(OHOS::MessageOption::TF_SYNC);
+
+    ASSERT_EQ(true, data.WriteInterfaceToken(El5FilekeyManagerInterface::GetDescriptor()));
+    int32_t userId = 100;
+    ASSERT_EQ(true, data.WriteInt32(userId));
+    UnloadOptionIdl unloadOption;
+    unloadOption.isUnloadImmediately = true;
+    ASSERT_EQ(OHOS::ERR_OK, UnloadOptionIdlBlockMarshalling(data, unloadOption));
+
+    ASSERT_EQ(el5FilekeyManagerStub_->OnRemoteRequest(
+        static_cast<uint32_t>(El5FilekeyManagerInterfaceIpcCode::COMMAND_UNLOAD_USER_APP_KEY), data, reply, option),
+        OHOS::NO_ERROR);
+}
+
+/**
+ * @tc.name: OnRemoteRequest0022
+ * @tc.desc: El5FilekeyManagerInterfaceIpcCode::COMMAND_UNLOAD_USER_APP_KEY without params.
+ * @tc.type: FUNC
+ * @tc.require:
+ */
+HWTEST_F(El5FilekeyManagerStubTest, OnRemoteRequest0022, TestSize.Level1)
+{
+    OHOS::MessageParcel data;
+    OHOS::MessageParcel reply;
+    OHOS::MessageOption option(OHOS::MessageOption::TF_SYNC);
+
+    ASSERT_EQ(true, data.WriteInterfaceToken(El5FilekeyManagerInterface::GetDescriptor()));
+
+    ASSERT_EQ(el5FilekeyManagerStub_->OnRemoteRequest(
+        static_cast<uint32_t>(El5FilekeyManagerInterfaceIpcCode::COMMAND_UNLOAD_USER_APP_KEY), data, reply, option),
+        OHOS::ERR_INVALID_DATA);
+}

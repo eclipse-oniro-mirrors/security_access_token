@@ -25,6 +25,13 @@ namespace AccessToken {
 struct LoadOption {
     bool isLoadAllKeys = true;
 };
+
+/**
+ * @brief Option for unloading user app keys.
+ */
+struct UnloadOption {
+    bool isUnloadImmediately = true;
+};
 }  // namespace AccessToken
 }  // namespace Security
 }  // namespace OHOS

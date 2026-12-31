@@ -368,7 +368,11 @@ int32_t El5FilekeyManagerService::LoadUserAppKey(int32_t userId, const LoadOptio
 
     LoadOption loadOption;
     loadOption.isLoadAllKeys = option.isLoadAllKeys;
-    return service_->LoadUserAppKey(userId, loadOption);
+    int32_t ret = service_->LoadUserAppKey(userId, loadOption);
+    if (ret != EFM_SUCCESS) {
+        LOG_ERROR("Load user app key failed, userId:%{public}d ret:%{public}d.", userId, ret);
+    }
+    return ret;
 }
 
 int32_t El5FilekeyManagerService::AcquireUserAccess(int32_t userId,
@@ -437,6 +441,32 @@ int32_t El5FilekeyManagerService::ReleaseUserAccess(int32_t userId,
     }
     callback->OnResult(ret);
     return EFM_SUCCESS;
+}
+
+int32_t El5FilekeyManagerService::UnloadUserAppKey(int32_t userId, const UnloadOptionIdl &option)
+{
+    LOG_INFO("Unload user %{public}d app key, isUnloadImmediately:%{public}d.", userId, option.isUnloadImmediately);
+    if (!VerifyNativeCallingProcess(STORAGE_DAEMON, IPCSkeleton::GetCallingTokenID())) {
+        LOG_ERROR("Unload user app key permission denied.");
+        return EFM_ERR_NO_PERMISSION;
+    }
+    if (userId < 0) {
+        LOG_ERROR("UserId is invalid!");
+        return EFM_ERR_INVALID_PARAMETER;
+    }
+    if (service_ == nullptr) {
+        LOG_ERROR("Failed to get policy.");
+        PostDelayedUnloadTask(API_DELAY_TIME);
+        return EFM_SUCCESS;
+    }
+
+    UnloadOption unloadOption;
+    unloadOption.isUnloadImmediately = option.isUnloadImmediately;
+    int32_t ret = service_->UnloadUserAppKey(userId, unloadOption);
+    if (ret != EFM_SUCCESS) {
+        LOG_ERROR("Unload user app key failed, userId:%{public}d ret:%{public}d.", userId, ret);
+    }
+    return ret;
 }
 
 bool El5FilekeyManagerService::IsSystemApp()
