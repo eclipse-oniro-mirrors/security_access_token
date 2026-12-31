@@ -29,7 +29,6 @@
 #include "libraryloader.h"
 #include "nocopyable.h"
 #include "permission_def.h"
-#include "permission_grant_event.h"
 #include "permission_list_state.h"
 #include "permission_list_state_parcel.h"
 #include "permission_map.h"
@@ -94,7 +93,6 @@ public:
     bool GetApiVersionByTokenId(AccessTokenID tokenID, int32_t& apiVersion);
     bool LocationPermissionSpecialHandle(AccessTokenID tokenID, std::vector<PermissionListStateParcel>& reqPermList,
         std::vector<PermissionStatus>& permsList, int32_t apiVersion);
-    void NotifyPermGrantStoreResult(bool result, uint64_t timestamp);
     void ParamUpdate(const std::string& permissionName, uint32_t flag, bool filtered);
     void ParamFlagUpdate();
     void NotifyWhenPermissionStateUpdated(AccessTokenID tokenID, const std::string& permissionName,
@@ -141,7 +139,6 @@ private:
     std::shared_ptr<LibraryLoader> GetAbilityManager();
     bool HandlePermissionDeniedCase(uint32_t goalGrantFlag, PermissionListState& permState);
 
-    PermissionGrantEvent grantEvent_;
     static std::recursive_mutex mutex_;
     static PermissionManager* implInstance_;
 
