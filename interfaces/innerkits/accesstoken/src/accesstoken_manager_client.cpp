@@ -340,6 +340,7 @@ int AccessTokenManagerClient::GetReqPermissions(
         perm.isGeneral = true;
         perm.resDeviceID.emplace_back("PHONE-001");
         perm.grantStatus.emplace_back(permParcel.permState.grantStatus);
+        // grantFlags in query results is deprecated and has no consumer; kept for IPC compatibility
         perm.grantFlags.emplace_back(permParcel.permState.grantFlag);
         reqPermList.emplace_back(perm);
     }

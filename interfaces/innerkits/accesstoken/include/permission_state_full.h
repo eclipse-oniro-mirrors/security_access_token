@@ -65,6 +65,10 @@ public:
     /**
      * permission grant flag list, for details about the valid values,
      * see the definition of PermissionFlag in the access_token.h file.
+     * @deprecated as a query result field: no consumer currently reads grantFlags
+     * from query results such as GetReqPermissions. The field is retained only
+     * for input scenarios (install and grant policies) and for query result
+     * structure compatibility.
      */
     std::vector<uint32_t> grantFlags;
 };

@@ -128,7 +128,7 @@ UPDATE_HAP:
 CLEAR_USER_PERMISSION_STATE:
   __BASE: {type: BEHAVIOR, level: MINOR, desc: clear user permission state}
   TOKENID: {type: UINT32, desc: tokenid to be cleared}
-  TOKENID_LEN: {type: UINT32, desc: amount of realated sandbox app accesstoken}
+  TOKENID_LEN: {type: UINT32, desc: amount of related sandbox accesstoken actually cleared}
 
 SET_PERMISSION_DIALOG_CAP:
   __BASE: {type: BEHAVIOR, level: MINOR, desc: set permission dialog capability}
